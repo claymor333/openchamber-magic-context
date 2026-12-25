@@ -2,13 +2,18 @@
 
 The extension has a full-screen page with read-only views of Magic Context data. It opens from **Magic Context** under the sidebar's extension pages, and on a phone from the sessions list's More menu. The page has no action that writes, and it adds no permission. The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
 
-## Views and refreshing
+## Page frame
+
+On a page at least 780 px wide, the frame has the look of the Magic Context dashboard v0.21.7: the menu at the left and a status bar at the bottom. The menu lists only the pages that work: **Projects**, **Cache**, **User Directives**, **Config**, and **Logs**. The status bar shows the database with its size, the memory, compartment, fact, and note rows of all projects, the time the open page was read, and **Refresh**. **Database not found** stands there when the database is missing.
+
+A narrower page keeps the pages as tabs at the top, with the same status line and **Refresh** under them.
+
+The page is dark when OpenChamber is dark and light when it is light, with the dashboard's colors. It has no theme switch of its own, and no dashboard update notice.
+
 
 The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again each second while the page has the focus and every 10 seconds without it, and the Logs view every 3 seconds, until **Pause**. The page is a frame inside OpenChamber, so it has the focus only after the user clicks in it. Until then, **Live** reads every 10 seconds. A timed read of the Cache view lists the sessions and reads the selected session's steps only after that session moved. The two cache reads run on a thread of their own, so that they do not hold up the Sidebar. The reads of the sessions, messages, memories, Dreamer, primers, workspaces, and Claude Code and Codex routes run on the same thread and close their databases after each read. The two cache reads keep their read-only database connections from one read to the next and close them 15 seconds after the last read, so that Magic Context commands and a restore do not meet an open database. A replaced database, or a removed or replaced `-wal` or `-shm` file, opens a new connection at the next read. A message is parsed again only after OpenCode changed its `time_updated`. On OpenCode 2, the session list looks up the newest message of every session each 10 seconds. In between, it looks only at the sessions that it listed last and at sessions with a new message, so a session outside the list can move up to 10 seconds late when only an older message of it changed. All refreshing stops while the page is hidden. The view is read again when the page is shown or its tab is opened, but a paused Cache or Logs view keeps what it shows. It reads only what it does not have yet, and **Refresh** always reads it. A list that arrives in pages, such as the sessions or the messages of a session, also keeps the pages that it has when you return, and **Refresh** starts it again with the first page.
 
-A line below the tabs says when the view was read. For an opened session, it is the time of the oldest data on screen. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
-
-A status line shows the Magic Context database size and its memory, compartment, fact, and note rows, in all projects.
+The status bar says when the view was read. For an opened session, it is the time of the oldest data on screen. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
 
 All stored text is inserted as text, so markup in it stays visible and does nothing. Interface text follows the OpenChamber language.
 
@@ -52,7 +57,7 @@ A part is read only when it is shown. Leaving the session removes what was read 
 
 ## Cache
 
-The view looks and behaves like the Cache Diagnostics page of the Magic Context dashboard v0.20.0. It uses the dashboard's dark colors when OpenChamber is dark and its light colors when it is light. These colors apply to this view only. It uses the full page width, and the page header takes less room above it.
+The view looks and behaves like the Cache Diagnostics page of the Magic Context dashboard v0.20.0. It uses the full width of the page frame.
 
 From top to bottom: the title **Cache Diagnostics** with the controls, **Recent sessions**, **Cache hit timeline**, and **Turns**. The controls are **Recent: 200** to **Recent: 1000**, **Harness: All**, **Show unmanaged**, **Show subagents**, the **Live** state, and **Pause**.
 
@@ -80,7 +85,7 @@ Times are shown as `Dec 25 17:20`, on a 24-hour clock.
 Differences from the dashboard:
 
 - Only OpenCode sessions are listed. The dashboard also lists Claude Code, Codex, and Pi.
-- The tabs, the status line, and **Refresh** of this page stay above the view. There is no left menu, theme switch, or Workspaces entry, and no status bar under the view.
+- There is no theme switch or Workspaces entry. The status bar also has the time of the last read and **Refresh**.
 - Credentials in session titles are hidden.
 - A notice above the view says when the shown data is old or could not be read.
 - Below 600 px, which the dashboard does not support, the controls wrap, the cards scroll sideways, a turn takes two lines, and the whole view scrolls.

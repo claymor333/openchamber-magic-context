@@ -1,13 +1,16 @@
-// The dashboard page: a tab per view, the status line, and refreshing while the page is visible.
+// The dashboard page: its frame with a menu or tabs and a status bar, and refreshing while visible.
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
 import { localeFor, type Locale } from '../command-view.js';
 import { parseDto, statusSchema } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, byteSize, clockTime, fill, node, useStyles } from './dom.js';
+import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus, useStyles } from './dom.js';
+import { icon } from './icons.js';
 import { createResource, type Resource } from './resource.js';
+import { frameStyles } from './styles-frame.js';
+import { sharedStyles } from './styles-shared.js';
 import type { Page, View } from './view.js';
-import { viewFactories } from './views.js';
+import { viewFactories, viewIcons } from './views.js';
 
 const host = connectHost();
 const root = document.querySelector<HTMLElement>('#root');
@@ -20,28 +23,35 @@ const status = createResource(() => get('/dashboard/status'), (body) => parseDto
 
 const page: Page = { get, locale: () => locale, render: () => renderActive(), load: (view) => loadView(view) };
 const views = viewFactories.map((create) => create(page));
-views.forEach((view) => useStyles(view.styles));
+[sharedStyles, frameStyles, ...views.map((view) => view.styles)].forEach((styles) => useStyles(styles));
 let active = views[0]!;
 let loadedAt = 0;
 let timer = 0;
 
-const header = node('header', 'mc-header');
+const nav = node('nav', 'mc-nav');
 const tabsRoot = node('div', 'mc-tabs');
 const statusLine = node('div', 'mc-statusline');
 const notice = node('div', 'mc-notice');
 notice.setAttribute('role', 'status');
+const refresh = button('mc-button', '', 'refresh', () => { void load(); });
 const content = node('main', 'mc-content');
-// The Cache view puts these on one line each, to leave its room to the dashboard layout.
-const top = append(node('div', 'mc-top'), header, tabsRoot);
-const info = append(node('div', 'mc-info'), statusLine, notice);
+// A wide page shows the menu at the left and the status bar at the bottom. A narrow one shows the tabs.
+const top = append(node('div', 'mc-top'), tabsRoot);
+const info = append(node('div', 'mc-info'), statusLine, notice, refresh);
 let tabs: ReturnType<typeof mountTabs> | null = null;
 
-const renderHeader = (): void => {
+const menuItem = (view: View): HTMLElement => {
+  const item = button('mc-nav-item', '', `nav-${view.id}`, () => open(view.id));
+  if (view === active) item.setAttribute('aria-current', 'page');
+  const mark = viewIcons[view.id];
+  return append(item, append(node('span', 'mc-nav-icon'), mark ? icon(mark, 17) : null), node('span', 'mc-nav-label', view.label()));
+};
+
+const renderMenu = (): void => {
   const t = copy[locale];
-  header.replaceChildren(
-    append(node('div'), node('h1', 'mc-title', 'Magic Context'), node('div', 'mc-muted', t.subtitle)),
-    button('mc-button', t.refresh, 'refresh', () => { void load(); }),
-  );
+  refresh.textContent = t.refresh;
+  nav.setAttribute('aria-label', t.views);
+  replaceKeepingFocus(nav, ...views.map(menuItem));
   const items = views.map((view) => ({ id: view.id, label: view.label() }));
   if (tabs) tabs.update({ items, activeId: active.id });
   else tabs = mountTabs(tabsRoot, { items, activeId: active.id, onChange: (id) => open(id) });
@@ -50,15 +60,22 @@ const renderHeader = (): void => {
 const renderStatus = (): void => {
   const t = copy[locale];
   const data = status.data;
+  const missing = status.failure === 'missing';
   const number = (value: number | null) => value === null ? '—' : new Intl.NumberFormat(locale).format(value);
-  statusLine.replaceChildren(...data ? [
-    node('span', '', fill(t.statusSize, { size: byteSize(data.databaseBytes, locale) })),
-    node('span', '', fill(t.statusCounts, {
-      memories: number(data.counts.memories), compartments: number(data.counts.compartments),
-      facts: number(data.counts.facts), notes: number(data.counts.notes),
-    })),
-  ] : []);
-  if (status.failure) statusLine.append(node('span', 'mc-warn', status.readAt ? fill(t.stale, { time: clockTime(status.readAt, locale) }) : t.unavailable));
+  const item = (...parts: Array<HTMLElement | null>): HTMLElement => append(node('span', 'mc-status-item'), ...parts);
+  const color = missing || (status.failure && !data) ? 'red' : data ? 'green' : 'amber';
+  statusLine.replaceChildren(item(
+    node('span', `mc-dot ${color}`),
+    icon('database', 13),
+    node('span', '', missing ? t.statusNotFound : data || status.failure ? t.statusDatabase : t.loading),
+    data && !missing ? node('span', 'mc-status-value', byteSize(data.databaseBytes, locale)) : null,
+  ));
+  if (data && !missing) {
+    const counts = [[data.counts.memories, t.countMemories], [data.counts.compartments, t.countCompartments],
+      [data.counts.facts, t.countFacts], [data.counts.notes, t.countNotes]] as const;
+    statusLine.append(...counts.map(([value, label]) => item(node('span', 'mc-status-value', number(value)), node('span', '', label))));
+  }
+  if (status.failure && !missing) statusLine.append(node('span', 'mc-warn', status.readAt ? fill(t.stale, { time: clockTime(status.readAt, locale) }) : t.unavailable));
 };
 
 /** When the data was read, or that it is old or unavailable. */
@@ -98,7 +115,7 @@ const open = (id: string): void => {
   active = views.find((view) => view.id === id) ?? active;
   content.replaceChildren(active.element);
   document.documentElement.setAttribute('data-view', active.id);
-  renderHeader();
+  renderMenu();
   renderActive();
   void load(true);
 };
@@ -130,14 +147,15 @@ host.onReady((context) => {
   document.documentElement.lang = next;
   if (initialized) {
     if (localeChanged) {
-      renderHeader();
+      renderMenu();
       renderStatus();
       renderActive();
     }
     return;
   }
   initialized = true;
-  root.replaceChildren(top, info, content);
+  root.replaceChildren(nav, top, content, info);
+  renderStatus();
   open(active.id);
   start();
 });

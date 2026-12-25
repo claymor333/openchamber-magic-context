@@ -4,6 +4,8 @@
 
 The Cache view of the dashboard page copies layout, styles, labels, icons, number and time formats, and cache rules from the Magic Context dashboard (`packages/dashboard`): `dashboard/view-cache.ts`, `dashboard/cache-format.ts`, `dashboard/cache-poll.ts`, `dashboard-cache-model.ts`, `service/dashboard-cache.ts`, and the `.mcd` styles. The project page copies layout, styles, labels, and formats of v0.21.7: `dashboard/project-page.ts`, `dashboard/styles-project.ts`, `dashboard/controller-session.ts`, the `dashboard/session-*.ts` files, and the `*-sessions.ts` files.
 
+The frame and the views of the dashboard page copy layout, styles, labels, and icons from the Magic Context dashboard (`packages/dashboard`): `dashboard/styles-shared.ts`, `dashboard/styles-frame.ts`, and `dashboard/icons.ts`. It has the same MIT License and copyright notice as below.
+
     MIT License
     
     Copyright (c) 2025 Ufuk Altinok

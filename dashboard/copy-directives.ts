@@ -2,7 +2,7 @@
 import type { Locale } from '../command-view.js';
 
 const en = {
-  tabDirectives: 'User directives',
+  tabDirectives: 'User Directives',
   directiveCounts: '{active} active · {dismissed} dismissed',
   filterStatus: 'Status',
   filterAll: 'All',

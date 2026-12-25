@@ -82,6 +82,7 @@ export const openPage = async () => {
 
   const found = (focusKey: string) => root.find((element) => element.getAttribute('data-focus') === focusKey)!;
   return {
+    root,
     answers,
     held,
     failing,

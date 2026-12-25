@@ -2,62 +2,16 @@
 export const cacheStyles = `
 /* The Cache view. Ported from styles.css of the Magic Context dashboard v0.20.0 (MIT License,
    Copyright (c) 2025 Ufuk Altinok, see THIRD_PARTY_NOTICES.md). Every rule stays inside .mcd. */
+/* The colours, fonts, reset, pickers, scroll area and empty state are in styles-shared.ts. */
 .mcd {
-  --mono-font: "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
-  --sans-font: "Inter", "Geist Sans", system-ui, -apple-system, sans-serif;
-  --radius-md: 6px; --radius-lg: 8px; --transition-fast: 150ms ease;
-  --bg-base: #0a0a0f; --bg-panel: #13131a; --bg-card: #1c1c27; --bg-hover: #252535; --bg-active: #1e1e30;
-  --border: #2a2a3a; --border-light: #333348; --border-control: var(--border); --border-control-hover: var(--border-light);
-  --text-primary: #e4e4ef; --text-secondary: #8888a0; --text-muted: #555566; --text-quiet: var(--text-secondary);
-  --accent: #3b82f6; --green: #22c55e; --amber: #f59e0b; --red: #ef4444; --focus-ring: var(--accent);
-  --chart-good: var(--green); --chart-warn: var(--amber); --chart-bad: var(--red); --chart-info: var(--accent);
-  --chart-neutral: var(--text-muted); --chart-track: var(--border-light); --chart-window: var(--text-secondary);
-  --shadow-tooltip: 0 4px 14px rgba(0, 0, 0, 0.45); --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.4); --radius-sm: 4px;
-  color-scheme: dark; min-width: 0; display: flex; flex-direction: column;
+  min-width: 0; display: flex; flex-direction: column;
   background: var(--bg-base); color: var(--text-primary); font-family: var(--sans-font); font-size: 13px; line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
-:root[data-theme="light"] .mcd {
-  --bg-base: #f4f1ec; --bg-panel: #f9f7f3; --bg-card: #fdfcfa; --bg-hover: #eeeae3; --bg-active: #e9ecf5;
-  --border: #e4dfd6; --border-light: #cfc8bd; --border-control: #8b847a; --border-control-hover: #6b655d;
-  --text-primary: #1f1d1a; --text-secondary: #4d4842; --text-muted: #645e57; --text-quiet: #645e57;
-  --accent: #1c4ad0; --green: #166534; --amber: #8f4206; --red: #a91d1d; --focus-ring: #1c4ad0;
-  --chart-good: #15803d; --chart-warn: #c26a05; --chart-bad: #dc2626; --chart-info: #2563eb;
-  --chart-neutral: #8b847a; --chart-track: #d6cfc4; --chart-window: #8b847a;
-  --shadow-tooltip: 0 4px 14px rgba(41, 33, 25, 0.14); --shadow-popover: 0 8px 24px rgba(41, 33, 25, 0.12);
-  color-scheme: light;
-}
-.mcd * { margin: 0; padding: 0; box-sizing: border-box; }
-.mcd :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.mcd .section-header { padding: 16px 20px 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; flex-shrink: 0; }
-.mcd .section-title { font-size: 16px; font-weight: 600; letter-spacing: -0.005em; }
 .mcd .section-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: 8px; }
 .mcd .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .mcd .toolbar-group { display: flex; align-items: center; gap: 6px; }
 .mcd .toolbar-group + .toolbar-group { padding-left: 16px; border-left: 1px solid var(--border); }
-.mcd .fsel { position: relative; }
-.mcd .fsel-trigger {
-  display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; background: var(--bg-card); border: 1px solid var(--border-control);
-  border-radius: var(--radius-md); color: var(--text-primary); font-family: var(--sans-font); font-size: 12px; cursor: pointer; white-space: nowrap;
-}
-.mcd .fsel-trigger:hover { border-color: var(--border-control-hover); }
-.mcd .fsel-value { flex: 1; text-align: left; }
-.mcd .fsel-chevron { color: var(--text-muted); font-size: 10px; flex-shrink: 0; }
-.mcd .fsel-dropdown {
-  position: absolute; top: calc(100% + 4px); right: 0; min-width: max(100%, 180px); width: max-content; max-width: 360px; z-index: 50;
-  background: var(--bg-panel); border: 1px solid var(--border-light); border-radius: var(--radius-lg); box-shadow: var(--shadow-popover); overflow: hidden; padding: 4px;
-}
-.mcd .fsel-dropdown[hidden] { display: none; }
-.mcd .fsel-option {
-  display: block; width: 100%; padding: 6px 10px; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-primary);
-  font-family: var(--sans-font); font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap;
-}
-.mcd .fsel-option:hover { background: var(--bg-hover); }
-.mcd .fsel-option.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
-.mcd ::-webkit-scrollbar { width: 6px; height: 6px; }
-.mcd ::-webkit-scrollbar-track { background: transparent; }
-.mcd ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-.mcd ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 .mcd .btn {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg-card); color: var(--text-primary); font-family: var(--sans-font); font-size: 12px; font-weight: 500; cursor: pointer;
@@ -162,9 +116,6 @@ export const cacheStyles = `
 .mcd .ctx-legend-swatch.uncached { background: var(--chart-track); }
 .mcd .ctx-legend-swatch.bust { background: var(--chart-bad); }
 .mcd .ctx-legend-swatch.reclaim { width: 2px; height: 12px; border-radius: 0; background: var(--chart-info); }
-.mcd .scroll-area { flex: 1; overflow-y: auto; padding: 0 20px 20px; }
-.mcd .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; color: var(--text-muted); text-align: center; gap: 8px; }
-.mcd .empty-state-icon { opacity: 0.5; }
 .mcd .empty-state-small { font-size: 11px; }
 .mcd .cache-turns { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .mcd .cache-turn-grid { display: grid; grid-template-columns: minmax(92px, 1fr) minmax(108px, 1.5fr) minmax(64px, 0.8fr) minmax(76px, 1fr) minmax(76px, 1fr) minmax(64px, 0.8fr) minmax(70px, 0.8fr); align-items: center; column-gap: 12px; padding: 7px 14px; font-size: 12px; }
@@ -188,25 +139,12 @@ export const cacheStyles = `
 .mcd .cache-step-row > .cache-turn-grid { padding-top: 5px; padding-bottom: 5px; font-size: 11.5px; }
 .mcd .cache-step-row > .cache-turn-grid > :first-child { padding-left: 14px; }
 .mcd .cache-step-row.selected { background: var(--bg-active); }
-/* The dashboard uses the full width. The page chrome above it takes one line each. */
-:root[data-view="cache"] #root { max-width: none; padding: 0; gap: 0; }
-:root[data-view="cache"] .mc-top { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 20px; }
-:root[data-view="cache"] .mc-top .mc-header > div { display: none; }
-:root[data-view="cache"] .mc-info { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 20px 4px; font-size: 11px; }
-:root[data-view="cache"] .mc-info > * { font-size: 11px; }
-:root[data-view="cache"] .mc-content { gap: 0; }
 @media (min-width: 601px) {
   /* Cards and timeline stay in view and the turns scroll, as in the dashboard. */
-  :root[data-view="cache"] #root { display: flex; flex-direction: column; height: 100vh; }
-  :root[data-view="cache"] .mc-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .mcd { flex: 1; min-height: 0; }
   .mcd .scroll-area { min-height: 260px; }
 }
 @media (max-width: 600px) {
-  /* The tabs need the full width, so Refresh takes its own line. */
-  :root[data-view="cache"] .mc-top { flex-direction: column-reverse; align-items: stretch; gap: 4px; padding: 4px 12px; }
-  :root[data-view="cache"] .mc-top .mc-header { justify-content: flex-end; }
-  :root[data-view="cache"] .mc-info { padding: 0 12px 4px; }
   .mcd .section-header, .mcd .cache-section { padding-left: 12px; padding-right: 12px; }
   .mcd .scroll-area { padding: 0 12px 12px; }
   .mcd .toolbar-group + .toolbar-group { padding-left: 0; border-left: 0; }
