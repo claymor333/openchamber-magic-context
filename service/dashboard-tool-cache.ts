@@ -54,18 +54,19 @@ type Entry = Record<string, unknown>;
 const object = (value: unknown): Entry | null => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Entry : null;
 const string = (value: unknown): string | null => typeof value === 'string' ? value : null;
 const integer = (value: unknown): number => Number.isSafeInteger(value) ? value as number : 0;
-const label = (value: unknown): string | null => {
-  const text = string(value);
-  return text === null ? null : redactSecretText(text.slice(0, 256));
-};
 const identifier = (value: unknown): string | null => {
   const text = string(value);
   return text !== null && text.length <= LABEL_INPUT ? text : null;
 };
+/** A name as it is shown. Redacted first, then cut, so that a cut can never leave the start of a credential. */
+const label = (value: unknown): string | null => {
+  const text = identifier(value);
+  return text === null ? null : redactSecretText(text).slice(0, 256);
+};
 const isSessionId = (value: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const folderName = (value: unknown): string => {
   const directory = string(value);
-  return directory ? redactSecretText((path.basename(directory) || directory).slice(0, 256)) : '';
+  return directory ? label(path.basename(directory) || directory) ?? '' : '';
 };
 
 const timeOf = (value: unknown): number | null => {

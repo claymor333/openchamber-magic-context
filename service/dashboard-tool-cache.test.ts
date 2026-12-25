@@ -192,6 +192,22 @@ describe('Claude Code cache data', () => {
     assert.doesNotMatch(JSON.stringify(events), /aaaaaa1|bbbbbb2|mmmm/);
   });
 
+  test('hides a credential that lies where a name is cut', async () => {
+    const text = `${'x'.repeat(245)} ghp_${'Ab12'.repeat(9)}`;
+    const { cache } = await setup(
+      { 'proj/claude-one.jsonl': [claude('m1', 1, usage(0, 30_000), { cwd: `/srv/${text}`, message: { model: text, stop_reason: text } })] },
+      { '2026/rollout-a.jsonl': [codexMeta('codex-one', `/srv/${text}`), codex(1, 1000, 0, { model: text })] },
+    );
+    const answers = JSON.stringify([await cache.sessions(all), await cache.events('claude_code', 'claude-one', 200),
+      await cache.events('codex', 'codex-one', 200)]);
+    assert.doesNotMatch(answers, /ghp_/);
+  });
+
+  test('leaves out a name that is too long to check', async () => {
+    const { cache } = await setup({ 'proj/claude-one.jsonl': [claude('m1', 1, usage(0, 30_000), { message: { model: 'x'.repeat(5_000) } })] });
+    assert.equal((await cache.events('claude_code', 'claude-one', 200)).events[0]!.model, null);
+  });
+
   test('keeps the newest requests of the window and does not call a later one first', async () => {
     const { cache } = await setup(files);
     const { events } = await cache.events('claude_code', 'claude-one', 2);
