@@ -4,7 +4,7 @@ import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import type { Primers } from '../dashboard-records-shared.js';
 import type { ServiceConfig } from './config.js';
 import { hasColumns, readFrom } from './dashboard-db.js';
-import { identityOf, isProjectId, safeText, textBudget } from './dashboard-memories.js';
+import { identityOf, isProjectId, safeText, answerBudget } from './dashboard-memories.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
 
@@ -27,7 +27,7 @@ export const readPrimers = async (databasePath: string, query: { project?: strin
     const candidateRows = rowsOf(database, 'primer_candidates', ['id', 'project_path', 'question', 'session_id',
       'source_compartment_start', 'source_compartment_end', 'source_message_time'], 'source_message_time DESC, id DESC', query.project);
     if (!primerRows && !candidateRows) return null;
-    const budget = textBudget();
+    const budget = answerBudget();
     const primers = primerRows?.slice(0, MAX_ITEMS).map((row): NonNullable<Primers['primers']>[number] => ({
       id: finiteNumber(row.id) ?? 0,
       identity: identity(row.project_path),
@@ -38,7 +38,7 @@ export const readPrimers = async (databasePath: string, query: { project?: strin
       lastObservedAt: timestamp(row.last_observed_at),
       answerRefreshedAt: timestamp(row.answer_refreshed_at),
       createdAt: timestamp(row.created_at),
-    })).filter((primer) => budget.fits(primer.question, primer.answer)) ?? null;
+    })).filter(budget.fits) ?? null;
     const candidates = candidateRows?.slice(0, MAX_ITEMS).map((row): NonNullable<Primers['candidates']>[number] => ({
       id: finiteNumber(row.id) ?? 0,
       identity: identity(row.project_path),
@@ -47,7 +47,7 @@ export const readPrimers = async (databasePath: string, query: { project?: strin
       compartmentStart: finiteNumber(row.source_compartment_start),
       compartmentEnd: finiteNumber(row.source_compartment_end),
       sourceMessageTime: timestamp(row.source_message_time),
-    })).filter((candidate) => budget.fits(candidate.question)) ?? null;
+    })).filter(budget.fits) ?? null;
     const truncated = budget.truncated || [primerRows, candidateRows].some((rows) => (rows?.length ?? 0) > MAX_ITEMS);
     return { primers, candidates, truncated };
   });

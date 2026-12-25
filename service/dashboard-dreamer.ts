@@ -10,7 +10,7 @@ import type { ConfigFileState, ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
 import { hasColumns, readBoth, readFrom } from './dashboard-db.js';
 import {
-  identityOf, isProjectId, isRowId, placeholders, readProjectIndex, safeText, shortIdentity, storedPaths, textBudget,
+  identityOf, isProjectId, isRowId, placeholders, readProjectIndex, safeText, shortIdentity, storedPaths, answerBudget,
   type ProjectIndex,
 } from './dashboard-memories.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
@@ -233,12 +233,14 @@ export const readDreamer = async (paths: DreamerPaths, query: { project?: string
     });
   }
   projects.sort((a, b) => a.name.localeCompare(b.name));
+  const budget = answerBudget();
+  const shown = projects.filter(budget.fits);
   return {
     ...envelope(complete ? 'ready' : 'partial', now),
     lease: value.lease,
     userConfig: user.state,
-    projects,
-    truncated: wanted.length > MAX_PROJECTS,
+    projects: shown,
+    truncated: budget.truncated || wanted.length > MAX_PROJECTS,
   };
 };
 
@@ -324,7 +326,7 @@ export const readDreamRuns = async (paths: DreamerPaths, query: { project?: stri
       ${stored ? `WHERE project_path IN (${placeholders(stored)})` : ''} ORDER BY finished_at DESC, id DESC LIMIT ${MAX_RUNS}`)
       .all(...stored ?? []);
     const tokens = tokenReader(database);
-    const budget = textBudget();
+    const budget = answerBudget();
     let complete = tokens !== null && index !== null;
     const runs = rows.map((row): NonNullable<DreamRuns['runs']>[number] => {
       const identity = identityOf(stringValue(row.project_path) ?? '');
@@ -356,7 +358,7 @@ export const readDreamRuns = async (paths: DreamerPaths, query: { project?: stri
         } : null,
         tasks,
       };
-    }).filter((run) => budget.fits(...(run.tasks ?? []).flatMap((task) => [task.error, task.progress, task.skipReason, task.failure?.providerError ?? null])));
+    }).filter(budget.fits);
     return { runs, truncated: budget.truncated, complete };
   });
   return {
@@ -418,8 +420,8 @@ export const readDreamRunChanges = async (databasePath: string, run: number, now
     const exact = isObject(stored) && ['writtenIds', 'archivedIds', 'mergedIds'].some((key) => key in stored);
     const found = exact ? recorded(database, stored)
       : byTime(database, stringValue(row.project_path) ?? '', finiteNumber(row.started_at) ?? 0, finiteNumber(row.finished_at) ?? 0);
-    const budget = textBudget();
-    const bounded = (list: Change[]) => list.filter((change) => budget.fits(change.content)).slice(0, MAX_CHANGES);
+    const budget = answerBudget();
+    const bounded = (list: Change[]) => list.slice(0, MAX_CHANGES).filter(budget.fits);
     const changes = { written: bounded(found.written), archived: bounded(found.archived), merged: bounded(found.merged) };
     return {
       changes,

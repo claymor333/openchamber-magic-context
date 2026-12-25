@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { primersSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { insert, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { assertCutToHostLimit, insert, WIDE, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
 import { primerRoutes, readPrimers } from './dashboard-primers.js';
 
 afterEach(removeRoots);
@@ -88,5 +88,14 @@ describe('dashboard primers', () => {
     assert.deepEqual(Object.keys(primerRoutes), ['/dashboard/primers']);
     assert.ok(primerRoutes['/dashboard/primers'].params.project(GIT));
     assert.equal(primerRoutes['/dashboard/primers'].params.project("x' OR '1"), false);
+  });
+});
+
+describe('answer size', () => {
+  test('counts the bytes of the primers', async () => {
+    const file = await store((db) => {
+      for (let n = 1; n <= 200; n += 1) primer(db, n, { answer: WIDE.repeat(15_000) });
+    });
+    assertCutToHostLimit(await readPrimers(file));
   });
 });

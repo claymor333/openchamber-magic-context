@@ -6,6 +6,7 @@ import { workspacesSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import { removeRoots, temporaryRoot } from './dashboard-fixtures.js';
 import { readWorkspaces, workspaceRoutes } from './dashboard-workspaces.js';
+import { assertCutToHostLimit, WIDE } from './dashboard-fixtures.js';
 
 afterEach(removeRoots);
 
@@ -68,5 +69,18 @@ describe('dashboard workspaces', () => {
   test('has one route without parameters', async () => {
     assert.deepEqual(Object.keys(workspaceRoutes), ['/dashboard/workspaces']);
     assert.deepEqual(workspaceRoutes['/dashboard/workspaces'].params, {});
+  });
+});
+
+describe('answer size', () => {
+  test('counts the bytes of the workspaces and their members', async () => {
+    const file = await store(TABLES);
+    const db = new DatabaseSync(file);
+    db.exec('INSERT INTO schema_migrations VALUES (35)');
+    for (let n = 1; n <= 200; n += 1) {
+      db.prepare('INSERT INTO workspaces VALUES (?, ?, 1, 1, NULL)').run(n, WIDE.repeat(15_000));
+    }
+    db.close();
+    assertCutToHostLimit(await readWorkspaces(file));
   });
 });

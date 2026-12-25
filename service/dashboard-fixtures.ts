@@ -1,4 +1,5 @@
 // Synthetic Magic Context and OpenCode databases for the dashboard tests.
+import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -89,4 +90,13 @@ export const watchStatements = () => {
       DatabaseSync.prototype.prepare = prepare;
     },
   };
+};
+
+/** A character that takes 1 unit of a string and 3 bytes of an answer. */
+export const WIDE = '漢';
+
+/** The host drops an answer over 8,000,000 bytes, so one that is too long must be cut and say so. */
+export const assertCutToHostLimit = (answer: { truncated: boolean }): void => {
+  assert.ok(Buffer.byteLength(JSON.stringify(answer)) <= 8_000_000, `${Buffer.byteLength(JSON.stringify(answer))} bytes`);
+  assert.equal(answer.truncated, true);
 };

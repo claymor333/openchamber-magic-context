@@ -14,8 +14,8 @@ import { redactSecretText } from './redaction.js';
 
 const PAGE_SIZE = 200;
 const MAX_PROJECTS = 500;
-// The host drops an answer over 8,000,000 characters. Whole entries are left out before that.
-const MAX_TEXT_CHARACTERS = 5_000_000;
+// The host drops an answer over 8,000,000 bytes. Whole entries are left out before that.
+const MAX_ENTRY_BYTES = 7_500_000;
 const MAX_MURAL_BYTES = 4 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -36,14 +36,15 @@ export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b
 
 export const placeholders = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
 
-/** Tells whether the next entry still fits into the answer. */
-export const textBudget = () => {
-  let characters = 0;
+/** Counts the entries of one answer. Tells whether the next one still fits. */
+export const answerBudget = () => {
+  let bytes = 0;
   const budget = {
     truncated: false,
-    fits: (...texts: (string | null)[]): boolean => {
-      for (const text of texts) characters += text?.length ?? 0;
-      if (characters <= MAX_TEXT_CHARACTERS) return true;
+    fits: (entry: unknown): boolean => {
+      // As sent: JSON in UTF-8, where one character takes up to six bytes.
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (bytes <= MAX_ENTRY_BYTES) return true;
       budget.truncated = true;
       return false;
     },
@@ -256,7 +257,7 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
   const members = query.workspace === undefined ? new Map<string, string>() : new Map(database
     .prepare('SELECT project_path, display_name FROM workspace_members WHERE workspace_id = ?').all(query.workspace)
     .map((row) => [identityOf(stringValue(row.project_path) ?? ''), safeText(row.display_name) ?? '']));
-  const budget = textBudget();
+  const budget = answerBudget();
   const memories = rows.map((row): MemoryRecord => {
     const project = identityOf(stringValue(row.project_path) ?? '');
     const shareable = finiteNumber(row.shareable);
@@ -281,7 +282,7 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
       hasEmbedding: embedded === null ? null : embedded !== 0,
       sourceName: members.get(project) ?? null,
     };
-  }).filter((memory) => budget.fits(memory.content));
+  }).filter(budget.fits);
   return { memories, hasMore, truncated: budget.truncated, complete: embeddings && OPTIONAL.every((column) => columns.has(column)) };
 };
 
@@ -379,7 +380,9 @@ export const readMemoryProjects = async (
       .map((identity) => projects.get(identity) ?? { identity, name: shortIdentity(identity), path: '' })
       .sort((a, b) => compareText(a.name, b.name) || compareText(a.identity, b.identity))
       .map((project) => ({ identity: redactSecretText(project.identity), name: redactSecretText(project.name), path: redactSecretText(project.path) }));
-    return { projects: listed.slice(0, MAX_PROJECTS), truncated: listed.length > MAX_PROJECTS };
+    const budget = answerBudget();
+    const shown = listed.slice(0, MAX_PROJECTS).filter(budget.fits);
+    return { projects: shown, truncated: budget.truncated || listed.length > MAX_PROJECTS };
   });
   return { ...envelope(state, now), projects: value?.projects ?? null, truncated: value?.truncated ?? false };
 };

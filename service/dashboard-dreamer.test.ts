@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { dreamerSchema, dreamRunChangesSchema, dreamRunsSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { insert, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { assertCutToHostLimit, insert, WIDE, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
 import { dreamerRoutes, readDreamer, readDreamRunChanges, readDreamRuns } from './dashboard-dreamer.js';
 
 afterEach(removeRoots);
@@ -260,5 +260,36 @@ describe('dashboard dreamer routes', () => {
     const paths = await stores({ fill: (db) => run(db, 3) });
     assert.equal((await dreamerRoutes['/dashboard/dreamer/runs'].read({ paths }, {})).runs[0].id, 3);
     assert.ok((await dreamerRoutes['/dashboard/dreamer/changes'].read({ paths }, { run: '3' })).changes);
+  });
+});
+
+describe('answer size', () => {
+  test('cuts the schedules of many projects to the size the host takes', async () => {
+    const paths = await stores({ fill: (db) => {
+      for (let n = 0; n < 200; n += 1) {
+        for (const name of ['verify', 'curate', 'map-memories', 'verify-broad', 'compress-cues', 'classify-memories',
+          'retrospective', 'maintain-docs', 'evaluate-smart-notes', 'review-user-memories', 'promote-primers']) {
+          task(db, { project_path: `git:${n.toString(16).padStart(40, '0')}`, task: name, last_error: 'x'.repeat(4_000) });
+        }
+      }
+    } });
+    assertCutToHostLimit(await readDreamer(paths));
+  });
+
+  test('counts every text of a run', async () => {
+    const paths = await stores({ fill: (db) => {
+      const tasks = Array.from({ length: 40 }, (_, n) => ({ name: `t${n}`, failure: { model_attempted: 'x'.repeat(4_000) } }));
+      for (let n = 1; n <= 50; n += 1) run(db, n, { tasks_json: JSON.stringify(tasks) });
+    } });
+    assertCutToHostLimit(await readDreamRuns(paths));
+  });
+
+  test('counts the bytes of the changed memories', async () => {
+    const paths = await stores({ fill: (db) => {
+      const ids = Array.from({ length: 1_000 }, (_, n) => n + 1);
+      for (const id of ids) insert(db, 'memories', { id, project_path: GIT, category: 'c', content: WIDE.repeat(3_000), status: 'active' });
+      run(db, 1, { memory_changes_json: JSON.stringify({ writtenIds: ids.slice(0, 500), archivedIds: ids.slice(500) }) });
+    } });
+    assertCutToHostLimit(await readDreamRunChanges(paths.magicContextDatabase, 1));
   });
 });

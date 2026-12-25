@@ -4,7 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Workspaces } from '../dashboard-records-shared.js';
 import type { ServiceConfig } from './config.js';
 import { hasColumns, readFrom } from './dashboard-db.js';
-import { identityOf, placeholders, safeText, storedPaths, workspacesReady } from './dashboard-memories.js';
+import { answerBudget, identityOf, placeholders, safeText, storedPaths, workspacesReady } from './dashboard-memories.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
 
@@ -69,7 +69,9 @@ export const readWorkspaces = async (databasePath: string, now = () => new Date(
         }),
       };
     });
-    return { workspaces, truncated: truncated || rows.length > MAX_WORKSPACES, complete };
+    const budget = answerBudget();
+    const shown = workspaces.filter(budget.fits);
+    return { workspaces: shown, truncated: budget.truncated || truncated || rows.length > MAX_WORKSPACES, complete };
   });
   return {
     schemaVersion: 1,

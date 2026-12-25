@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { memoriesSchema, memoryProjectsSchema, memoryStatsSchema, muralSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { directoryIdentity, insert, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { assertCutToHostLimit, directoryIdentity, insert, WIDE, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
 import { memoryRoutes, readMemories, readMemoryProjects, readMemoryStats, readMural } from './dashboard-memories.js';
 
 afterEach(removeRoots);
@@ -304,5 +304,14 @@ describe('dashboard memory routes', () => {
     const paths = { magicContextDatabase: await basic() };
     const result = await memoryRoutes['/dashboard/memories'].read({ paths }, { project: GIT, status: 'permanent' });
     assert.deepEqual(ids(result), [2]);
+  });
+});
+
+describe('answer size', () => {
+  test('counts the bytes of the memories, as the host does', async () => {
+    const file = await store((db) => {
+      for (let n = 1; n <= 200; n += 1) memory(db, n, { content: WIDE.repeat(20_000) });
+    });
+    assertCutToHostLimit(await readMemories(file, {}));
   });
 });

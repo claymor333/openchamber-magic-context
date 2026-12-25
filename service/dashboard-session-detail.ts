@@ -8,7 +8,7 @@ import type { Compartments, SessionDetail, SessionFacts, SessionNotes, Sessions 
 import type { ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
 import { eventLoopTurn, hasColumns, readBoth, readFrom } from './dashboard-db.js';
-import { compareText, identityOf, isProjectId, readProjectIndex, shortIdentity, storedPaths, textBudget } from './dashboard-memories.js';
+import { compareText, identityOf, isProjectId, readProjectIndex, shortIdentity, storedPaths, answerBudget } from './dashboard-memories.js';
 import { readSessions, STORES, type SessionRow } from './dashboard-sessions.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
@@ -105,19 +105,19 @@ export const readSessionList = async (paths: Paths, query: SessionQuery = {}, no
     }
     const page = rows.slice(offset, offset + SESSION_PAGE).map(shown);
     await eventLoopTurn();
-    return {
-      total: rows.length,
-      sessions: page.map(({ session, title, name }) => ({
-        id: session.id,
-        harness: session.harness,
-        title,
-        project: session.identity,
-        projectName: name,
-        lastActivity: session.updatedAt > 0 ? new Date(session.updatedAt).toISOString() : null,
-        subagent: session.subagent,
-      })),
-      projects: projectChoices(magicContext, openCode, sessions),
-    };
+    const budget = answerBudget();
+    const listed = page.map(({ session, title, name }) => ({
+      id: session.id,
+      harness: session.harness,
+      title,
+      project: session.identity,
+      projectName: name,
+      lastActivity: session.updatedAt > 0 ? new Date(session.updatedAt).toISOString() : null,
+      subagent: session.subagent,
+    })).filter(budget.fits);
+    const projects = projectChoices(magicContext, openCode, sessions);
+    const choices = projects && projects.filter(budget.fits);
+    return { total: rows.length, sessions: listed, projects: choices, truncated: budget.truncated };
   });
   return answer(value && value.projects === null ? 'partial' : state, {
     sessions: value?.sessions ?? null,
@@ -125,6 +125,7 @@ export const readSessionList = async (paths: Paths, query: SessionQuery = {}, no
     offset,
     hasMore: value ? value.total > offset + SESSION_PAGE : false,
     projects: value?.projects ?? null,
+    truncated: value?.truncated ?? false,
   }, now);
 };
 
@@ -228,12 +229,11 @@ const readHistorian = (database: DatabaseSync, sessionId: string) => {
       output_tokens, cache_read_tokens, cache_write_tokens, error, parent_invocation_id
     FROM subagent_invocations WHERE session_id = ? AND subagent IN ('historian', 'historian_editor', 'recomp')
     ORDER BY started_at DESC, id DESC LIMIT ?`).all(sessionId, HISTORIAN_ROWS + 1);
-  const budget = textBudget();
+  const budget = answerBudget();
   const historian: NonNullable<Found['historian']> = [];
   for (const row of rows.slice(0, HISTORIAN_ROWS)) {
     const error = safe(row.error, ERROR_CHARACTERS);
-    if (!budget.fits(error)) break;
-    historian.push({
+    const run = {
       id: finiteNumber(row.id) ?? 0,
       parent: finiteNumber(row.parent_invocation_id),
       subagent: safe(row.subagent) ?? '',
@@ -248,7 +248,9 @@ const readHistorian = (database: DatabaseSync, sessionId: string) => {
       cacheRead: finiteNumber(row.cache_read_tokens) ?? 0,
       cacheWrite: finiteNumber(row.cache_write_tokens) ?? 0,
       error,
-    });
+    };
+    if (!budget.fits(run)) break;
+    historian.push(run);
   }
   const overhead = database.prepare(`SELECT subagent, COUNT(*) AS invocations, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
       SUM(cache_read_tokens) AS read, SUM(cache_write_tokens) AS write
@@ -349,14 +351,14 @@ export const readSessionDetail = async (paths: Paths, sessionId: string, now = (
 // ── Compartments, facts, notes ──────────────────────────────
 
 /** A page of 100 entries. Null: this database cannot answer. */
-const pageOf = async <Row, Entry>(rows: Row[] | null, entry: (row: Row) => { value: Entry; texts: (string | null)[] }) => {
+const pageOf = async <Row, Entry>(rows: Row[] | null, entry: (row: Row) => Entry) => {
   if (!rows) return null;
-  const budget = textBudget();
+  const budget = answerBudget();
   const items: Entry[] = [];
   for (const [index, row] of rows.slice(0, RECORD_PAGE).entries()) {
     if (index % ENTRY_BATCH === 0) await eventLoopTurn();
-    const { value, texts } = entry(row);
-    if (!budget.fits(...texts)) break;
+    const value = entry(row);
+    if (!budget.fits(value)) break;
     items.push(value);
   }
   return { items, hasMore: rows.length > items.length, truncated: budget.truncated };
@@ -396,28 +398,25 @@ export const readCompartments = async (paths: Paths, sessionId: string, offset =
     const startMessageId = stringValue(row.start_message_id);
     const endMessageId = stringValue(row.end_message_id);
     return {
-      texts: parts.map((part) => part.text),
-      value: {
-        id: finiteNumber(row.id) ?? 0,
-        sequence: finiteNumber(row.sequence) ?? 0,
-        startMessage: finiteNumber(row.start_message),
-        endMessage: finiteNumber(row.end_message),
-        startMessageId,
-        endMessageId,
-        startTime: timestamp(times.get(startMessageId ?? '') ?? null),
-        endTime: timestamp(times.get(endMessageId ?? '') ?? null),
-        title: title ?? '',
-        content: content ?? '',
-        p1: p1 ?? null,
-        p2: p2 ?? null,
-        p3: p3 ?? null,
-        p4: p4 ?? null,
-        importance: finiteNumber(row.importance) ?? 50,
-        episodeType: safe(row.episode_type),
-        legacy: (finiteNumber(row.legacy) ?? 0) !== 0,
-        createdAt: timestamp(row.created_at),
-        cut: parts.some((part) => part.cut),
-      },
+      id: finiteNumber(row.id) ?? 0,
+      sequence: finiteNumber(row.sequence) ?? 0,
+      startMessage: finiteNumber(row.start_message),
+      endMessage: finiteNumber(row.end_message),
+      startMessageId,
+      endMessageId,
+      startTime: timestamp(times.get(startMessageId ?? '') ?? null),
+      endTime: timestamp(times.get(endMessageId ?? '') ?? null),
+      title: title ?? '',
+      content: content ?? '',
+      p1: p1 ?? null,
+      p2: p2 ?? null,
+      p3: p3 ?? null,
+      p4: p4 ?? null,
+      importance: finiteNumber(row.importance) ?? 50,
+      episodeType: safe(row.episode_type),
+      legacy: (finiteNumber(row.legacy) ?? 0) !== 0,
+      createdAt: timestamp(row.created_at),
+      cut: parts.some((part) => part.cut),
     };
   });
   return answer(state, { compartments: page?.items ?? null, ...envelopeOf(page, offset) }, now);
@@ -432,15 +431,12 @@ export const readSessionFacts = async (paths: Pick<Paths, 'magicContextDatabase'
   const page = await pageOf(value, (row) => {
     const content = clipped(row.content);
     return {
-      texts: [content.text],
-      value: {
-        id: finiteNumber(row.id) ?? 0,
-        category: safe(row.category) ?? '',
-        content: content.text ?? '',
-        createdAt: timestamp(row.created_at),
-        updatedAt: timestamp(row.updated_at),
-        cut: content.cut,
-      },
+      id: finiteNumber(row.id) ?? 0,
+      category: safe(row.category) ?? '',
+      content: content.text ?? '',
+      createdAt: timestamp(row.created_at),
+      updatedAt: timestamp(row.updated_at),
+      cut: content.cut,
     };
   });
   return answer(state, { facts: page?.items ?? null, ...envelopeOf(page, offset) }, now);
@@ -472,20 +468,17 @@ export const readSessionNotes = async (paths: Paths, sessionId: string, options:
     const surfaceCondition = safe(row.surface_condition);
     const readyReason = safe(row.ready_reason);
     return {
-      texts: [content.text, surfaceCondition, readyReason],
-      value: {
-        id: finiteNumber(row.id) ?? 0,
-        type: safe(row.type) ?? '',
-        status: safe(row.status) ?? '',
-        content: content.text ?? '',
-        surfaceCondition,
-        createdAt: timestamp(row.created_at),
-        updatedAt: timestamp(row.updated_at),
-        lastCheckedAt: timestamp(row.last_checked_at),
-        readyAt: timestamp(row.ready_at),
-        readyReason,
-        cut: content.cut,
-      },
+      id: finiteNumber(row.id) ?? 0,
+      type: safe(row.type) ?? '',
+      status: safe(row.status) ?? '',
+      content: content.text ?? '',
+      surfaceCondition,
+      createdAt: timestamp(row.created_at),
+      updatedAt: timestamp(row.updated_at),
+      lastCheckedAt: timestamp(row.last_checked_at),
+      readyAt: timestamp(row.ready_at),
+      readyReason,
+      cut: content.cut,
     };
   });
   return answer(state, { notes: page?.items ?? null, ...envelopeOf(page, offset) }, now);

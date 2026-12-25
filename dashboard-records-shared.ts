@@ -239,6 +239,8 @@ export const sessionsSchema = z.object({
   total: count,
   offset: z.number(),
   hasMore: z.boolean(),
+  // Sessions or choices were left out to keep the answer within the host's size limit.
+  truncated: z.boolean(),
   // The choices of the project filter.
   projects: z.nullable(z.array(z.object({ identity: z.string(), label: z.string(), path: text }))),
 });

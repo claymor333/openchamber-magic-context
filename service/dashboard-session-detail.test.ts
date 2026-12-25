@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { compartmentsSchema, sessionDetailSchema, sessionFactsSchema, sessionNotesSchema, sessionsSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { insert, removeRoots, temporaryRoot, watchStatements } from './dashboard-fixtures.js';
+import { assertCutToHostLimit, insert, WIDE, removeRoots, temporaryRoot, watchStatements } from './dashboard-fixtures.js';
 import {
   readCompartments, readSessionDetail, readSessionFacts, readSessionList, readSessionNotes, sessionRoutes,
 } from './dashboard-session-detail.js';
@@ -347,5 +347,26 @@ describe('dashboard session routes', () => {
   test('hands the parameters to the reader', async () => {
     const result = await sessionRoutes['/dashboard/sessions/notes'].read({ paths: await detailed() }, { session: 'ses_one', smart: '1' });
     assert.deepEqual(result.notes.map((entry: any) => entry.id), [5]);
+  });
+});
+
+describe('answer size', () => {
+  test('counts the bytes of a page of sessions', async () => {
+    const paths = await stores((context, openCode) => {
+      for (let n = 0; n < 50; n += 1) session(context, openCode, `ses_${n}`, { title: WIDE.repeat(60_000) });
+    });
+    assertCutToHostLimit(await readSessionList(paths, {}) as { truncated: boolean });
+  });
+
+  test('counts the bytes of compartments and notes', async () => {
+    const paths = await stores((context) => {
+      for (let n = 1; n <= 100; n += 1) {
+        insert(context, 'compartments', { id: n, session_id: 'ses_a', sequence: n, title: 't', content: WIDE.repeat(16_000), p1: WIDE.repeat(16_000) });
+        insert(context, 'notes', { id: n, type: 'session', status: 'active', session_id: 'ses_a', content: WIDE.repeat(16_000),
+          surface_condition: WIDE.repeat(16_000), created_at: n, updated_at: n });
+      }
+    });
+    assertCutToHostLimit(await readCompartments(paths, 'ses_a'));
+    assertCutToHostLimit(await readSessionNotes(paths, 'ses_a'));
   });
 });
