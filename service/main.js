@@ -2708,6 +2708,23 @@ var tableColumns = (database, table) => {
   }
   return names;
 };
+var projectIdentity = (database, sessionId) => {
+  const columns = tableColumns(database, "session_projects");
+  if (!columns.has("session_id") || !columns.has("project_path"))
+    return null;
+  const row = database.prepare("SELECT project_path FROM session_projects WHERE session_id = ? LIMIT 1").get(sessionId);
+  return stringValue(row?.project_path);
+};
+var projectMemoryCount = (database, sessionId) => {
+  const columns = tableColumns(database, "memories");
+  if (!sessionId || !columns.has("project_path") || !columns.has("status"))
+    return null;
+  const project = projectIdentity(database, sessionId);
+  if (!project)
+    return null;
+  const row = database.prepare("SELECT COUNT(*) AS count FROM memories WHERE project_path = ? AND status = 'active'").get(project);
+  return finiteNumber(row?.count);
+};
 var sessionNoteCount = (database, sessionId) => {
   const columns = tableColumns(database, "notes");
   if (!sessionId || !["session_id", "type", "status"].every((column) => columns.has(column)))
@@ -2760,13 +2777,6 @@ var usageFromContextDb = (database, sessionId) => {
     usagePercent: usagePercent === null ? null : Math.max(0, Math.min(100, usagePercent))
   };
 };
-var projectIdentity = (database, sessionId) => {
-  const columns = tableColumns(database, "session_projects");
-  if (!columns.has("session_id") || !columns.has("project_path"))
-    return null;
-  const row = database.prepare("SELECT project_path FROM session_projects WHERE session_id = ? LIMIT 1").get(sessionId);
-  return stringValue(row?.project_path);
-};
 var savedSessionColumns = [
   "last_response_time",
   "system_prompt_tokens",
@@ -2813,7 +2823,7 @@ var contextDatabase = async (filePath, sessionId, messageIds, sqlite) => {
     const tables = tableNames(database);
     const counts = {
       compartments: tables.has("compartments") ? countRows(database, "compartments", sessionId) : null,
-      memories: tables.has("memories") ? countRows(database, "memories", sessionId) : null,
+      memories: projectMemoryCount(database, sessionId),
       pendingOps: tables.has("pending_ops") ? countRows(database, "pending_ops", sessionId) : null,
       sessionNotes: sessionNoteCount(database, sessionId)
     };

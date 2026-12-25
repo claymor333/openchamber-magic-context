@@ -130,6 +130,24 @@ export const tableColumns = (database: DatabaseSyncType, table: string): Set<str
   return names;
 };
 
+// The project a session belongs to, as Magic Context recorded it.
+export const projectIdentity = (database: DatabaseSyncType, sessionId: string): string | null => {
+  const columns = tableColumns(database, 'session_projects');
+  if (!columns.has('session_id') || !columns.has('project_path')) return null;
+  const row = database.prepare('SELECT project_path FROM session_projects WHERE session_id = ? LIMIT 1').get(sessionId);
+  return stringValue(row?.project_path);
+};
+
+// Memories belong to a project, not to a session. An unknown project gives no count.
+const projectMemoryCount = (database: DatabaseSyncType, sessionId: string | null): number | null => {
+  const columns = tableColumns(database, 'memories');
+  if (!sessionId || !columns.has('project_path') || !columns.has('status')) return null;
+  const project = projectIdentity(database, sessionId);
+  if (!project) return null;
+  const row = database.prepare("SELECT COUNT(*) AS count FROM memories WHERE project_path = ? AND status = 'active'").get(project);
+  return finiteNumber(row?.count);
+};
+
 // Dismissed notes and project-wide smart notes are not the notes of a session.
 const sessionNoteCount = (database: DatabaseSyncType, sessionId: string | null): number | null => {
   const columns = tableColumns(database, 'notes');
@@ -176,14 +194,6 @@ const usageFromContextDb = (database: DatabaseSyncType, sessionId: string | null
     contextLimit: finiteNumber(row.last_usage_context_limit),
     usagePercent: usagePercent === null ? null : Math.max(0, Math.min(100, usagePercent)),
   };
-};
-
-// The project a session belongs to, as Magic Context recorded it.
-export const projectIdentity = (database: DatabaseSyncType, sessionId: string): string | null => {
-  const columns = tableColumns(database, 'session_projects');
-  if (!columns.has('session_id') || !columns.has('project_path')) return null;
-  const row = database.prepare('SELECT project_path FROM session_projects WHERE session_id = ? LIMIT 1').get(sessionId);
-  return stringValue(row?.project_path);
 };
 
 const savedSessionColumns = [
@@ -233,7 +243,7 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
     const tables = tableNames(database);
     const counts: NonNullable<DatabaseDiagnostics['magicContext']['counts']> = {
       compartments: tables.has('compartments') ? countRows(database, 'compartments', sessionId) : null,
-      memories: tables.has('memories') ? countRows(database, 'memories', sessionId) : null,
+      memories: projectMemoryCount(database, sessionId),
       pendingOps: tables.has('pending_ops') ? countRows(database, 'pending_ops', sessionId) : null,
       sessionNotes: sessionNoteCount(database, sessionId),
     };

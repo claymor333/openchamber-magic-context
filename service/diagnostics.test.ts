@@ -44,7 +44,8 @@ const createDatabases = (root: string): FixtureDatabasePaths => {
       last_context_percentage REAL, last_usage_context_limit INTEGER
     );
     CREATE TABLE compartments (id TEXT, session_id TEXT);
-    CREATE TABLE memories (id TEXT, session_id TEXT, deleted_at TEXT);
+    CREATE TABLE memories (id TEXT, project_path TEXT, status TEXT);
+    CREATE TABLE session_projects (session_id TEXT, harness TEXT, project_path TEXT);
     CREATE TABLE pending_ops (id TEXT, session_id TEXT);
     CREATE TABLE notes (id TEXT, session_id TEXT, type TEXT, status TEXT);
     CREATE TABLE transform_decisions (
@@ -54,7 +55,8 @@ const createDatabases = (root: string): FixtureDatabasePaths => {
   `);
   contextDb.prepare('INSERT INTO session_meta VALUES (?, ?, ?, ?, ?)').run('ses_fixture', 'opencode', 210_000, 22.8, 922_000);
   contextDb.prepare('INSERT INTO compartments VALUES (?, ?)').run('compartment-1', 'ses_fixture');
-  contextDb.prepare('INSERT INTO memories VALUES (?, ?, ?)').run('memory-1', 'ses_fixture', null);
+  contextDb.prepare('INSERT INTO memories VALUES (?, ?, ?)').run('memory-1', 'git:fixture', 'active');
+  contextDb.prepare('INSERT INTO session_projects VALUES (?, ?, ?)').run('ses_fixture', 'opencode', 'git:fixture');
   contextDb.prepare('INSERT INTO pending_ops VALUES (?, ?)').run('op-1', 'ses_fixture');
   contextDb.prepare('INSERT INTO notes VALUES (?, ?, ?, ?)').run('note-1', 'ses_fixture', 'session', 'active');
   contextDb.prepare('INSERT INTO transform_decisions VALUES (?, ?, ?, ?, ?, ?)')
@@ -165,12 +167,10 @@ describe('read-only database providers and normalized snapshots', () => {
       ALTER TABLE session_meta ADD COLUMN last_response_time INTEGER;
       ALTER TABLE session_meta ADD COLUMN cached_m0_bytes BLOB;
       ALTER TABLE session_meta ADD COLUMN cached_m1_bytes BLOB;
-      CREATE TABLE session_projects (session_id TEXT, harness TEXT, project_path TEXT);
       CREATE TABLE task_schedule_state (project_path TEXT, task TEXT, last_run_at INTEGER);
       UPDATE session_meta SET system_prompt_tokens = 9000, conversation_tokens = 23000, tool_call_tokens = 95000,
         compartment_in_progress = 1, cache_ttl = '5m', last_response_time = 1790000000000,
         cached_m0_bytes = 'SECRET-BLOCK', cached_m1_bytes = 'SECRET-BLOCK';
-      INSERT INTO session_projects VALUES ('ses_fixture', 'opencode', 'git:fixture');
       INSERT INTO task_schedule_state VALUES ('git:fixture', 'verify', 1790000100000), ('git:fixture', 'curate', 1790000050000), ('git:other', 'curate', 1799999999999);
     `);
     db.close();
@@ -245,6 +245,19 @@ describe('read-only database providers and normalized snapshots', () => {
     assert.equal(result.database.magicContext.counts?.sessionNotes, 1);
     const noSession = await readDatabaseProviders({ sessionId: null, paths: fixtureDataPaths(root, databases) });
     assert.equal(noSession.database.magicContext.counts?.sessionNotes, null);
+  });
+
+  test('counts only the active memories of the session project', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    const db = new DatabaseSync(databases.magicContext);
+    db.exec(`INSERT INTO memories VALUES ('memory-2', 'git:fixture', 'archived'), ('memory-3', 'git:other', 'active')`);
+    db.close();
+    const read = async (sessionId: string | null) =>
+      (await readDatabaseProviders({ sessionId, paths: fixtureDataPaths(root, databases) })).database.magicContext.counts?.memories;
+    assert.equal(await read('ses_fixture'), 1);
+    assert.equal(await read('ses_unknown'), null);
+    assert.equal(await read(null), null);
   });
 
   test('does not return other sessions cache events when no session is selected', async () => {
