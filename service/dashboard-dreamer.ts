@@ -8,6 +8,7 @@ import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import type { Dreamer, DreamRunChanges, DreamRuns, DreamRunTaskRecord } from '../dashboard-records-shared.js';
 import type { ConfigFileState, ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
+import { parseJsonc } from './dashboard-config.js';
 import { hasColumns, readBoth, readFrom } from './dashboard-db.js';
 import {
   identityOf, isProjectId, isRowId, placeholders, readProjectIndex, safeText, shortIdentity, storedPaths, answerBudget,
@@ -46,57 +47,6 @@ const envelope = (state: ReadState, now: () => Date) => ({ schemaVersion: 1 as c
 // ── Configuration files ─────────────────────────────────────
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-// The scanner below is a copy of the one in `dashboard-config.ts`, which does not export it.
-/**
- * The file without comments and trailing commas, read in one pass. A repository supplies project
- * files, so the time must not grow faster than the file. Null for a comment or string left open.
- */
-const strictJson = (text: string): string | null => {
-  const parts: string[] = [];
-  // Where the last comma sits, while only space and comments follow it.
-  let comma = -1;
-  let index = 0;
-  while (index < text.length) {
-    const character = text[index]!;
-    const pair = character === '/' ? text[index + 1] : undefined;
-    if (character === '"') {
-      let end = index + 1;
-      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
-      if (end >= text.length) return null;
-      parts.push(text.slice(index, end + 1));
-      comma = -1;
-      index = end + 1;
-    } else if (pair === '/') {
-      const end = text.indexOf('\n', index);
-      parts.push(' ');
-      index = end < 0 ? text.length : end;
-    } else if (pair === '*') {
-      const end = text.indexOf('*/', index + 2);
-      if (end < 0) return null;
-      parts.push(' ');
-      index = end + 2;
-    } else {
-      if ((character === '}' || character === ']') && comma >= 0) parts[comma] = '';
-      if (character === ',') comma = parts.length;
-      else if (!/\s/.test(character)) comma = -1;
-      parts.push(character);
-      index += 1;
-    }
-  }
-  return parts.join('');
-};
-
-const parseJsonc = (text: string): Record<string, unknown> | null => {
-  const strict = strictJson(text.replace(/^\uFEFF/, ''));
-  if (strict === null) return null;
-  try {
-    const value: unknown = JSON.parse(strict);
-    return isObject(value) ? value : null;
-  } catch {
-    return null;
-  }
-};
 
 type Loaded = { state: ConfigFileState; config: Record<string, unknown> };
 
