@@ -293,3 +293,30 @@ describe('answer size', () => {
     assertCutToHostLimit(await readDreamRunChanges(paths.magicContextDatabase, 1));
   });
 });
+
+describe('cut change lists', () => {
+  const memory = (db: DatabaseSync, id: number, row: Record<string, SQLInputValue> = {}) => insert(db, 'memories', {
+    id, project_path: GIT, category: 'c', content: 'x', status: 'active', created_at: 0, updated_at: 0, ...row,
+  });
+
+  test('says that recorded IDs beyond 500 were left out', async () => {
+    const paths = await stores({ fill: (db) => {
+      const ids = Array.from({ length: 501 }, (_, n) => n + 1);
+      for (const id of ids) memory(db, id);
+      run(db, 1, { memory_changes_json: JSON.stringify({ writtenIds: ids }) });
+    } });
+    const result = await readDreamRunChanges(paths.magicContextDatabase, 1);
+    assert.deepEqual([result.changes!.written.length, result.truncated], [500, true]);
+  });
+
+  test('says that the search by time stopped at its row limit', async () => {
+    const paths = await stores({ fill: (db) => {
+      run(db, 1);
+      // Touched during the run without being written, merged or archived, and one real change after them.
+      for (let id = 1; id <= 1_500; id += 1) memory(db, id, { updated_at: BASE + 1_100 });
+      memory(db, 1_501, { created_at: BASE + 1_100 });
+    } });
+    const result = await readDreamRunChanges(paths.magicContextDatabase, 1);
+    assert.deepEqual([result.approximate, result.truncated], [true, true]);
+  });
+});

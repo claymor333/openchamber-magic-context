@@ -20,6 +20,8 @@ const MAX_RUNS = 50;
 const MAX_PROJECTS = 200;
 const MAX_TASKS_PER_RUN = 100;
 const MAX_CHANGES = 500;
+/** Memory rows that the search by time looks at. */
+const CHANGE_ROWS = MAX_CHANGES * 3;
 const MAX_TEXT = 4_000;
 const MAX_CONFIG_BYTES = 256 * 1024;
 
@@ -380,32 +382,37 @@ const changeOf = (row: Record<string, SQLOutputValue>): Change => ({
   status: safeText(row.status) ?? '',
 });
 
-const recorded = (database: DatabaseSync, changes: Record<string, unknown>): Changes => {
+/** `cut` tells that a limit left something out. */
+type Found = { changes: Changes; cut: boolean };
+
+const recorded = (database: DatabaseSync, changes: Record<string, unknown>): Found => {
   const read = database.prepare('SELECT id, category, content, status FROM memories WHERE id = ?');
-  const list = (key: string): Change[] => (Array.isArray(changes[key]) ? changes[key] as unknown[] : [])
-    .filter((id): id is number => Number.isSafeInteger(id))
-    .slice(0, MAX_CHANGES)
+  let cut = false;
+  const list = (key: string): Change[] => {
+    const ids = (Array.isArray(changes[key]) ? changes[key] as unknown[] : []).filter((id): id is number => Number.isSafeInteger(id));
+    cut ||= ids.length > MAX_CHANGES;
     // A memory that was deleted since the run is left out.
-    .flatMap((id) => { const row = read.get(id); return row ? [changeOf(row)] : []; });
-  return { written: list('writtenIds'), archived: list('archivedIds'), merged: list('mergedIds') };
+    return ids.slice(0, MAX_CHANGES).flatMap((id) => { const row = read.get(id); return row ? [changeOf(row)] : []; });
+  };
+  return { changes: { written: list('writtenIds'), archived: list('archivedIds'), merged: list('mergedIds') }, cut };
 };
 
 /** The dashboard's reconstruction for runs without IDs: what changed between start and end. */
-const byTime = (database: DatabaseSync, project: string, from: number, to: number): Changes => {
+const byTime = (database: DatabaseSync, project: string, from: number, to: number): Found => {
   const changes: Changes = { written: [], archived: [], merged: [] };
   const stored = storedPaths(database, 'memories', identityOf(project));
-  if (!stored.length) return changes;
+  if (!stored.length) return { changes, cut: false };
   const rows = database.prepare(`SELECT id, category, content, status, created_at, updated_at, superseded_by_memory_id FROM memories
       WHERE project_path IN (${placeholders(stored)}) AND ((created_at >= ? AND created_at <= ?) OR (updated_at >= ? AND updated_at <= ?))
-      ORDER BY id LIMIT ${MAX_CHANGES * 3}`).all(...stored, from, to, from, to);
+      ORDER BY id LIMIT ${CHANGE_ROWS + 1}`).all(...stored, from, to, from, to);
   const within = (value: SQLOutputValue | undefined) => { const at = finiteNumber(value); return at !== null && at >= from && at <= to; };
-  for (const row of rows) {
+  for (const row of rows.slice(0, CHANGE_ROWS)) {
     // The final state decides, so a memory that a run wrote and merged counts as merged.
     if (row.superseded_by_memory_id !== null && within(row.updated_at)) changes.merged.push(changeOf(row));
     else if (row.status === 'archived' && within(row.updated_at)) changes.archived.push(changeOf(row));
     else if (within(row.created_at)) changes.written.push(changeOf(row));
   }
-  return changes;
+  return { changes, cut: rows.length > CHANGE_ROWS };
 };
 
 export const readDreamRunChanges = async (databasePath: string, run: number, now = () => new Date()): Promise<DreamRunChanges> => {
@@ -422,11 +429,12 @@ export const readDreamRunChanges = async (databasePath: string, run: number, now
       : byTime(database, stringValue(row.project_path) ?? '', finiteNumber(row.started_at) ?? 0, finiteNumber(row.finished_at) ?? 0);
     const budget = answerBudget();
     const bounded = (list: Change[]) => list.slice(0, MAX_CHANGES).filter(budget.fits);
-    const changes = { written: bounded(found.written), archived: bounded(found.archived), merged: bounded(found.merged) };
+    const { written, archived, merged } = found.changes;
+    const changes = { written: bounded(written), archived: bounded(archived), merged: bounded(merged) };
     return {
       changes,
       approximate: !exact,
-      truncated: budget.truncated || [found.written, found.archived, found.merged].some((list) => list.length > MAX_CHANGES),
+      truncated: found.cut || budget.truncated || [written, archived, merged].some((list) => list.length > MAX_CHANGES),
     };
   });
   return {
