@@ -355,7 +355,20 @@ const SECRET_TEXT_PATTERNS: SecretTextPattern[] = [
 // so these rules prefer to hide.
 const PEM_BLOCK = /-----BEGIN [A-Z0-9 ]{0,40}-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}-----|$)/g;
 
+// `passwd` and `pass` as a name of its own, before `=` or as a quoted JSON key. Magic Context
+// writes `pass=defer` and `pass=priced` about its own passes.
+const PASS_PREFIX = String.raw`(?<key>passwd|(?<![A-Za-z0-9])pass)(?:\\?["'][ \t]*:|[ \t]*=(?![=>]))(?![ \t]*\\?["']?(?:<REDACTED|(?:defer|priced)(?![^\s"',;<>.)\]}\\])))[ \t]*`;
+
 const EXTRA_PATTERNS: SecretTextPattern[] = [
+    ...quotedValuePatterns(PASS_PREFIX, () => "password"),
+    {
+        pattern: new RegExp(`(${PASS_PREFIX})([^\\s"'\`,;<>\\\\]+)`, "gi"),
+        replacement: (full: string, prefix: string, _key: string, value: string) => {
+            const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+            const core = value.slice(0, value.length - delimiters.length);
+            return core === "" || isNonSecretScalarValue(core) ? full : `${prefix}<REDACTED:password>${delimiters}`;
+        },
+    },
     {
         // The whole value of a Cookie or Set-Cookie header or field.
         pattern: /\b((?:set-)?cookie["']?[ \t]*[:=])(?![ \t]*["']?<REDACTED)([ \t]*["']?)[^"'\r\n]+/gi,

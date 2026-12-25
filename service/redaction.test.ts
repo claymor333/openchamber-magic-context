@@ -40,6 +40,14 @@ describe('credential redaction', () => {
     ['a _KEY assignment', `env SIGNING_KEY=${SHORT}`],
     ['a _TOKEN field with a colon', `{"npm_token": "${SHORT}"}`],
     ['a _SECRET assignment', `HOOK_SECRET: ${SHORT}`],
+    ['a passwd= assignment', `login failed user=a passwd=${SHORT}`],
+    ['a pass= assignment', `dsn host=db pass=${SHORT} port=5432`],
+    ['a --pass= option', `$ tool --pass=${SHORT}`],
+    ['a quoted pass value with a space', `smtp pass="mail ${SHORT}"`],
+    ['a cut-off quoted passwd value', `passwd='${SHORT}`],
+    ['a JSON pass field', `auth {"pass":"${SHORT}"}`],
+    ['a JSON passwd field', `auth {"passwd": "${SHORT}"}`],
+    ['a JSON pass field inside a JSON string', `body "{\\"pass\\":\\"${SHORT}\\"}"`],
   ] as const) {
     test(`hides ${name}`, () => hidden(line, line.includes(LONG) ? LONG : SHORT));
   }
@@ -59,6 +67,17 @@ describe('credential redaction', () => {
       'GET https://example.invalid/v1/models returned 200',
     ];
     for (const line of lines) assert.equal(redactSecretText(line), line);
+  });
+
+  test('keeps the pass of a Magic Context line, and words that only contain pass', () => {
+    for (const line of [
+      'removed by reduction this pass; pass=defer',
+      'prefix trim: boundary 12; pass=priced; no in-pass trim applied',
+      '{"pass":"defer"}',
+      'degraded pass=2 passes=3 if (pass == 0)',
+      'compass=north bypass=manual surpass=all',
+      'rust pass: sessionId=ses_abc first pass: the baseline',
+    ]) assert.equal(redactSecretText(line), line);
   });
 
   // These still show. A change that hides one of them must move it to the list above.

@@ -3767,7 +3767,17 @@ var SECRET_TEXT_PATTERNS = [
   }
 ];
 var PEM_BLOCK = /-----BEGIN [A-Z0-9 ]{0,40}-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}-----|$)/g;
+var PASS_PREFIX = String.raw`(?<key>passwd|(?<![A-Za-z0-9])pass)(?:\\?["'][ \t]*:|[ \t]*=(?![=>]))(?![ \t]*\\?["']?(?:<REDACTED|(?:defer|priced)(?![^\s"',;<>.)\]}\\])))[ \t]*`;
 var EXTRA_PATTERNS = [
+  ...quotedValuePatterns(PASS_PREFIX, () => "password"),
+  {
+    pattern: new RegExp(`(${PASS_PREFIX})([^\\s"'\`,;<>\\\\]+)`, "gi"),
+    replacement: (full, prefix, _key, value) => {
+      const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+      const core = value.slice(0, value.length - delimiters.length);
+      return core === "" || isNonSecretScalarValue(core) ? full : `${prefix}<REDACTED:password>${delimiters}`;
+    }
+  },
   {
     pattern: /\b((?:set-)?cookie["']?[ \t]*[:=])(?![ \t]*["']?<REDACTED)([ \t]*["']?)[^"'\r\n]+/gi,
     replacement: (_full, prefix, quote) => `${prefix}${quote}<REDACTED:cookie>`
