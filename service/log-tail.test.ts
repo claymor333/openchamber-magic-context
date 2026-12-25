@@ -59,6 +59,16 @@ describe('bounded incremental Magic Context log provider', () => {
     assert.equal(JSON.stringify(rustPass).includes('/secret'), false);
   });
 
+  test('keeps the input tokens of OpenCode 2 usage lines', () => {
+    const usage = parseMagicContextLogLine(
+      '[2026-12-25T05:21:31.167Z] [magic-context][ses_one] v2 usage: inputTokens=130580 contextLimit=872000 percentage=14.9 responseModel=provider/model draftContextLimit=872000 pressure=current',
+    );
+    assert.equal(usage?.category, 'cache');
+    assert.equal(usage?.inputTokens, 130580);
+    const skipped = parseMagicContextLogLine('[2026-12-25T05:21:11.406Z] [magic-context][ses_one] v2 usage: skipped stale reading completed=1 <= lastResponseTime=1');
+    assert.equal(skipped?.inputTokens, null);
+  });
+
   test('uses opaque cursors, avoids duplicate events, and returns only new deltas', async () => {
     const filePath = await temporaryLog();
     const firstLine = line('2026-09-26T12:01:00.000Z', 'transform pass tokens.input=13');

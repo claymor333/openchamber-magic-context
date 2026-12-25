@@ -40,6 +40,8 @@ const unknownStatus = (): ProviderStatus => ({
 const logCategory = (message: string): ParsedEvent['category'] | null => {
   const lower = message.toLowerCase();
   if (lower.startsWith('rust pass:')) return 'transform';
+  // OpenCode 2 reports the provider's usage of a response on these lines.
+  if (lower.startsWith('v2 usage: inputtokens=')) return 'cache';
   if (lower.includes('dreamer')) return 'dreamer';
   if (lower.includes('historian') || lower.includes('compart')) return 'historian';
   if (lower.includes('transform') || lower.includes('material')) return 'transform';
@@ -82,7 +84,7 @@ export const parseMagicContextLogLine = (line: string): ParsedEvent | null => {
     at: parsedTime(time),
     level: normalizedLevel,
     category,
-    inputTokens: numberIn('tokens(?:\\.input| input)') ?? (message.toLowerCase().startsWith('rust pass:') ? numberIn('\\bin') : null),
+    inputTokens: numberIn('tokens(?:\\.input| input)|^v2 usage: inputTokens') ?? (message.toLowerCase().startsWith('rust pass:') ? numberIn('\\bin') : null),
     cacheRead: numberIn('cache(?:\\.read| read)'),
     cacheWrite: numberIn('cache(?:\\.write| write)'),
   };

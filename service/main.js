@@ -3356,6 +3356,8 @@ var logCategory = (message) => {
   const lower = message.toLowerCase();
   if (lower.startsWith("rust pass:"))
     return "transform";
+  if (lower.startsWith("v2 usage: inputtokens="))
+    return "cache";
   if (lower.includes("dreamer"))
     return "dreamer";
   if (lower.includes("historian") || lower.includes("compart"))
@@ -3400,7 +3402,7 @@ var parseMagicContextLogLine = (line) => {
     at: parsedTime(time),
     level: normalizedLevel,
     category,
-    inputTokens: numberIn("tokens(?:\\.input| input)") ?? (message.toLowerCase().startsWith("rust pass:") ? numberIn("\\bin") : null),
+    inputTokens: numberIn("tokens(?:\\.input| input)|^v2 usage: inputTokens") ?? (message.toLowerCase().startsWith("rust pass:") ? numberIn("\\bin") : null),
     cacheRead: numberIn("cache(?:\\.read| read)"),
     cacheWrite: numberIn("cache(?:\\.write| write)")
   };
