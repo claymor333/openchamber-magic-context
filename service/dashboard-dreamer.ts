@@ -45,12 +45,51 @@ const envelope = (state: ReadState, now: () => Date) => ({ schemaVersion: 1 as c
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// The scanner below is a copy of the one in `dashboard-config.ts`, which does not export it.
+/**
+ * The file without comments and trailing commas, read in one pass. A repository supplies project
+ * files, so the time must not grow faster than the file. Null for a comment or string left open.
+ */
+const strictJson = (text: string): string | null => {
+  const parts: string[] = [];
+  // Where the last comma sits, while only space and comments follow it.
+  let comma = -1;
+  let index = 0;
+  while (index < text.length) {
+    const character = text[index]!;
+    const pair = character === '/' ? text[index + 1] : undefined;
+    if (character === '"') {
+      let end = index + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      if (end >= text.length) return null;
+      parts.push(text.slice(index, end + 1));
+      comma = -1;
+      index = end + 1;
+    } else if (pair === '/') {
+      const end = text.indexOf('\n', index);
+      parts.push(' ');
+      index = end < 0 ? text.length : end;
+    } else if (pair === '*') {
+      const end = text.indexOf('*/', index + 2);
+      if (end < 0) return null;
+      parts.push(' ');
+      index = end + 2;
+    } else {
+      if ((character === '}' || character === ']') && comma >= 0) parts[comma] = '';
+      if (character === ',') comma = parts.length;
+      else if (!/\s/.test(character)) comma = -1;
+      parts.push(character);
+      index += 1;
+    }
+  }
+  return parts.join('');
+};
+
 const parseJsonc = (text: string): Record<string, unknown> | null => {
-  const string = '"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"';
-  const withoutComments = text.replace(/^\uFEFF/, '')
-    .replace(new RegExp(`(${string})|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, 'g'), (_, kept: string | undefined) => kept ?? ' ');
+  const strict = strictJson(text.replace(/^\uFEFF/, ''));
+  if (strict === null) return null;
   try {
-    const value: unknown = JSON.parse(withoutComments.replace(new RegExp(`(${string})|,(?=\\s*[}\\]])`, 'g'), (_, kept: string | undefined) => kept ?? ''));
+    const value: unknown = JSON.parse(strict);
     return isObject(value) ? value : null;
   } catch {
     return null;
@@ -64,7 +103,7 @@ const failed = (error: unknown): Loaded => {
   return { state: code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : code === 'ELOOP' ? 'refused' : 'unreadable', config: {} };
 };
 
-const loadFile = async (filePath: string, flags = 0): Promise<Loaded> => {
+const loadOne = async (filePath: string, flags = 0): Promise<Loaded> => {
   let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
   try {
     // Non-blocking, so that a pipe in place of the file cannot hold the service.
@@ -82,17 +121,24 @@ const loadFile = async (filePath: string, flags = 0): Promise<Loaded> => {
   }
 };
 
-/** A repository must not be able to point its config file at another file through a link. */
-const loadProjectFile = async (directory: string): Promise<Loaded> => {
-  const inside = (root: string) => path.join(root, '.cortexkit', 'magic-context.jsonc');
-  try {
-    await fs.lstat(inside(directory));
-    if (await fs.realpath(inside(directory)) !== inside(await fs.realpath(directory))) return { state: 'refused', config: {} };
-  } catch (error) {
-    return failed(error);
-  }
-  return loadFile(inside(directory), constants.O_NOFOLLOW);
+/** Magic Context reads `magic-context.json` when there is no `magic-context.jsonc`. */
+const loadEitherName = async (jsonc: string, load: (filePath: string) => Promise<Loaded>): Promise<Loaded> => {
+  const first = await load(jsonc);
+  return first.state === 'absent' && jsonc.endsWith('.jsonc') ? load(jsonc.slice(0, -1)) : first;
 };
+
+/** A repository must not be able to point its config file at another file through a link. */
+const loadProjectFile = (directory: string): Promise<Loaded> => loadEitherName(
+  path.join(directory, '.cortexkit', 'magic-context.jsonc'),
+  async (file) => {
+    try {
+      await fs.lstat(file);
+      if (await fs.realpath(file) !== path.join(await fs.realpath(directory), '.cortexkit', path.basename(file))) return { state: 'refused', config: {} };
+    } catch (error) {
+      return failed(error);
+    }
+    return loadOne(file, constants.O_NOFOLLOW);
+  });
 
 const known = ({ state }: Loaded): boolean => state === 'ready' || state === 'absent';
 
@@ -144,7 +190,7 @@ export const readDreamer = async (paths: DreamerPaths, query: { project?: string
     const states = readTaskStates(database);
     return lease || states ? { lease, states } : null;
   });
-  const user: Loaded = paths.magicContextUserConfig ? await loadFile(paths.magicContextUserConfig) : { state: 'absent', config: {} };
+  const user: Loaded = paths.magicContextUserConfig ? await loadEitherName(paths.magicContextUserConfig, (file) => loadOne(file)) : { state: 'absent', config: {} };
   if (!value?.states) {
     return { ...envelope(value ? 'partial' : state, now), lease: value?.lease ?? null, userConfig: user.state, projects: null, truncated: false };
   }

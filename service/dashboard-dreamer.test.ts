@@ -124,6 +124,24 @@ describe('dashboard dreamer state', () => {
     assert.equal((await names('{ "smart_notes": { "enabled": "no" } }')).length, 12);
   });
 
+  test('reads magic-context.json when there is no .jsonc file, as Magic Context does', async () => {
+    const paths = await stores({ fill: (db) => task(db, {}) });
+    await fs.writeFile(paths.magicContextUserConfig.slice(0, -1), '{ "smart_notes": { "enabled": false } }');
+    await fs.rm(paths.magicContextUserConfig, { force: true });
+    const result = await readDreamer(paths);
+    assert.deepEqual([result.userConfig, result.projects[0].tasks.length], ['ready', 11]);
+  });
+
+  test('reads a hostile configuration file in one pass', async () => {
+    for (const userConfig of ['/*'.repeat(120_000), '"' + '\\"'.repeat(120_000)]) {
+      const paths = await stores({ userConfig, fill: (db) => task(db, {}) });
+      const started = performance.now();
+      const result = await readDreamer(paths);
+      assert.equal(result.userConfig, 'cannot_parse');
+      assert.ok(performance.now() - started < 2_000);
+    }
+  });
+
   test('shows missing tables as unavailable', async () => {
     const result = await readDreamer(await stores({ schema: 'CREATE TABLE other (id INTEGER)' }));
     assert.deepEqual([result.state, result.lease, result.projects], ['unsupported', null, null]);
