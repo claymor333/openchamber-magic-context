@@ -1,5 +1,5 @@
 // Labels and descriptions of the settings, copied from the Config page of the Magic Context
-// dashboard v0.21.7 (ConfigEditor.tsx, MIT License, see THIRD_PARTY_NOTICES.md). The dashboard has
+// dashboard v0.21.7 (ConfigEditor.tsx and PerModelTable.tsx, MIT License, see THIRD_PARTY_NOTICES.md). The dashboard has
 // them in English only. A setting without a description here shows the one of the schema.
 export const CONFIG_FIELDS: Record<string, readonly [label: string, description: string]> = {
   "smart_notes.enabled": ["Smart Notes Enabled", "Enable condition-based notes (default on). User-level only; requires a host restart and one prompt rebuild per session. Pending notes stay unchecked; ready notes still surface."],
@@ -22,6 +22,12 @@ export const CONFIG_FIELDS: Record<string, readonly [label: string, description:
   "embedding.api_key": ["API Key", "Authentication key for the embedding API"],
   "commit_cluster_trigger.enabled": ["Commit Cluster Trigger", "Fire historian when enough git commit clusters accumulate in the unsummarized conversation tail. A commit cluster is a distinct work phase where the agent made git commits, separated by meaningful user turns."],
   "commit_cluster_trigger.min_clusters": ["Min Clusters", "Minimum number of commit clusters required to trigger historian"],
+  "prompt_surface.default": ["Default preset", "Choose the built-in full or light preset. Model routes use the literal provider/model or provider/* form and are case-sensitive; additional slashes in model IDs are preserved. Guidance and tool-description overrides are user-only."],
+  "cache_ttl": ["Cache TTL", "Provider prompt-cache lifetime that Magic Context assumes."],
+  "execute_threshold_percentage": ["Execute Threshold %", "Context usage percentage (20–90) at which queued drops execute. The safe-window cap is 90%."],
+  "execute_threshold_tokens": ["Execute Threshold (tokens)", "Optional absolute-tokens threshold. When set for a model, overrides the percentage above. Clamped to 90% of the context limit at runtime."],
+  "output_reserve": ["Output Reserve", "Reserve output tokens from the shared context window. Set 0 to disable the reservation. User-level only."],
+  "keep_reasoning_tokens": ["Keep reasoning tokens", "Keep whole reasoning steps newest first, only on passes that already rebuild the cache. Newest and exempt steps count but always stay. Blank uses fixed 10,000 tokens."],
   "prompt_surface.models": ["Model routes", "Routes from provider/model or provider/* to full or light. Leave empty for default routing."],
   "prompt_surface.guidance_override_path": ["Guidance override path", "User-only path to a complete primary guidance section. Relative paths resolve from the user config file."],
   "prompt_surface.tool_descriptions": ["Tool-description overrides", "User-only overrides keyed by tool ID. Only top-level descriptions change; IDs, parameter schemas, and parameter descriptions remain fixed."],

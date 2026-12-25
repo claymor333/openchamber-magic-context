@@ -17,8 +17,20 @@ const humanize = (name: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** The settings that the dashboard has in a table, with a default and one row for each model. */
+const PER_MODEL = ['cache_ttl', 'execute_threshold_percentage', 'execute_threshold_tokens', 'output_reserve', 'keep_reasoning_tokens'];
+
+/** The dashboard's name and description of a setting. A row of one model is a cell of its table. */
+const fieldOf = (key: string): readonly [string, string] | undefined => {
+  const base = PER_MODEL.find((name) => key.startsWith(`${name}.`));
+  if (!base) return CONFIG_FIELDS[key];
+  const [label, about] = CONFIG_FIELDS[base]!;
+  const model = key.slice(base.length + 1);
+  return model === 'default' ? [label, about] : [`${label} · ${model}`, ''];
+};
+
 /** The dashboard's name of a setting, or the last two parts of its key. */
-const labelOf = (key: string): string => CONFIG_FIELDS[key]?.[0] ?? key.split('.').slice(-2).map(humanize).join(' · ');
+const labelOf = (key: string): string => fieldOf(key)?.[0] ?? key.split('.').slice(-2).map(humanize).join(' · ');
 
 export const emptyState = (icon: string, text: string, ...hints: string[]): HTMLElement =>
   append(node('div', 'empty-state'), node('span', 'empty-state-icon', icon), node('span', '', text), ...hints.map((hint) => node('span', 'config-hint', hint)));
@@ -96,7 +108,7 @@ const details = (t: Copy): HTMLElement => append(node('details', 'config-help'),
 const field = (row: ConfigRow, t: Copy, openUrl: (url: string) => void): HTMLElement => {
   const restart = RESTART_SETTINGS[row.key];
   // The dashboard's text, else the one from the schema. Both are English.
-  const about = CONFIG_FIELDS[row.key]?.[1] || row.about;
+  const about = fieldOf(row.key)?.[1] || row.about;
   return append(node('div', row.show === 'default' || row.show === 'unset' ? 'config-field unset' : 'config-field'),
     append(node('div', 'config-field-header'),
       node('span', 'config-field-label', labelOf(row.key)),

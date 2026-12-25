@@ -222,3 +222,28 @@ describe('config values as dashboard v0.21.7 shows them', () => {
     assert.deepEqual(shown(rows(row('language', 'general', { value: 'not a code' }))), ['not a code']);
   });
 });
+
+describe('dashboard per-model settings', () => {
+  test('have the names and the descriptions of dashboard v0.21.7', async () => {
+    const view = renderConfigFile(await userRows({
+      cache_ttl: { default: '5m', 'openai/gpt-5.5': '1h' }, execute_threshold_percentage: 65,
+      execute_threshold_tokens: { default: 100000 }, output_reserve: 0, keep_reasoning_tokens: 10000,
+    }), 'en') as unknown as FakeElement;
+    const fields = new Map(withClass(view, 'config-field').map((field) => [withClass(field, 'config-field-key')[0]!.textContent,
+      [withClass(field, 'config-field-label')[0]!.textContent, withClass(field, 'config-field-desc')[0]?.textContent ?? '']]));
+    const ttl = 'Provider prompt-cache lifetime that Magic Context assumes.';
+    const tokens = 'Optional absolute-tokens threshold. When set for a model, overrides the percentage above. Clamped to 90% of the context limit at runtime.';
+    assert.deepEqual(fields.get('cache_ttl.default'), ['Cache TTL', ttl]);
+    // A row of one model is a cell of the dashboard's table: the column's name, and no description of its own.
+    assert.deepEqual(fields.get('cache_ttl.openai/gpt-5.5'), ['Cache TTL · openai/gpt-5.5', '']);
+    assert.deepEqual(fields.get('execute_threshold_percentage'), ['Execute Threshold %',
+      'Context usage percentage (20–90) at which queued drops execute. The safe-window cap is 90%.']);
+    assert.deepEqual(fields.get('execute_threshold_tokens.default'), ['Execute Threshold (tokens)', tokens]);
+    assert.deepEqual(fields.get('output_reserve'), ['Output Reserve',
+      'Reserve output tokens from the shared context window. Set 0 to disable the reservation. User-level only.']);
+    assert.deepEqual(fields.get('keep_reasoning_tokens'), ['Keep reasoning tokens',
+      'Keep whole reasoning steps newest first, only on passes that already rebuild the cache. Newest and exempt steps count but always stay. Blank uses fixed 10,000 tokens.']);
+    assert.deepEqual(fields.get('prompt_surface.default'), ['Default preset',
+      'Choose the built-in full or light preset. Model routes use the literal provider/model or provider/* form and are case-sensitive; additional slashes in model IDs are preserved. Guidance and tool-description overrides are user-only.']);
+  });
+});
