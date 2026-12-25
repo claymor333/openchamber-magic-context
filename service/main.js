@@ -3594,7 +3594,12 @@ function isNonSecretScalarValue(value) {
     return true;
   return /^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:ns|us|µs|ms|s|m|min|h|b|kb|mb|gb|kib|mib|gib|%)?$/i.test(v);
 }
-var TRAILING_VALUE_DELIMITERS = /[;,)\]\\]+$/;
+var trailingDelimiters = (value) => {
+  let start = value.length;
+  while (start > 0 && ";,)]\\".includes(value[start - 1]))
+    start -= 1;
+  return value.slice(start);
+};
 var SECRET_QUALIFIERS = new Set([
   "api",
   "access",
@@ -3655,7 +3660,8 @@ function isSecretKey(key) {
   return false;
 }
 function isRedactionPlaceholder(value) {
-  return /^<[^<>]*REDACTED[^<>]*>$/.test(value.trim());
+  const v = value.trim();
+  return v.startsWith("<") && v.indexOf("<", 1) === -1 && v.indexOf(">") === v.length - 1 && v.includes("REDACTED");
 }
 var QUOTED_VALUE_SOURCES = [
   String.raw`(?<open>["'])(?<value>(?:\\[^\r\n]?|(?!\k<open>)[^\\\r\n])*)(?<close>\k<open>?)`,
@@ -3727,7 +3733,7 @@ var SECRET_TEXT_PATTERNS = [
   },
   {
     pattern: /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*authorization\s*=\s*)(?:Bearer|Basic|Digest|Token|Negotiate|NTLM)[ \t]+(?![A-Za-z_][\w.-]*=(?:[^\s=.;,)\]}"'<>\\]|["'][^\s.;,)\]}]))([^\s'"`<>\\]+)/gi,
-    replacement: (_full, prefix, value) => `${prefix}<REDACTED:authorization>${value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? ""}`
+    replacement: (_full, prefix, value) => `${prefix}<REDACTED:authorization>${trailingDelimiters(value)}`
   },
   {
     pattern: /\b((?:[Bb]earer|BEARER)[ \t]+)(?![A-Za-z_]+=\w|[a-z]+(?:_[a-z]+)*="[^"\s,\]}])([A-Za-z0-9._~+/-]{6,}=*)/g,
@@ -3746,8 +3752,8 @@ var SECRET_TEXT_PATTERNS = [
     replacement: (_full, prefix, _password, at) => `${prefix}<REDACTED:password>${at}`
   },
   {
-    pattern: /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
-    replacement: "<JWT_REDACTED>"
+    pattern: /(?<![A-Za-z0-9_-])(?=([A-Za-z0-9_-]*?\beyJ))\1[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+    replacement: (_full, head) => `${head.slice(0, -3)}<JWT_REDACTED>`
   },
   {
     pattern: /(["'])(?=[^"']*(?:key|token|secret|password|auth|bearer|credential))([^"']*)\1(\s*:\s*)(["'])(?=[^"'\r\n]*[\r\n])(?=(?:\\[\s\S]|[^"'\\])*\4(?:[\s,;.!?)}\]]|$))((?:\\[\s\S]|[^"'\\])*)\4/gi,
@@ -3758,7 +3764,7 @@ var SECRET_TEXT_PATTERNS = [
   {
     pattern: /(?=[A-Za-z0-9_])(?<![A-Za-z0-9_][.-]*)(?=[A-Za-z0-9_.-]*(?:key|token|secret|password|auth|bearer|credential))([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*=\s*(?!\{\s*["}]|\\")([^\s'"`]+)/gi,
     replacement: (full, key, value) => {
-      const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+      const delimiters = trailingDelimiters(value);
       const core = value.slice(0, value.length - delimiters.length);
       if (core === "" || isNonSecretScalarValue(core))
         return full;
@@ -3782,11 +3788,8 @@ var EXTRA_PATTERNS = [
   {
     pattern: new RegExp(`(${PASS_PREFIX})([^\\s"'\`,;<>\\\\]+)`, "gi"),
     replacement: (full, prefix, _key, value) => {
-      let end = value.length;
-      while (end > 0 && ";,)]\\".includes(value[end - 1]))
-        end -= 1;
-      const core = value.slice(0, end);
-      const delimiters = value.slice(end);
+      const delimiters = trailingDelimiters(value);
+      const core = value.slice(0, value.length - delimiters.length);
       const readable = core === "" || ONLY_OPENERS.test(core) || isNonSecretScalarValue(core) || PASS_COLON.test(prefix) && isPassProse(core);
       return readable ? full : `${prefix}<REDACTED:password>${delimiters}`;
     }
@@ -3808,13 +3811,13 @@ var EXTRA_PATTERNS = [
     replacement: (_full, prefix) => `${prefix}<REDACTED:query>`
   },
   {
-    pattern: /\b([a-z][a-z0-9+.-]{0,63}:\/\/(?:[^\s"'<>#]|<REDACTED:[^<>\s]{0,64}>){0,2048}#)(?!<REDACTED)[^\s"'<>]+/gi,
-    replacement: (_full, prefix) => `${prefix}<REDACTED:fragment>`
+    pattern: /#(?<=\b[a-z][a-z0-9+.-]{0,63}:\/\/(?:[^\s"'<>#]|<REDACTED:[^<>\s]{0,64}>){0,2048}#)(?!<REDACTED)[^\s"'<>]+/gi,
+    replacement: "#<REDACTED:fragment>"
   },
   {
     pattern: /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*_(?:PASS|PASSWD|PWD|KEY|TOKEN|SECRET)["']?[ \t]*[:=])(?![ \t]*["']?<REDACTED)([ \t]*["']?)([^\s"',;<>]+)/gi,
     replacement: (full, prefix, quote, value) => {
-      const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+      const delimiters = trailingDelimiters(value);
       const core = value.slice(0, value.length - delimiters.length);
       return core === "" || isNonSecretScalarValue(core) ? full : `${prefix}${quote}<REDACTED:credential>${delimiters}`;
     }

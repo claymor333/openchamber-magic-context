@@ -70,7 +70,13 @@ function isNonSecretScalarValue(value: string): boolean {
 // `(chunkTokens=12000)`, `[x=1]`, `a=1, b=2`. They are not part of the value, so
 // they are left in place and excluded from the scalar check. A trailing backslash
 // belongs to the escaped quote that follows the value in JSON-encoded text.
-const TRAILING_VALUE_DELIMITERS = /[;,)\]\\]+$/;
+// A loop from the end: the expression `[…]+$` takes quadratic time on a long run
+// of these characters that something else follows.
+const trailingDelimiters = (value: string): string => {
+    let start = value.length;
+    while (start > 0 && ";,)]\\".includes(value[start - 1]!)) start -= 1;
+    return value.slice(start);
+};
 
 const SECRET_QUALIFIERS = new Set([
     "api",
@@ -147,9 +153,11 @@ type SecretTextPattern = {
     replacement: string | ((match: string, ...groups: string[]) => string);
 };
 
-// A value an earlier rule or pass already replaced.
+// A value an earlier rule or pass already replaced: `<…REDACTED…>` with no bracket inside.
+// Plain string checks, because an expression for this takes quadratic time on many such words.
 function isRedactionPlaceholder(value: string): boolean {
-    return /^<[^<>]*REDACTED[^<>]*>$/.test(value.trim());
+    const v = value.trim();
+    return v.startsWith("<") && v.indexOf("<", 1) === -1 && v.indexOf(">") === v.length - 1 && v.includes("REDACTED");
 }
 
 // A quoted value on one line. A backslash escape does not end it, and a missing
@@ -266,7 +274,7 @@ const SECRET_TEXT_PATTERNS: SecretTextPattern[] = [
         pattern:
             /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*authorization\s*=\s*)(?:Bearer|Basic|Digest|Token|Negotiate|NTLM)[ \t]+(?![A-Za-z_][\w.-]*=(?:[^\s=.;,)\]}"'<>\\]|["'][^\s.;,)\]}]))([^\s'"`<>\\]+)/gi,
         replacement: (_full: string, prefix: string, value: string) =>
-            `${prefix}<REDACTED:authorization>${value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? ""}`,
+            `${prefix}<REDACTED:authorization>${trailingDelimiters(value)}`,
     },
     {
         // A bearer token without the `Authorization:` prefix. Challenge parameters
@@ -300,8 +308,11 @@ const SECRET_TEXT_PATTERNS: SecretTextPattern[] = [
             `${prefix}<REDACTED:password>${at}`,
     },
     {
-        pattern: /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
-        replacement: "<JWT_REDACTED>",
+        // Tries only the first `eyJ` of each run of token characters: the lookahead and
+        // back-reference keep it from going on to the later ones, which end at the same
+        // place. So a long run of `eyJ-` is read once.
+        pattern: /(?<![A-Za-z0-9_-])(?=([A-Za-z0-9_-]*?\beyJ))\1[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+        replacement: (_full: string, head: string) => `${head.slice(0, -3)}<JWT_REDACTED>`,
     },
     {
         // A quoted value that spans lines, such as a PEM key. Its closing quote is
@@ -340,7 +351,7 @@ const SECRET_TEXT_PATTERNS: SecretTextPattern[] = [
         pattern:
             /(?=[A-Za-z0-9_])(?<![A-Za-z0-9_][.-]*)(?=[A-Za-z0-9_.-]*(?:key|token|secret|password|auth|bearer|credential))([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*=\s*(?!\{\s*["}]|\\")([^\s'"`]+)/gi,
         replacement: (full: string, key: string, value: string) => {
-            const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+            const delimiters = trailingDelimiters(value);
             const core = value.slice(0, value.length - delimiters.length);
             // tokens.input=45000 / hasUsageTokens=true are diagnostics, not
             // secrets — keep them readable. Real secret values are still caught
@@ -378,12 +389,8 @@ const EXTRA_PATTERNS: SecretTextPattern[] = [
     {
         pattern: new RegExp(`(${PASS_PREFIX})([^\\s"'\`,;<>\\\\]+)`, "gi"),
         replacement: (full: string, prefix: string, _key: string, value: string) => {
-            // The characters of TRAILING_VALUE_DELIMITERS. That expression takes quadratic time
-            // on a long run of them that something else follows.
-            let end = value.length;
-            while (end > 0 && ";,)]\\".includes(value[end - 1]!)) end -= 1;
-            const core = value.slice(0, end);
-            const delimiters = value.slice(end);
+            const delimiters = trailingDelimiters(value);
+            const core = value.slice(0, value.length - delimiters.length);
             const readable = core === "" || ONLY_OPENERS.test(core) || isNonSecretScalarValue(core) || (PASS_COLON.test(prefix) && isPassProse(core));
             return readable ? full : `${prefix}<REDACTED:password>${delimiters}`;
         },
@@ -408,15 +415,17 @@ const EXTRA_PATTERNS: SecretTextPattern[] = [
         replacement: (_full: string, prefix: string) => `${prefix}<REDACTED:query>`,
     },
     {
-        pattern: /\b([a-z][a-z0-9+.-]{0,63}:\/\/(?:[^\s"'<>#]|<REDACTED:[^<>\s]{0,64}>){0,2048}#)(?!<REDACTED)[^\s"'<>]+/gi,
-        replacement: (_full: string, prefix: string) => `${prefix}<REDACTED:fragment>`,
+        // A URL fragment. It starts at the `#` and looks back for the URL, which ends at an
+        // earlier `#`. Looking forward from every `://` reads up to 2,048 characters from each.
+        pattern: /#(?<=\b[a-z][a-z0-9+.-]{0,63}:\/\/(?:[^\s"'<>#]|<REDACTED:[^<>\s]{0,64}>){0,2048}#)(?!<REDACTED)[^\s"'<>]+/gi,
+        replacement: "#<REDACTED:fragment>",
     },
     {
         // Environment-style assignments such as DB_PASS=.
         pattern:
             /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*_(?:PASS|PASSWD|PWD|KEY|TOKEN|SECRET)["']?[ \t]*[:=])(?![ \t]*["']?<REDACTED)([ \t]*["']?)([^\s"',;<>]+)/gi,
         replacement: (full: string, prefix: string, quote: string, value: string) => {
-            const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+            const delimiters = trailingDelimiters(value);
             const core = value.slice(0, value.length - delimiters.length);
             return core === "" || isNonSecretScalarValue(core) ? full : `${prefix}${quote}<REDACTED:credential>${delimiters}`;
         },

@@ -138,3 +138,45 @@ describe('credential redaction', () => {
     }
   });
 });
+
+describe('redaction time on long input', () => {
+  const KIB = 1024;
+  const fill = (unit: string, size: number): string => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+  // The service redacts on its only thread, so a slow rule holds every request. Linear rules take
+  // some ten milliseconds here. The limits leave room for a slow machine and still fail on a rule
+  // whose time grows with the square of the input.
+  const timed = (text: string, limit: number): void => {
+    const started = performance.now();
+    redactSecretText(text);
+    const milliseconds = Math.round(performance.now() - started);
+    assert.ok(milliseconds < limit, `${milliseconds} ms for ${text.length} characters, limit ${limit} ms`);
+  };
+
+  for (const [name, text, limit] of [
+    ['closing brackets inside a password= value', `password=a${fill(')', 128 * KIB)}x`, 2_000],
+    ['closing brackets inside an SMTP_PWD= value', `SMTP_PWD=a${fill(')', 128 * KIB)}x`, 2_000],
+    ['semicolons inside an authorization=Bearer value', `authorization=Bearer ${fill(';', 128 * KIB)}x`, 2_000],
+    ['eyJ again and again without a dot', fill('eyJ-', 128 * KIB), 2_000],
+    ['a quoted value full of the word REDACTED', `token="<${fill('REDACTED', 384 * KIB)}x`, 2_000],
+    // This one scans at most 2,048 characters from each start, so it needs the full size to show.
+    ['URL starts without a fragment', fill('x://', 512 * KIB), 500],
+  ] as const) {
+    test(`stays quick with ${name}`, () => timed(text, limit));
+  }
+
+  test('finds the same tokens and fragments as before', () => {
+    for (const [line, expected] of [
+      ['jwt eyJhbGci.eyJzdWIi.c2ln end', 'jwt <JWT_REDACTED> end'],
+      ['a.eyJa.b.c.d', 'a.<JWT_REDACTED>.d'],
+      ['x-eyJa.b.c-eyJd.e.f', 'x-<JWT_REDACTED>.e.f'],
+      ['eyJ-eyJ-a.b.c', '<JWT_REDACTED>'],
+      ['xeyJa.b.c and x_eyJa.b.c', 'xeyJa.b.c and x_eyJa.b.c'],
+      ['eyJ.b.c then eyJa..c', 'eyJ.b.c then eyJa..c'],
+      ['see https://example.invalid/a#part#two now', 'see https://example.invalid/a#<REDACTED:fragment> now'],
+      ['a#b then x://h#f', 'a#b then x://h#<REDACTED:fragment>'],
+      ['c# is not a fragment: see x://h then #f', 'c# is not a fragment: see x://h then #f'],
+      [`x://${'a'.repeat(2_048)}#frag`, `x://${'a'.repeat(2_048)}#<REDACTED:fragment>`],
+      [`x://${'/'.repeat(2_049)}#f`, `x://${'/'.repeat(2_049)}#f`],
+    ] as const) assert.equal(redactSecretText(line), expected, line.slice(0, 60));
+  });
+});
