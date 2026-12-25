@@ -13,6 +13,8 @@ export const memoryStyles = `
 .mcp .bulk-action-link:hover { text-decoration: underline; }
 .mcp button.category-header.clickable { width: 100%; border: none; background: transparent; cursor: pointer; text-align: left; font-family: inherit; }
 .mcp .category-header.clickable:hover { color: var(--text-primary); }
+.mcp .category-divider { flex: 1; height: 1px; background: var(--border); }
+.mcp .category-header.clickable:hover .category-divider { background: var(--border-control); }
 .mcp .category-chevron { display: inline-block; width: 14px; text-align: center; font-size: 10px; color: var(--text-muted); }
 .mcp .category-chevron.collapsed { transform: rotate(-90deg); }
 .mcp .category-page-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 4px 4px; font-size: 12px; }
