@@ -100,7 +100,7 @@ Leaving the tab or the project removes what was read from the page, and the next
 
 ## Cache
 
-The view looks and behaves like the Cache Diagnostics page of the Magic Context dashboard v0.20.0. It uses the full width of the page frame.
+The view looks and behaves like the Cache Diagnostics page of the Magic Context dashboard v0.21.7. It uses the full width of the page frame.
 
 From top to bottom: the title **Cache Diagnostics** with the controls, **Recent sessions**, **Cache hit timeline**, and **Turns**. The controls are **Recent: 200** to **Recent: 1000**, **Harness: All**, **Show unmanaged**, **Show subagents**, the **Live** state, and **Pause**.
 
@@ -124,7 +124,7 @@ The rules are those of the Magic Context dashboard v0.21.7:
 - The context window is `session_meta.last_usage_context_limit`. Without it, the largest loaded prompt stands in and the page says so.
 - On OpenCode 1 a turn starts at a user message. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step. On OpenCode 2 every step has its own row, as in the dashboard.
 
-A turn that began before the loaded steps shows only its loaded steps. Dashboard v0.20.0 reads no parent message and no finish reason from OpenCode 2 for this list, so this page does not group OpenCode 2 steps either.
+A turn that began before the loaded steps shows only its loaded steps. Dashboard v0.21.7 reads no parent message and no finish reason from OpenCode 2 for this list, so this page does not group OpenCode 2 steps either.
 
 Times are shown as `Dec 25 17:20`, on a 24-hour clock.
 

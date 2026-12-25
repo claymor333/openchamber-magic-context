@@ -1,5 +1,5 @@
 // Pure rules of the Cache view, used by the service for the card figures and by the page for the
-// turn list and timeline. They follow the Magic Context dashboard v0.20.0.
+// turn list and timeline. They follow the Magic Context dashboard v0.21.7.
 // MIT License, Copyright (c) 2025 Ufuk Altinok. See THIRD_PARTY_NOTICES.md.
 import type { CacheEvent, Severity } from './dashboard-shared.js';
 
