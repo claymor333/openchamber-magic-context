@@ -2686,10 +2686,11 @@ var timestamp = (value) => {
   const parsed = new Date(milliseconds);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
-var ratio = (cacheRead, inputTokens) => {
-  if (cacheRead === null || inputTokens === null || cacheRead + inputTokens <= 0)
+var ratio = (cacheRead, cacheWrite, inputTokens) => {
+  if (cacheRead === null || inputTokens === null)
     return null;
-  return Math.max(0, Math.min(1, cacheRead / (cacheRead + inputTokens)));
+  const prompt = cacheRead + (cacheWrite ?? 0) + inputTokens;
+  return prompt <= 0 ? null : Math.max(0, Math.min(1, cacheRead / prompt));
 };
 var REASON_CAUSES = new Map(Object.entries({
   threshold: ["pressure_refold", "fit_retry"],
@@ -3012,7 +3013,7 @@ var openCodeCacheEvents = (database, sessionId) => {
         cacheRead,
         cacheWrite,
         totalTokens,
-        hitRatio: ratio(cacheRead, inputTokens),
+        hitRatio: ratio(cacheRead, cacheWrite, inputTokens),
         cause: null
       }
     });

@@ -88,9 +88,11 @@ export const timestamp = (value: SQLOutputValue | undefined): string | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
 
-const ratio = (cacheRead: number | null, inputTokens: number | null): number | null => {
-  if (cacheRead === null || inputTokens === null || cacheRead + inputTokens <= 0) return null;
-  return Math.max(0, Math.min(1, cacheRead / (cacheRead + inputTokens)));
+// Written tokens are part of the prompt. A provider that does not report writes counts as zero writes.
+const ratio = (cacheRead: number | null, cacheWrite: number | null, inputTokens: number | null): number | null => {
+  if (cacheRead === null || inputTokens === null) return null;
+  const prompt = cacheRead + (cacheWrite ?? 0) + inputTokens;
+  return prompt <= 0 ? null : Math.max(0, Math.min(1, cacheRead / prompt));
 };
 
 // Magic Context's materialize reasons, grouped under the causes the panel has labels for.
@@ -399,7 +401,7 @@ const openCodeCacheEvents = (database: DatabaseSyncType, sessionId: string | nul
         cacheRead,
         cacheWrite,
         totalTokens,
-        hitRatio: ratio(cacheRead, inputTokens),
+        hitRatio: ratio(cacheRead, cacheWrite, inputTokens),
         cause: null,
       },
     });

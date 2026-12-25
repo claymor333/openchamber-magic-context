@@ -4,7 +4,7 @@ The Diagnostics tab shows bounded provider-reported cache samples, current trans
 
 ## Cache and transform data
 
-The service reads at most the latest 50 assistant-message usage rows from the OpenCode database, scoped to the active session. It shows timestamp, input tokens, cache-read/cache-write tokens, and a ratio derived from provider-reported values. A matching `transform_decisions` row may add a normalized decision cause. With no active session, it does not query cache samples across all sessions.
+The service reads at most the latest 50 assistant-message usage rows from the OpenCode database, scoped to the active session. It shows timestamp, input tokens, cache-read/cache-write tokens, and a hit ratio of cache read ÷ (cache read + cache write + input) from provider-reported values. A provider that reports no writes counts as zero writes. A matching `transform_decisions` row may add a normalized decision cause. With no active session, it does not query cache samples across all sessions.
 
 The live RPC adapter may show current transform failure presence, recomp progress, cache TTL/remaining time, and Historian/Dreamer activity. Free-form RPC strings—including error details, progress messages, paths, and model/configuration data—are dropped before constructing the panel DTO. Durable decision rows and provider usage samples do not describe every internal pass; missing data is not inferred.
 

@@ -131,7 +131,7 @@ describe('read-only database providers and normalized snapshots', () => {
       hitRatio: cacheEvent?.hitRatio,
       cause: cacheEvent?.cause,
     }, {
-      inputTokens: 300, cacheRead: 600, cacheWrite: 100, totalTokens: 1_000, hitRatio: 2 / 3, cause: 'materialized',
+      inputTokens: 300, cacheRead: 600, cacheWrite: 100, totalTokens: 1_000, hitRatio: 0.6, cause: 'materialized',
     });
     assert.equal(result.magicContextStatus.state, 'ready');
     assert.equal(result.openCodeStatus.state, 'ready');
@@ -278,6 +278,22 @@ describe('read-only database providers and normalized snapshots', () => {
     assert.equal(result.database.openCode.lastInputTokens, 120);
     assert.equal(result.database.openCode.cacheEvents[0]?.cacheRead, 880);
     assert.equal(result.database.openCode.cacheEvents[0]?.cause, 'materialized');
+  });
+
+  test('counts written cache tokens in the hit ratio, so a mostly written step is not 100%', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    const openCode = path.join(root, 'opencode-write.db');
+    const db = new DatabaseSync(openCode);
+    db.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT)');
+    const insert = db.prepare('INSERT INTO message VALUES (?, ?, ?, ?)');
+    const usage = (input: number, read: number, write: number) =>
+      JSON.stringify({ role: 'assistant', tokens: { input, cache: { read, write } } });
+    insert.run('mostly-written', 'ses_fixture', 1_790_000_000_000, usage(0, 43_700, 201_800));
+    insert.run('nothing-written', 'ses_fixture', 1_790_000_100_000, JSON.stringify({ role: 'assistant', tokens: { input: 250, cache: { read: 750 } } }));
+    db.close();
+    const result = await readDatabaseProviders({ sessionId: 'ses_fixture', paths: fixtureDataPaths(root, { ...databases, openCode }) });
+    assert.deepEqual(result.database.openCode.cacheEvents.map((event) => event.hitRatio), [0.75, 43_700 / 245_500]);
   });
 
   test('takes each session from the message table that holds its newest assistant row', async () => {
