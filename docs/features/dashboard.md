@@ -10,7 +10,6 @@ A narrower page keeps the pages as tabs at the top, with the same status line an
 
 The page is dark when OpenChamber is dark and light when it is light, with the dashboard's colors. It has no theme switch of its own, and no dashboard update notice.
 
-
 The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again each second while the page has the focus and every 10 seconds without it, and the Logs view every 3 seconds, until **Pause**. The page is a frame inside OpenChamber, so it has the focus only after the user clicks in it. Until then, **Live** reads every 10 seconds. A timed read of the Cache view lists the sessions and reads the selected session's steps only after that session moved. The two cache reads run on a thread of their own, so that they do not hold up the Sidebar. The reads of the sessions, messages, memories, Dreamer, primers, workspaces, and Claude Code and Codex routes run on the same thread and close their databases after each read. The two cache reads keep their read-only database connections from one read to the next and close them 15 seconds after the last read, so that Magic Context commands and a restore do not meet an open database. A replaced database, or a removed or replaced `-wal` or `-shm` file, opens a new connection at the next read. A message is parsed again only after OpenCode changed its `time_updated`. On OpenCode 2, the session list looks up the newest message of every session each 10 seconds. In between, it looks only at the sessions that it listed last and at sessions with a new message, so a session outside the list can move up to 10 seconds late when only an older message of it changed. All refreshing stops while the page is hidden. The view is read again when the page is shown or its tab is opened, but a paused Cache or Logs view keeps what it shows. It reads only what it does not have yet, and **Refresh** always reads it. A list that arrives in pages, such as the sessions or the messages of a session, also keeps the pages that it has when you return, and **Refresh** starts it again with the first page.
 
 The status bar says when the view was read. For an opened session, it is the time of the oldest data on screen. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
@@ -127,7 +126,7 @@ Times are shown as `Dec 25 17:20`, on a 24-hour clock.
 Differences from the dashboard:
 
 - Only OpenCode sessions are listed. The dashboard also lists Claude Code, Codex, and Pi.
-- There is no theme switch or Workspaces entry. The status bar also has the time of the last read and **Refresh**.
+- There is no theme switch. The status bar also has the time of the last read and **Refresh**.
 - Credentials in session titles are hidden.
 - A notice above the view says when the shown data is old or could not be read.
 - Below 600 px, which the dashboard does not support, the controls wrap, the cards scroll sideways, a turn takes two lines, and the whole view scrolls.
@@ -194,6 +193,8 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Session list | every session row of both OpenCode stores; 50 per page. |
 | Messages | pages of 50, 500 characters each. |
 | Compartments, facts, notes | pages of 100, at most 2,000 of each; 16,000 characters per text. |
+| Memories | 200 for each open category at a time, and at most 7,500,000 bytes of entries as sent; a mural picture of at most 4 MiB. |
+| Workspaces | at most 200 workspaces and 200 members for each, and at most 7,500,000 bytes of entries as sent. |
 | Dreamer | the last 50 runs, 100 tasks per run, and 4,000 characters per error or progress text; 500 memories per group of changes. |
 | Primers | 200 promoted primers and 200 candidates. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
