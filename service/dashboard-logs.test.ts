@@ -173,3 +173,51 @@ describe('the session of a log entry', () => {
     assert.equal(json.includes(KEY), false);
   });
 });
+
+describe('the line form of the Magic Context logger', () => {
+  test('gives the session, the message, and the component of dashboard v0.21.7', async () => {
+    const logger = (part: string, rest: string) => `${at(1)} INFO  magic-context.${part}: ${rest}\n`;
+    const logs = await readLogs((await logFile(
+      logger('historian', '[session=opencode2:ses_abc run=7] publish done cache.read=1')
+      + `${at(1)} WARN  magic-context.transform: [session=pi:${UUID}] note nudge skipped\n  a second line\n`
+      + logger('dreamer', '[dreamer] tick fired')
+      + logger('rust', `[note="a ] \\"b" session=omp:${UUID}] after a quoted bracket`)
+      + logger('storage', 'no bracket')
+      + logger('x', '[session=global] global entry')
+      + logger('x', '[session=pi:odd<id] unusual')
+      + logger('x', `[session=pi:${KEY}] looks like a credential`)
+      + logger('x', '[session=pi:ses_abc not closed')
+      + `${at(9)} INFO magic-context session=opencode:ses_def tag=rust tag=drop dropped 3 status=ok\n`
+      + `${at(10)} INFO magic-context tag=rust no session, tag=kept inside\n`,
+    )).paths, null);
+    assert.deepEqual(logs.entries.map((entry) => [entry.session, entry.component, entry.level, entry.text]), [
+      // The name of the logger does not decide the component: only the message does.
+      ['ses_abc', 'general', 'info', 'publish done cache.read=1'],
+      [UUID, 'note-nudge', 'warn', 'note nudge skipped\n  a second line'],
+      // Not a list of fields, so it is part of the message.
+      [null, 'dreamer', 'info', '[dreamer] tick fired'],
+      [UUID, 'general', 'info', 'after a quoted bracket'],
+      [null, 'general', 'info', 'no bracket'],
+      [null, 'general', 'info', 'global entry'],
+      [null, 'general', 'info', '[session=pi:odd<id] unusual'],
+      [null, 'general', 'info', 'looks like a credential'],
+      [null, 'general', 'info', '[session=pi:ses_abc not closed'],
+      ['ses_def', 'general', 'info', 'dropped 3 status=ok'],
+      [null, 'general', 'info', 'no session, tag=kept inside'],
+    ]);
+    assert.equal(JSON.stringify(logs).includes(KEY), false);
+  });
+
+  test('reads a long line of fields in linear time', async () => {
+    const fields = 'a="b" '.repeat(40_000);
+    const tags = 'tag=a '.repeat(40_000);
+    const { paths } = await logFile(
+      `${at(1)} INFO  magic-context.x: [${fields}session=pi:${UUID}] done\n`
+      + `${at(2)} INFO magic-context ${tags}done\n`,
+    );
+    const started = performance.now();
+    const logs = await readLogs(paths, null);
+    assert.ok(performance.now() - started < 3_000);
+    assert.deepEqual(logs.entries.map((entry) => entry.text), ['done', 'done']);
+  });
+});

@@ -5702,8 +5702,40 @@ var FIRST_ENTRIES = 200;
 var MAX_ENTRIES = 500;
 var BRACKET = /^\[(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?)\] ?(.*)$/;
 var PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERROR) +(.*)$/;
+var LOGGER = /^magic-context(?:\.[a-z][a-z0-9-]*)*:(?: +|$)/;
+var MODULE = /^magic-context +/;
+var TAGS = /^(?:tag=[^ "]+(?: +|$))+/;
+var FIELD = / *([A-Za-z_][A-Za-z0-9_.-]*)=("[^"\\]*(?:\\.[^"\\]*)*"|[^ "]+)(?= |$)/y;
+var boundFields = (rest) => {
+  if (!rest.startsWith("["))
+    return null;
+  let quoted = false;
+  let end = -1;
+  for (let index = 1;index < rest.length && end < 0; index += 1) {
+    if (quoted && rest[index] === "\\")
+      index += 1;
+    else if (rest[index] === '"')
+      quoted = !quoted;
+    else if (!quoted && rest[index] === "]")
+      end = index;
+  }
+  const inner = rest.slice(1, Math.max(end, 1)).trimEnd();
+  if (!inner)
+    return null;
+  let session = "";
+  FIELD.lastIndex = 0;
+  while (FIELD.lastIndex < inner.length) {
+    const field = FIELD.exec(inner);
+    if (!field)
+      return null;
+    if (field[1] === "session")
+      session = field[2].replace(/^"|"$/g, "");
+  }
+  return { session, after: rest.slice(end + 1).trimStart() };
+};
 var SESSION_ID = /^[A-Za-z0-9_.-]{1,128}$/;
-var sessionOf = (value) => {
+var sessionOf = (bound) => {
+  const value = bound.slice(bound.indexOf(":") + 1);
   if (!value || value === "global")
     return { session: null, keep: false };
   return SESSION_ID.test(value) ? { session: value, keep: false } : { session: null, keep: true };
@@ -5711,10 +5743,20 @@ var sessionOf = (value) => {
 var header = (line) => {
   const plain = PLAIN.exec(line);
   if (plain) {
-    const rest = plain[3].replace(/^magic-context +/, "");
+    const level = plain[2].toLowerCase();
+    const logger = LOGGER.exec(plain[3]);
+    if (logger) {
+      const rest = plain[3].slice(logger[0].length);
+      const fields = boundFields(rest);
+      const { session, keep } = sessionOf(fields?.session ?? "");
+      return { at: plain[1], level, session, message: fields && !keep ? fields.after : rest };
+    }
+    const named = MODULE.exec(plain[3]);
+    const rest = plain[3].slice(named?.[0].length ?? 0);
     const bound = /^session=(\S*)(?: +(.*))?$/.exec(rest);
-    const { session, keep } = sessionOf(bound ? bound[1].slice(bound[1].indexOf(":") + 1) : "");
-    return { at: plain[1], level: plain[2].toLowerCase(), session, message: bound && !keep ? bound[2] ?? "" : rest };
+    const { session, keep } = sessionOf(bound?.[1] ?? "");
+    const after = bound ? bound[2] ?? "" : rest;
+    return { at: plain[1], level, session, message: keep ? rest : named ? after.replace(TAGS, "") : after };
   }
   const bracket = BRACKET.exec(line);
   if (!bracket)
