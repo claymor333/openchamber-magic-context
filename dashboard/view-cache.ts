@@ -371,7 +371,9 @@ const timeline = (events: CacheEvent[], step: string, locale: Locale, onShow: (e
           const at = line.getBoundingClientRect();
           tip.hidden = false;
           const half = tip.offsetWidth / 2;
-          tip.style.left = `${Math.min(window.innerWidth - half - 4, Math.max(half + 4, at.left + at.width / 2))}px`;
+          // The width of the body: `innerWidth` also counts the gutter that the page keeps for its
+          // scrollbar, and nothing is painted there.
+          tip.style.left = `${Math.min(document.body.clientWidth - half - 4, Math.max(half + 4, at.left + at.width / 2))}px`;
           tip.style.top = `${Math.max(4, at.top - tip.offsetHeight - 6)}px`;
         });
         line.addEventListener('mouseleave', () => { tip.hidden = true; });

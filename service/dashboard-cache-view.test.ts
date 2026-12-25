@@ -220,6 +220,28 @@ describe('cache hit timeline', () => {
   });
 });
 
+// The page keeps a gutter for its scrollbar (`scrollbar-gutter: stable` of the SDK style). `innerWidth`
+// counts the gutter, and nothing is painted there.
+describe('cache view reclaim tooltip', () => {
+  test('stays in the width that the page can show, at both ends of the timeline', () => {
+    const real = (globalThis as { window?: unknown }).window;
+    Object.assign(globalThis, { window: { innerWidth: 780 } });
+    Object.assign(fake(document.body), { clientWidth: 774 });
+    const view = fake(renderChart({ id: 'ses_a', title: 'Title', harness: 'opencode2' }, [event('m1'), event('m2', { drop: true })], '', 'en', nothing));
+    const line = byClass(view, 'ctx-drop-line')[0]!;
+    const tip = byClass(view, 'ctx-drop-tip')[0]!;
+    Object.assign(tip, { offsetWidth: 280, offsetHeight: 80 });
+    const hoverAt = (left: number) => {
+      Object.assign(line, { getBoundingClientRect: () => ({ left, top: 400, width: 14 }) });
+      line.emit('mouseenter');
+      return tip.style.left;
+    };
+    // The card is centred on `left`, so its right edge is 140 px further.
+    assert.deepEqual([hoverAt(750), hoverAt(400), hoverAt(0)], ['630px', '407px', '144px']);
+    Object.assign(globalThis, { window: real });
+  });
+});
+
 // lib/cache-format.ts of dashboard v0.21.7, cacheDropText and cacheDropLine.
 describe('cache view prompt drops', () => {
   const session = { id: 'ses_a', title: 'Title', harness: 'opencode2' as const };
