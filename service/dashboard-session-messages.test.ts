@@ -105,6 +105,20 @@ describe('dashboard session messages', () => {
     });
   }
 
+  // Up to 600 px the content is on the page too, but it does not scroll: the document does.
+  test('keeps what was on screen in its place on a narrow page, where the content does not scroll', async () => {
+    const view = await openSession(answers);
+    await view.click('part:messages');
+    const outer = { scrollTop: 40, get scrollHeight() { return 100 * view.byClass('card').length; } };
+    const content = { scrollTop: 0, scrollHeight: 800 };
+    Object.assign(document, { scrollingElement: outer, querySelector: (selector: string) => selector === '.mc-content' ? content : null });
+    Object.assign(globalThis, { getComputedStyle: () => ({ overflowY: 'visible' }) });
+    const height = outer.scrollHeight;
+    await view.click('messages-older');
+    assert.ok(outer.scrollHeight > height, 'the older messages made the page higher');
+    assert.deepEqual([outer.scrollTop, content.scrollTop], [40 + outer.scrollHeight - height, 0]);
+  });
+
   test('says when there is no message and when messages cannot be read', async () => {
     const empty = await openSession({ ...answers, '/dashboard/sessions/messages': () => messagePage([]) });
     await empty.click('part:messages');
