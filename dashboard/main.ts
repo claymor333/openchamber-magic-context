@@ -432,14 +432,16 @@ const renderActive = (): void => {
   active.render();
 };
 
-const loadView = async (view: View): Promise<void> => {
+/** `returning` is for a user who comes back to the view: a paused one then keeps what it shows. */
+const loadView = async (view: View, returning = false): Promise<void> => {
   loadedAt = Date.now();
-  await Promise.all(view.resources().map((resource) => resource.reload()));
+  const keep = returning && view.paused?.();
+  await Promise.all(view.resources().filter((resource) => !keep || !resource.data).map((resource) => resource.reload()));
 };
 
-const load = async (): Promise<void> => {
+const load = async (returning = false): Promise<void> => {
   if (document.visibilityState !== 'visible') return;
-  await Promise.all([status.reload(), loadView(active)]);
+  await Promise.all([status.reload(), loadView(active, returning)]);
 };
 
 const open = (id: string): void => {
@@ -448,7 +450,7 @@ const open = (id: string): void => {
   document.documentElement.setAttribute('data-view', active.id);
   renderHeader();
   renderActive();
-  void load();
+  void load(true);
 };
 
 const stop = (): void => {
@@ -493,7 +495,7 @@ host.onReady((context) => {
 document.addEventListener('visibilitychange', () => {
   if (!initialized) return;
   if (document.visibilityState !== 'visible') return stop();
-  void load();
+  void load(true);
   start();
 });
 

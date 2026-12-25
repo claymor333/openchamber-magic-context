@@ -42,3 +42,49 @@ describe('the Cache view before and after its first read', () => {
     assert.doesNotMatch(page.text(), NOTHING);
   });
 });
+
+// The dashboard does not read a paused view again because the user looked away and came back.
+describe('a paused view', () => {
+  const VIEWS = [
+    { view: 'cache', pause: 'cache-pause', first: '/dashboard/cache/sessions' },
+    { view: 'logs', pause: 'logs-pause', first: '/dashboard/logs' },
+  ];
+  const comeBack = async (view: string) => {
+    await page.visible(false);
+    await page.visible(true);
+    await page.open('projects');
+    await page.open(view);
+  };
+
+  for (const { view, pause, first } of VIEWS) {
+    const ofView = () => page.asked().filter((path) => path !== '/dashboard/projects');
+
+    test(`is not read again when the user returns to it (${view})`, async () => {
+      page = await openPage();
+      await page.start();
+      await page.open(view);
+      await page.click(pause);
+      page.asked();
+      await comeBack(view);
+      assert.deepEqual(ofView(), []);
+      // Refresh is a request of the user, so it reads.
+      await page.click('refresh');
+      assert.equal(ofView()[0], first);
+    });
+
+    test(`without data is read once when the user returns to it (${view})`, async () => {
+      page = await openPage();
+      page.failing.add(first);
+      await page.start();
+      await page.open(view);
+      await page.click(pause);
+      page.asked();
+      page.failing.clear();
+      await page.visible(false);
+      await page.visible(true);
+      assert.equal(ofView().filter((path) => path === first).length, 1);
+      await comeBack(view);
+      assert.deepEqual(ofView(), []);
+    });
+  }
+});
