@@ -5,6 +5,12 @@ import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
 
+/** The names that the dashboard gives these categories on the panel. Others are written as stored. */
+const CATEGORY_NAMES = {
+  PROJECT_RULES: 'categoryProjectRules', ARCHITECTURE: 'categoryArchitecture', CONSTRAINTS: 'categoryConstraints',
+  CONFIG_VALUES: 'categoryConfigValues', NAMING: 'categoryNaming',
+} as const;
+
 const table = (rows: Array<[string, string]>): HTMLElement => {
   const body = node('tbody');
   body.append(...rows.map(([name, value]) => append(node('tr'), node('td', '', name), node('td', '', value))));
@@ -32,7 +38,7 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
   const panel = append(node('div', 'slide-panel'),
     append(node('div', 'mcp-panel-head'), node('h2', 'mcp-panel-title', title), button('btn sm', t.memoryClose, 'memory-close', onClose)),
     table([
-      [t.memoryCategory, memory.category],
+      [t.memoryCategory, Object.hasOwn(CATEGORY_NAMES, memory.category) ? t[CATEGORY_NAMES[memory.category as keyof typeof CATEGORY_NAMES]] : memory.category],
       [t.memoryStatus, memory.status],
       [t.memorySource, memory.sourceType ?? '—'],
       [t.memoryImportanceField, memory.importance === null ? '—' : `${memory.importance} ${t.memoryScored}`],

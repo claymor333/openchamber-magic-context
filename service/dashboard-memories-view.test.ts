@@ -222,7 +222,7 @@ describe('dashboard memories', () => {
     assert.equal(view.byClass('mcp-panel-title')[0]!.textContent, 'Memory #2');
     assert.equal(view.byClass('mcp-memory-full')[0]!.textContent, long, 'the whole text, as text');
     assert.deepEqual(rows(view).slice(0, 6), [
-      'Category: CONSTRAINTS', 'Status: active', 'Source: historian', 'Importance: 85 / 100 · scored by classify',
+      'Category: Constraints', 'Status: active', 'Source: historian', 'Importance: 85 / 100 · scored by classify',
       'Scope: universe · shareable with teammates', 'Project: git:abc1234',
     ]);
     assert.deepEqual(rows(view).slice(6, 8), ['Seen: 3 times', 'Retrieved: 1 times']);
@@ -235,10 +235,18 @@ describe('dashboard memories', () => {
   test('leaves out what is not known', async () => {
     const view = await openMemories(withOne({ sourceType: null, importance: null, scope: null, shareable: null, seenCount: null, firstSeenAt: null, hasEmbedding: null }));
     await view.click('memory:2');
-    assert.deepEqual(rows(view).slice(0, 5), ['Category: CONSTRAINTS', 'Status: active', 'Source: —', 'Importance: —', 'Scope: —']);
+    assert.deepEqual(rows(view).slice(0, 5), ['Category: Constraints', 'Status: active', 'Source: —', 'Importance: —', 'Scope: —']);
     assert.ok(rows(view).includes('Seen: —'));
     assert.ok(rows(view).includes('First seen: —'));
     assert.doesNotMatch(view.text(), /Embedding|Merge History/);
+  });
+
+  test('names a category in the panel as the dashboard does, and writes an unknown one as it is stored', async () => {
+    for (const [stored, shown] of [['PROJECT_RULES', 'Project rules'], ['ARCHITECTURE', 'Architecture'], ['CONFIG_VALUES', 'Config values'], ['NAMING', 'Naming'], ['USER_PREFERENCES', 'USER_PREFERENCES']]) {
+      const view = await openMemories(withOne({ category: stored }));
+      await view.click('memory:2');
+      assert.equal(rows(view)[0], `Category: ${shown}`);
+    }
   });
 
   for (const [name, close] of [
