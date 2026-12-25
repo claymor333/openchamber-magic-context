@@ -4,6 +4,7 @@ import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, OPENCHAMBER_LOCALE_ENV, createServic
 import { CACHE_THREAD, createThreadedCacheReads, serveCacheReads } from './cache-thread.js';
 import { NOTIFY_POLL_MS, createRunNotifier } from './run-notifier.js';
 import { resolveServiceConfig, type ServiceConfig } from './config.js';
+import { directReads } from './dashboard-routes.js';
 import { createExtensionService } from './server.js';
 
 const port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
@@ -30,8 +31,8 @@ const start = async (): Promise<http.Server> => {
   return server;
 };
 
-// The service starts this file a second time, as the thread for its cache reads.
-if (!isMainThread && workerData === CACHE_THREAD) serveCacheReads(parentPort!);
+// The service starts this file a second time, as the thread for its slow reads.
+if (!isMainThread && workerData === CACHE_THREAD) serveCacheReads(parentPort!, directReads);
 else {
   void start().catch(() => {
     process.exitCode = 1;

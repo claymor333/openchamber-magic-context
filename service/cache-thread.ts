@@ -1,5 +1,5 @@
-// The cache reads run on a thread of their own. Their queries are synchronous and the Cache view
-// asks each second, so on the thread of the service they would hold up a Sidebar request.
+// Slow reads run on a thread of their own. Their queries are synchronous, and the Cache view asks
+// each second, so on the thread of the service they would hold up a Sidebar request.
 import { Worker, type MessagePort } from 'node:worker_threads';
 import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
 import type { CacheReads } from './dashboard-routes.js';
@@ -7,7 +7,7 @@ import type { CacheReads } from './dashboard-routes.js';
 /** What the service starts its second thread with, so that the entry file serves reads there. */
 export const CACHE_THREAD = 'magic-context-cache-reads';
 
-export const directCacheReads: CacheReads = {
+export const directCacheReads: Pick<CacheReads, 'sessions' | 'events'> = {
   sessions: (paths, subagents, window, harness) => readCacheSessions(paths, subagents, window, harness),
   events: (paths, sessionId, window) => readCacheEvents(paths, sessionId, window),
 };
@@ -17,9 +17,9 @@ type Ask = { id: number; kind: keyof CacheReads; args: unknown[] };
 type Answer = { id: number; body?: object };
 
 /** The side of the second thread. */
-export const serveCacheReads = (port: MessagePort): void => {
+export const serveCacheReads = (port: MessagePort, reads: CacheReads): void => {
   port.on('message', ({ id, kind, args }: Ask) => {
-    void (directCacheReads[kind] as (...values: unknown[]) => Promise<object>)(...args)
+    void (reads[kind] as (...values: unknown[]) => Promise<object>)(...args)
       .then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
   });
 };
@@ -63,5 +63,6 @@ export const createThreadedCacheReads = (entry: URL): CacheReads => {
   return {
     sessions: (...args) => ask('sessions', args),
     events: (...args) => ask('events', args),
+    route: (...args) => ask('route', args),
   };
 };

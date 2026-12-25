@@ -2630,6 +2630,7 @@ var openReadOnly = async (filePath) => {
     return { state: "error" };
   }
 };
+var eventLoopTurn = () => new Promise((resolve) => setImmediate(resolve));
 var readFrom = async (filePath, read) => {
   const opened = await openReadOnly(filePath);
   if (opened.state !== "ready")
@@ -3337,9 +3338,9 @@ var directCacheReads = {
   sessions: (paths, subagents, window2, harness) => readCacheSessions(paths, subagents, window2, harness),
   events: (paths, sessionId, window2) => readCacheEvents(paths, sessionId, window2)
 };
-var serveCacheReads = (port) => {
+var serveCacheReads = (port, reads) => {
   port.on("message", ({ id, kind, args }) => {
-    directCacheReads[kind](...args).then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
+    reads[kind](...args).then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
   });
 };
 var createThreadedCacheReads = (entry) => {
@@ -3380,7 +3381,8 @@ var createThreadedCacheReads = (entry) => {
   });
   return {
     sessions: (...args) => ask("sessions", args),
-    events: (...args) => ask("events", args)
+    events: (...args) => ask("events", args),
+    route: (...args) => ask("route", args)
   };
 };
 
@@ -4222,10 +4224,6 @@ var createRunNotifier = ({
   };
 };
 
-// service/server.ts
-import { timingSafeEqual } from "node:crypto";
-import http from "node:http";
-
 // service/dashboard-routes-cache.ts
 var CACHE_WINDOWS = ["200", "400", "600", "800", "1000"];
 var cacheRoutes = {
@@ -4896,8 +4894,799 @@ var directivesRoutes = {
   "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
 };
 
-// service/dashboard-logs.ts
+// service/dashboard-dreamer.ts
+import { constants as constants2 } from "node:fs";
 import fs4 from "node:fs/promises";
+import path6 from "node:path";
+
+// service/dashboard-memories.ts
+import { createHash as createHash4 } from "node:crypto";
+import path5 from "node:path";
+var PAGE_SIZE = 200;
+var MAX_PROJECTS2 = 500;
+var MAX_ENTRY_BYTES2 = 7500000;
+var MAX_MURAL_BYTES = 4 * 1024 * 1024;
+var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+var safeText = (value) => {
+  const text = stringValue(value);
+  return text === null ? null : redactSecretText(text);
+};
+var identityOf = (stored) => /^(git|dir):/.test(stored) ? stored : `dir:${createHash4("md5").update(path5.resolve(stored)).digest("hex").slice(0, 12)}`;
+var compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var placeholders = (values) => values.map(() => "?").join(", ");
+var answerBudget = () => {
+  let bytes = 0;
+  const budget = {
+    truncated: false,
+    fits: (entry) => {
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (bytes <= MAX_ENTRY_BYTES2)
+        return true;
+      budget.truncated = true;
+      return false;
+    }
+  };
+  return budget;
+};
+var isProjectId = (value) => /^(?:git:[0-9a-f]{7,64}|dir:[0-9a-f]{12})$/.test(value);
+var isRowId = (value) => /^[1-9]\d{0,14}$/.test(value);
+var storedPaths = (database, table, identity) => database.prepare(`SELECT DISTINCT project_path FROM ${table}`).all().map((row) => stringValue(row.project_path)).filter((stored) => stored !== null && identityOf(stored) === identity);
+var workspacesReady = (database) => {
+  if (!hasColumns(tableColumns(database, "schema_migrations"), "version") || !hasColumns(tableColumns(database, "workspaces"), "id", "name", "created_at", "updated_at", "share_categories") || !hasColumns(tableColumns(database, "workspace_members"), "workspace_id", "project_path", "display_name", "display_path", "added_at"))
+    return false;
+  const row = database.prepare("SELECT MAX(version) AS version FROM schema_migrations WHERE version < 10000").get();
+  return (finiteNumber(row?.version) ?? 0) >= 35;
+};
+var readProjectIndex = (magicContext, openCode, sessions = readSessions(magicContext, openCode)) => {
+  if (!sessions)
+    return null;
+  const identityByDirectory = new Map;
+  const found = new Map;
+  for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (!session.identity || !session.directory)
+      continue;
+    if (!identityByDirectory.has(session.directory))
+      identityByDirectory.set(session.directory, session.identity);
+    found.set(session.identity, (found.get(session.identity) ?? new Set).add(session.directory));
+  }
+  const named = new Map;
+  if (hasColumns(tableColumns(openCode, "project"), "id", "name", "worktree")) {
+    for (const row of openCode.prepare("SELECT name, worktree FROM project ORDER BY id").all()) {
+      const worktree = stringValue(row.worktree) ?? "";
+      const identity = identityByDirectory.get(worktree);
+      if (identity)
+        named.set(identity, { name: stringValue(row.name) || named.get(identity)?.name || "", path: worktree });
+    }
+  }
+  for (const project of named.values())
+    project.name ||= path5.basename(project.path) || project.path;
+  return { projects: named, directories: new Map([...found].map(([identity, directories]) => [identity, representative(directories)])) };
+};
+var shortIdentity = (identity) => identity.replace(/^(git|dir):(.{0,10}).*/, "$1:$2…");
+var statusCondition = (status = "live") => {
+  if (status === "any")
+    return null;
+  return status === "live" ? { sql: "status != 'archived'", values: [] } : { sql: "status = ?", values: [status] };
+};
+var exactSearchId = (search) => {
+  const digits = /^#?(\d{1,15})$/.exec(search)?.[1];
+  return digits === undefined ? null : Number(digits);
+};
+var pageOf = (rows, offset) => ({ rows: rows.slice(offset, offset + PAGE_SIZE), hasMore: rows.length > offset + PAGE_SIZE });
+var where = ({ clauses }) => clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+var scopeCondition = (database, { project, workspace }) => {
+  let paths = null;
+  if (workspace !== undefined) {
+    if (!workspacesReady(database))
+      return null;
+    paths = database.prepare("SELECT project_path FROM workspace_members WHERE workspace_id = ?").all(workspace).flatMap((row) => storedPaths(database, "memories", identityOf(stringValue(row.project_path) ?? "")));
+  } else if (project !== undefined) {
+    paths = storedPaths(database, "memories", project);
+  }
+  if (paths === null)
+    return { clauses: [], values: [] };
+  return paths.length ? { clauses: [`project_path IN (${placeholders(paths)})`], values: paths } : { clauses: ["0 = 1"], values: [] };
+};
+var filtered = (database, scope, status) => {
+  const condition = scopeCondition(database, scope);
+  const wanted = statusCondition(status);
+  if (condition && wanted) {
+    condition.clauses.push(wanted.sql);
+    condition.values.push(...wanted.values);
+  }
+  return condition;
+};
+var REQUIRED = ["id", "project_path", "category", "content", "status", "updated_at"];
+var OPTIONAL = [
+  "source_type",
+  "seen_count",
+  "retrieval_count",
+  "first_seen_at",
+  "created_at",
+  "last_seen_at",
+  "merged_from",
+  "importance",
+  "scope",
+  "shareable"
+];
+var asciiLower = (text) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+var SEARCH_BATCH = 50;
+var searchTexts = async (database) => {
+  const rows = database.prepare("SELECT id, content, category FROM memories").all();
+  const texts = [];
+  for (const [index, row] of rows.entries()) {
+    if (index % SEARCH_BATCH === 0)
+      await eventLoopTurn();
+    texts.push({ id: finiteNumber(row.id) ?? 0, content: safeText(row.content) ?? "", category: safeText(row.category) ?? "" });
+  }
+  return texts;
+};
+var rankedIds = async (database, texts, search) => {
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return [];
+  const sql = stringValue(database.prepare("SELECT sql FROM sqlite_master WHERE name = 'memories_fts'").get()?.sql);
+  if (!sql)
+    return [];
+  const tokenizer = /tokenize\s*=\s*'([A-Za-z0-9_ ]+)'/.exec(sql)?.[1] ?? "unicode61";
+  const index = new sqlite.DatabaseSync(":memory:");
+  try {
+    index.exec(`CREATE VIRTUAL TABLE search USING fts5(content, category, tokenize='${tokenizer}')`);
+    const insert = index.prepare("INSERT INTO search (rowid, content, category) VALUES (?, ?, ?)");
+    index.exec("BEGIN");
+    for (const [position, text] of texts.entries()) {
+      if (position % SEARCH_BATCH === 0)
+        await eventLoopTurn();
+      insert.run(text.id, text.content, text.category);
+    }
+    index.exec("COMMIT");
+    await eventLoopTurn();
+    const words = search.split(/\s+/).filter(Boolean).map((word) => `"${word.replaceAll('"', '""')}"`).join(" ");
+    return index.prepare("SELECT rowid AS id FROM search WHERE search MATCH ? ORDER BY rank").all(words).map((row) => finiteNumber(row.id) ?? 0);
+  } catch {
+    return [];
+  } finally {
+    index.close();
+  }
+};
+var textIds = async (database, condition, search) => {
+  const ordered = database.prepare(`SELECT id FROM memories ${where(condition)} ORDER BY updated_at DESC, id`).all(...condition.values).map((row) => finiteNumber(row.id) ?? 0);
+  const texts = await searchTexts(database);
+  if (Buffer.byteLength(search) >= 3) {
+    const allowed = new Set(ordered);
+    const ranked = (await rankedIds(database, texts, search)).filter((id) => allowed.has(id));
+    if (ranked.length)
+      return ranked;
+  }
+  const needle = asciiLower(search);
+  const matching = new Set(texts.filter((text) => [text.content, text.category].some((field) => asciiLower(field).includes(needle))).map((text) => text.id));
+  return ordered.filter((id) => matching.has(id));
+};
+var searchIds = async (database, condition, search) => {
+  const matched = await textIds(database, condition, search);
+  const exact = exactSearchId(search);
+  if (exact === null)
+    return matched;
+  const allowed = database.prepare(`SELECT 1 FROM memories ${where({ ...condition, clauses: [...condition.clauses, "id = ?"] })}`).get(...condition.values, exact);
+  return allowed ? [exact, ...matched.filter((id) => id !== exact)] : matched;
+};
+var idList2 = (value) => {
+  if (typeof value !== "string")
+    return [];
+  try {
+    const decoded = JSON.parse(value);
+    return Array.isArray(decoded) ? decoded.filter((id) => Number.isSafeInteger(id)).slice(0, 100) : [];
+  } catch {
+    return [];
+  }
+};
+var memoryPage = async (database, query) => {
+  const columns = tableColumns(database, "memories");
+  if (!hasColumns(columns, ...REQUIRED))
+    return null;
+  const condition = filtered(database, query, query.status);
+  if (!condition)
+    return null;
+  if (query.category) {
+    condition.clauses.push("category = ?");
+    condition.values.push(query.category);
+  }
+  const embeddings = hasColumns(tableColumns(database, "memory_embeddings"), "memory_id");
+  const fields = [
+    ...REQUIRED,
+    ...OPTIONAL.map((column) => columns.has(column) ? column : `NULL AS ${column}`),
+    `${embeddings ? "EXISTS (SELECT 1 FROM memory_embeddings e WHERE e.memory_id = memories.id)" : "NULL"} AS has_embedding`
+  ].join(", ");
+  const offset = query.offset ?? 0;
+  const search = query.search?.trim() ?? "";
+  let rows;
+  let hasMore;
+  if (search) {
+    const page = pageOf(await searchIds(database, condition, search), offset);
+    hasMore = page.hasMore;
+    const byId = new Map(page.rows.length ? database.prepare(`SELECT ${fields} FROM memories WHERE id IN (${placeholders(page.rows)})`).all(...page.rows).map((row) => [finiteNumber(row.id) ?? 0, row]) : []);
+    rows = page.rows.map((id) => byId.get(id)).filter((row) => row !== undefined);
+  } else {
+    const found = database.prepare(`SELECT ${fields} FROM memories ${where(condition)} ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`).all(...condition.values, PAGE_SIZE + 1, offset);
+    hasMore = found.length > PAGE_SIZE;
+    rows = found.slice(0, PAGE_SIZE);
+  }
+  const members = query.workspace === undefined ? new Map : new Map(database.prepare("SELECT project_path, display_name FROM workspace_members WHERE workspace_id = ?").all(query.workspace).map((row) => [identityOf(stringValue(row.project_path) ?? ""), safeText(row.display_name) ?? ""]));
+  const budget = answerBudget();
+  const memories = rows.map((row) => {
+    const project = identityOf(stringValue(row.project_path) ?? "");
+    const shareable = finiteNumber(row.shareable);
+    const embedded = finiteNumber(row.has_embedding);
+    return {
+      id: finiteNumber(row.id) ?? 0,
+      project: redactSecretText(project),
+      category: safeText(row.category) ?? "",
+      content: safeText(row.content) ?? "",
+      status: safeText(row.status) ?? "",
+      sourceType: safeText(row.source_type),
+      seenCount: finiteNumber(row.seen_count),
+      retrievalCount: finiteNumber(row.retrieval_count),
+      firstSeenAt: timestamp(row.first_seen_at),
+      createdAt: timestamp(row.created_at),
+      updatedAt: timestamp(row.updated_at),
+      lastSeenAt: timestamp(row.last_seen_at),
+      mergedFrom: idList2(row.merged_from),
+      importance: finiteNumber(row.importance),
+      scope: safeText(row.scope),
+      shareable: shareable === null ? null : shareable !== 0,
+      hasEmbedding: embedded === null ? null : embedded !== 0,
+      sourceName: members.get(project) ?? null
+    };
+  }).filter(budget.fits);
+  return { memories, hasMore, truncated: budget.truncated, complete: embeddings && OPTIONAL.every((column) => columns.has(column)) };
+};
+var readAsync = async (databasePath, read) => {
+  const opened = await openReadOnly(databasePath);
+  if (opened.state !== "ready")
+    return { state: opened.state, value: null };
+  try {
+    const value = await read(opened.database);
+    return { state: value === null ? "unsupported" : "ready", value };
+  } catch {
+    return { state: "error", value: null };
+  } finally {
+    opened.database.close();
+  }
+};
+var envelope2 = (state, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state });
+var readMemories = async (databasePath, query = {}, now = () => new Date) => {
+  const { state, value } = await readAsync(databasePath, (database) => memoryPage(database, query));
+  return {
+    ...envelope2(value && !value.complete ? "partial" : state, now),
+    memories: value?.memories ?? null,
+    offset: query.offset ?? 0,
+    hasMore: value?.hasMore ?? false,
+    truncated: value?.truncated ?? false
+  };
+};
+var categoryCounts = async (database, scope) => {
+  const condition = filtered(database, scope, scope.status);
+  const search = scope.search?.trim() ?? "";
+  const matched = search ? await searchIds(database, condition, search) : null;
+  const rows = matched === null ? database.prepare(`SELECT category, COUNT(*) AS count FROM memories ${where(condition)} GROUP BY category`).all(...condition.values) : matched.length ? database.prepare(`SELECT category, COUNT(*) AS count FROM memories WHERE id IN (${placeholders(matched)}) GROUP BY category`).all(...matched) : [];
+  return rows.map((row) => ({ category: safeText(row.category) ?? "", count: finiteNumber(row.count) ?? 0 })).sort((a, b) => b.count - a.count || compareText(a.category, b.category));
+};
+var readMemoryStats = async (databasePath, scope = {}, now = () => new Date) => {
+  const { state, value } = await readAsync(databasePath, async (database) => {
+    if (!hasColumns(tableColumns(database, "memories"), "id", "project_path", "category", "content", "status", "updated_at"))
+      return null;
+    const condition = scopeCondition(database, scope);
+    if (!condition)
+      return null;
+    const statuses = new Map(database.prepare(`SELECT status, COUNT(*) AS count FROM memories ${where(condition)} GROUP BY status`).all(...condition.values).map((row) => [stringValue(row.status), finiteNumber(row.count) ?? 0]));
+    const withEmbeddings = hasColumns(tableColumns(database, "memory_embeddings"), "memory_id") ? finiteNumber(database.prepare(`SELECT COUNT(DISTINCT memory_id) AS count FROM memory_embeddings
+          ${condition.clauses.length ? `WHERE memory_id IN (SELECT id FROM memories ${where(condition)})` : ""}`).get(...condition.values)?.count) : null;
+    return {
+      total: [...statuses.values()].reduce((sum, count) => sum + count, 0),
+      active: statuses.get("active") ?? 0,
+      permanent: statuses.get("permanent") ?? 0,
+      archived: statuses.get("archived") ?? 0,
+      withEmbeddings,
+      categories: await categoryCounts(database, scope)
+    };
+  });
+  return { ...envelope2(value && value.withEmbeddings === null ? "partial" : state, now), stats: value };
+};
+var readMemoryProjects = async (paths, now = () => new Date) => {
+  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+    if (!hasColumns(tableColumns(magicContext, "memories"), "project_path", "status"))
+      return null;
+    const index = readProjectIndex(magicContext, openCode);
+    if (!index)
+      return null;
+    const picker = new Set(magicContext.prepare("SELECT DISTINCT project_path FROM memories WHERE status = 'active'").all().map((row) => identityOf(stringValue(row.project_path) ?? "")));
+    const members = workspacesReady(magicContext) ? magicContext.prepare("SELECT project_path, display_name, display_path FROM workspace_members").all() : [];
+    const projects = new Map([...index.projects].map(([identity, project]) => [identity, { identity, ...project }]));
+    for (const row of members) {
+      const identity = stringValue(row.project_path) ?? "";
+      picker.add(identity);
+      const directory = stringValue(row.display_path) ?? "";
+      if (!projects.has(identity))
+        projects.set(identity, { identity, name: stringValue(row.display_name) || path5.basename(directory) || directory, path: directory });
+    }
+    const listed = [...picker].map((identity) => projects.get(identity) ?? { identity, name: shortIdentity(identity), path: "" }).sort((a, b) => compareText(a.name, b.name) || compareText(a.identity, b.identity)).map((project) => ({ identity: redactSecretText(project.identity), name: redactSecretText(project.name), path: redactSecretText(project.path) }));
+    const budget = answerBudget();
+    const shown = listed.slice(0, MAX_PROJECTS2).filter(budget.fits);
+    return { projects: shown, truncated: budget.truncated || listed.length > MAX_PROJECTS2 };
+  });
+  return { ...envelope2(state, now), projects: value?.projects ?? null, truncated: value?.truncated ?? false };
+};
+var withheld = (database, image, memoryIds, renderedAt) => {
+  if (!PNG_SIGNATURE.equals(image.subarray(0, PNG_SIGNATURE.length)))
+    return "not_png";
+  let ids;
+  try {
+    ids = JSON.parse(String(memoryIds));
+  } catch {
+    return "unchecked";
+  }
+  if (!Array.isArray(ids) || !ids.length || !ids.every((id) => Number.isSafeInteger(id)))
+    return "unchecked";
+  if (renderedAt === null || !hasColumns(tableColumns(database, "memories"), "id", "content", "mural_cue", "mural_cue_hash", "mural_cue_at"))
+    return "unchecked";
+  const read = database.prepare("SELECT content, mural_cue, mural_cue_hash, mural_cue_at FROM memories WHERE id = ?");
+  for (const id of new Set(ids)) {
+    const row = read.get(id);
+    const content = stringValue(row?.content);
+    const cue = stringValue(row?.mural_cue);
+    if (content === null)
+      return "unchecked";
+    if (redactSecretText(content) !== content || cue !== null && redactSecretText(cue) !== cue)
+      return "hidden_secret";
+    const cuedAt = finiteNumber(row?.mural_cue_at);
+    if (!cue || cuedAt === null || cuedAt > renderedAt || stringValue(row?.mural_cue_hash) !== createHash4("sha256").update(content).digest("hex"))
+      return "unchecked";
+  }
+  return null;
+};
+var readMural = async (databasePath, project, now = () => new Date) => {
+  const { state, value } = await readFrom(databasePath, (database) => {
+    const columns = tableColumns(database, "mural_manifest");
+    if (!hasColumns(columns, "project_path", "image", "rendered_at", "width", "height"))
+      return null;
+    const optional = (name) => columns.has(name) ? name : `NULL AS ${name}`;
+    const row = database.prepare(`SELECT rendered_at, width, height, ${optional("token_estimate")}, ${optional("memory_ids_json")},
+        typeof(image) AS kind, length(image) AS bytes FROM mural_manifest WHERE project_path = ?`).get(project);
+    if (!row)
+      return { mural: null };
+    const byteLength = finiteNumber(row.bytes) ?? 0;
+    let reason = stringValue(row.kind) !== "blob" ? "not_png" : byteLength > MAX_MURAL_BYTES ? "too_large" : null;
+    let png = null;
+    if (!reason) {
+      const image = database.prepare("SELECT image FROM mural_manifest WHERE project_path = ?").get(project)?.image;
+      reason = withheld(database, image, row.memory_ids_json, finiteNumber(row.rendered_at));
+      if (!reason)
+        png = Buffer.from(image).toString("base64");
+    }
+    return {
+      mural: {
+        renderedAt: timestamp(row.rendered_at),
+        tokenEstimate: finiteNumber(row.token_estimate) ?? 1521,
+        width: finiteNumber(row.width),
+        height: finiteNumber(row.height),
+        byteLength,
+        png,
+        withheld: reason
+      }
+    };
+  });
+  return { ...envelope2(state, now), mural: value?.mural ?? null };
+};
+var scopeParams = { project: isProjectId, workspace: isRowId };
+var listParams = {
+  status: (value) => ["live", "any", "active", "permanent", "archived"].includes(value),
+  search: (value) => value.length <= 200
+};
+var scopeOf = (query) => ({
+  project: query.project,
+  workspace: query.workspace === undefined ? undefined : Number(query.workspace)
+});
+var memoryRoutes = {
+  "/dashboard/memories": {
+    params: {
+      ...scopeParams,
+      status: listParams.status,
+      category: (value) => /^[A-Z][A-Z0-9_]{0,63}$/.test(value),
+      search: listParams.search,
+      offset: (value) => /^\d{1,7}$/.test(value)
+    },
+    read: (config, query) => readMemories(config.paths.magicContextDatabase, {
+      ...scopeOf(query),
+      status: query.status,
+      category: query.category,
+      search: query.search,
+      offset: Number(query.offset ?? 0)
+    })
+  },
+  "/dashboard/memories/stats": {
+    params: { ...scopeParams, ...listParams },
+    read: (config, query) => readMemoryStats(config.paths.magicContextDatabase, { ...scopeOf(query), status: query.status, search: query.search })
+  },
+  "/dashboard/memories/projects": {
+    params: {},
+    read: (config) => readMemoryProjects(config.paths)
+  },
+  "/dashboard/memories/mural": {
+    params: { project: isProjectId },
+    required: ["project"],
+    read: (config, query) => readMural(config.paths.magicContextDatabase, query.project)
+  }
+};
+
+// service/dashboard-dreamer.ts
+var MAX_RUNS = 50;
+var MAX_PROJECTS3 = 200;
+var MAX_TASKS_PER_RUN = 100;
+var MAX_CHANGES = 500;
+var CHANGE_ROWS = MAX_CHANGES * 3;
+var MAX_TEXT = 4000;
+var MAX_CONFIG_BYTES2 = 256 * 1024;
+var TASK_DEFAULTS = {
+  "map-memories": "0 2 * * *",
+  verify: "0 3 * * *",
+  "verify-broad": "0 4 * * 0",
+  curate: "0 4 * * 0",
+  "compress-cues": "0 4 * * *",
+  "classify-memories": "0 6 * * *",
+  retrospective: "0 5 * * *",
+  "maintain-docs": "",
+  "evaluate-smart-notes": "0 3 * * *",
+  "review-user-memories": "0 3 * * *",
+  "promote-primers": "0 3 * * *",
+  "refresh-primers": "0 3 * * *"
+};
+var visibleTasks = (userConfig) => {
+  const off = isObject2(userConfig.smart_notes) && userConfig.smart_notes.enabled === false;
+  return Object.keys(TASK_DEFAULTS).filter((task) => !off || task !== "evaluate-smart-notes");
+};
+var envelope3 = (state, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state });
+var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var failed = (error) => {
+  const code = error.code;
+  return { state: code === "ENOENT" || code === "ENOTDIR" ? "absent" : code === "ELOOP" ? "refused" : "unreadable", config: {} };
+};
+var loadOne = async (filePath, flags = 0) => {
+  let handle = null;
+  try {
+    handle = await fs4.open(filePath, constants2.O_RDONLY | constants2.O_NONBLOCK | flags);
+    if (!(await handle.stat()).isFile())
+      return { state: "unreadable", config: {} };
+    const buffer = Buffer.alloc(MAX_CONFIG_BYTES2 + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > MAX_CONFIG_BYTES2)
+      return { state: "too_large", config: {} };
+    const config = parseJsonc(buffer.subarray(0, bytesRead).toString("utf8"));
+    return config ? { state: "ready", config } : { state: "cannot_parse", config: {} };
+  } catch (error) {
+    return failed(error);
+  } finally {
+    await handle?.close().catch(() => {
+      return;
+    });
+  }
+};
+var loadEitherName2 = async (jsonc, load) => {
+  const first = await load(jsonc);
+  return first.state === "absent" && jsonc.endsWith(".jsonc") ? load(jsonc.slice(0, -1)) : first;
+};
+var loadProjectFile2 = (directory) => loadEitherName2(path6.join(directory, ".cortexkit", "magic-context.jsonc"), async (file) => {
+  try {
+    await fs4.lstat(file);
+    if (await fs4.realpath(file) !== path6.join(await fs4.realpath(directory), ".cortexkit", path6.basename(file)))
+      return { state: "refused", config: {} };
+  } catch (error) {
+    return failed(error);
+  }
+  return loadOne(file, constants2.O_NOFOLLOW);
+});
+var known = ({ state }) => state === "ready" || state === "absent";
+var dreamerBlock = (config) => isObject2(config.dreamer) ? config.dreamer : {};
+var schedules = (config) => {
+  const tasks = dreamerBlock(config).tasks;
+  return new Map(Object.entries(isObject2(tasks) ? tasks : {}).flatMap(([name, value]) => isObject2(value) && typeof value.schedule === "string" ? [[name, value.schedule]] : []));
+};
+var projectIndex = async (paths) => (await readBoth(paths, readProjectIndex)).value;
+var directoryName = (directory) => path6.basename(directory) || directory;
+var readLease = (database) => {
+  if (!hasColumns(tableColumns(database, "dream_state"), "key", "value"))
+    return null;
+  const values = new Map(database.prepare("SELECT key, value FROM dream_state WHERE key IN ('dreaming_lease_holder', 'last_dream_at')").all().map((row) => [stringValue(row.key), stringValue(row.value)]));
+  const holder = values.get("dreaming_lease_holder");
+  const lastRun = Number(values.get("last_dream_at"));
+  return { holder: holder ? redactSecretText(holder) : null, lastRunAt: lastRun > 1000000000000 ? timestamp(lastRun) : null };
+};
+var readTaskStates = (database) => {
+  if (!hasColumns(tableColumns(database, "task_schedule_state"), "project_path", "task", "schedule", "last_run_at", "next_due_at", "last_status", "last_error", "retry_count"))
+    return null;
+  const states = new Map;
+  const rows = database.prepare(`SELECT project_path, task, schedule, last_run_at, next_due_at, last_status, last_error, retry_count
+    FROM task_schedule_state`).all();
+  for (const row of rows) {
+    const stored = stringValue(row.project_path);
+    if (!stored)
+      continue;
+    const identity = identityOf(stored);
+    states.set(identity, (states.get(identity) ?? new Map).set(stringValue(row.task) ?? "", row));
+  }
+  return states;
+};
+var readDreamer = async (paths, query = {}, now = () => new Date) => {
+  const { state, value } = await readFrom(paths.magicContextDatabase, (database) => {
+    const lease = readLease(database);
+    const states = readTaskStates(database);
+    return lease || states ? { lease, states } : null;
+  });
+  const user = paths.magicContextUserConfig ? await loadEitherName2(paths.magicContextUserConfig, (file) => loadOne(file)) : { state: "absent", config: {} };
+  if (!value?.states) {
+    return { ...envelope3(value ? "partial" : state, now), lease: value?.lease ?? null, userConfig: user.state, projects: null, truncated: false };
+  }
+  const index = await projectIndex(paths);
+  const global = schedules(user.config);
+  let complete = value.lease !== null && index !== null && known(user);
+  const wanted = [...value.states].filter(([identity]) => !query.project || identity === query.project);
+  const projects = [];
+  for (const [identity, states] of wanted.slice(0, MAX_PROJECTS3)) {
+    const named = index?.projects.get(identity);
+    const candidate = named?.path || index?.directories.get(identity);
+    const directory = candidate && await fs4.stat(candidate).then((info) => info.isDirectory(), () => false) ? candidate : null;
+    const project = !index ? { state: "unreadable", config: {} } : directory ? await loadProjectFile2(directory) : { state: "absent", config: {} };
+    complete &&= known(project);
+    const own = schedules(project.config);
+    const tasks = visibleTasks(user.config).map((task) => {
+      const row = states.get(task);
+      const schedule = !known(project) ? null : own.get(task) ?? (known(user) ? global.get(task) ?? TASK_DEFAULTS[task] : null);
+      return {
+        task,
+        schedule: schedule === null ? null : redactSecretText(schedule),
+        lastRunAt: timestamp(row?.last_run_at),
+        nextDueAt: row && schedule !== null && stringValue(row.schedule) === schedule ? timestamp(row.next_due_at) : null,
+        lastStatus: safeText(row?.last_status),
+        lastError: safeText(row?.last_error)?.slice(0, MAX_TEXT) ?? null,
+        retryCount: finiteNumber(row?.retry_count) ?? 0
+      };
+    });
+    projects.push({
+      identity: redactSecretText(identity),
+      name: redactSecretText(named?.name ?? (directory ? directoryName(directory) : identity.startsWith("git:") ? shortIdentity(identity) : identity)),
+      configState: project.state,
+      hasProjectConfig: Object.keys(dreamerBlock(project.config)).length > 0,
+      tasks
+    });
+  }
+  projects.sort((a, b) => a.name.localeCompare(b.name));
+  const budget = answerBudget();
+  const shown = projects.filter(budget.fits);
+  return {
+    ...envelope3(complete ? "ready" : "partial", now),
+    lease: value.lease,
+    userConfig: user.state,
+    projects: shown,
+    truncated: budget.truncated || wanted.length > MAX_PROJECTS3
+  };
+};
+var RUN_COLUMNS = [
+  "id",
+  "project_path",
+  "started_at",
+  "finished_at",
+  "holder_id",
+  "tasks_json",
+  "tasks_succeeded",
+  "tasks_failed",
+  "smart_notes_surfaced",
+  "smart_notes_pending"
+];
+var decoded = (value) => {
+  const text = stringValue(value);
+  if (text === null)
+    return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+var amount = (value) => typeof value === "number" && Number.isFinite(value) ? value : null;
+var note = (value) => typeof value === "string" && value ? redactSecretText(value).slice(0, MAX_TEXT) : null;
+var taskOf = (value) => {
+  const failure = isObject2(value.failure) ? value.failure : null;
+  const backlog = isObject2(value.backlog) ? value.backlog : null;
+  return {
+    name: note(value.name) ?? "",
+    durationMs: amount(value.durationMs),
+    resultChars: amount(value.resultChars),
+    status: note(value.status),
+    skipReason: note(value.skipReason),
+    error: note(value.error),
+    progress: note(value.progress),
+    failure: failure && {
+      failureClass: note(failure.failure_class),
+      modelAttempted: note(failure.model_attempted),
+      providerError: note(failure.provider_error),
+      timeoutMs: amount(failure.timeout_ms),
+      refusalReason: note(failure.refusal_reason)
+    },
+    backlog: backlog && {
+      pendingAtStart: amount(backlog.pendingAtStart),
+      totalAtStart: amount(backlog.totalAtStart),
+      pendingAtEnd: amount(backlog.pendingAtEnd),
+      totalAtEnd: amount(backlog.totalAtEnd),
+      processed: amount(backlog.processed)
+    },
+    tokens: null
+  };
+};
+var tokenReader = (database) => {
+  if (!hasColumns(tableColumns(database, "subagent_invocations"), "session_id", "subagent", "task", "started_at", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"))
+    return null;
+  const sql = (session) => `SELECT task, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output,
+      COALESCE(SUM(cache_read_tokens), 0) AS read, COALESCE(SUM(cache_write_tokens), 0) AS write,
+      COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) AS total
+    FROM subagent_invocations WHERE subagent = 'dreamer' ${session} AND started_at >= ? AND started_at <= ? GROUP BY task`;
+  const bySession = database.prepare(sql("AND session_id = ?"));
+  const byTime = database.prepare(sql(""));
+  return (session, from, to) => new Map((session === null ? byTime.all(from, to) : bySession.all(session, from, to)).map((row) => [safeText(row.task) ?? "", {
+    total: finiteNumber(row.total) ?? 0,
+    input: finiteNumber(row.input) ?? 0,
+    output: finiteNumber(row.output) ?? 0,
+    cacheRead: finiteNumber(row.read) ?? 0,
+    cacheWrite: finiteNumber(row.write) ?? 0
+  }]));
+};
+var readDreamRuns = async (paths, query = {}, now = () => new Date) => {
+  const index = await projectIndex(paths);
+  const { state, value } = await readFrom(paths.magicContextDatabase, (database) => {
+    const columns = tableColumns(database, "dream_runs");
+    if (!hasColumns(columns, ...RUN_COLUMNS))
+      return null;
+    const stored = query.project ? storedPaths(database, "dream_runs", query.project) : null;
+    const optional = ["memory_changes_json", "parent_session_id"].map((name) => columns.has(name) ? name : `NULL AS ${name}`);
+    const rows = stored?.length === 0 ? [] : database.prepare(`SELECT ${[...RUN_COLUMNS, ...optional].join(", ")} FROM dream_runs
+      ${stored ? `WHERE project_path IN (${placeholders(stored)})` : ""} ORDER BY finished_at DESC, id DESC LIMIT ${MAX_RUNS}`).all(...stored ?? []);
+    const tokens = tokenReader(database);
+    const budget = answerBudget();
+    let complete = tokens !== null && index !== null;
+    const runs = rows.map((row) => {
+      const identity = identityOf(stringValue(row.project_path) ?? "");
+      const started = finiteNumber(row.started_at);
+      const finished = finiteNumber(row.finished_at);
+      const list = decoded(row.tasks_json);
+      const tasks = Array.isArray(list) && list.every(isObject2) ? list.slice(0, MAX_TASKS_PER_RUN).map(taskOf) : null;
+      complete &&= tasks !== null;
+      if (tasks && tokens && started !== null && finished !== null) {
+        const spent = tokens(stringValue(row.parent_session_id), started, finished);
+        for (const task of tasks)
+          task.tokens = spent.get(task.name) ?? null;
+      }
+      const changes = decoded(row.memory_changes_json);
+      return {
+        id: finiteNumber(row.id) ?? 0,
+        identity: redactSecretText(identity),
+        projectName: redactSecretText(index?.projects.get(identity)?.name ?? (identity.startsWith("git:") ? `${identity.slice(0, 14)}…` : identity)),
+        startedAt: timestamp(row.started_at),
+        finishedAt: timestamp(row.finished_at),
+        durationMs: started !== null && finished !== null ? finished - started : null,
+        holderId: safeText(row.holder_id),
+        tasksSucceeded: finiteNumber(row.tasks_succeeded),
+        tasksFailed: finiteNumber(row.tasks_failed),
+        smartNotesSurfaced: finiteNumber(row.smart_notes_surfaced),
+        smartNotesPending: finiteNumber(row.smart_notes_pending),
+        memoryChanges: isObject2(changes) ? {
+          written: amount(changes.written),
+          deleted: amount(changes.deleted),
+          archived: amount(changes.archived),
+          merged: amount(changes.merged)
+        } : null,
+        tasks
+      };
+    }).filter(budget.fits);
+    return { runs, truncated: budget.truncated, complete };
+  });
+  return {
+    ...envelope3(value && !value.complete ? "partial" : state, now),
+    runs: value?.runs ?? null,
+    truncated: value?.truncated ?? false
+  };
+};
+var changeOf = (row) => ({
+  id: finiteNumber(row.id) ?? 0,
+  category: safeText(row.category) ?? "",
+  content: safeText(row.content) ?? "",
+  status: safeText(row.status) ?? ""
+});
+var recorded = (database, changes) => {
+  const read = database.prepare("SELECT id, category, content, status FROM memories WHERE id = ?");
+  let cut = false;
+  const list = (key) => {
+    const ids = (Array.isArray(changes[key]) ? changes[key] : []).filter((id) => Number.isSafeInteger(id));
+    cut ||= ids.length > MAX_CHANGES;
+    return ids.slice(0, MAX_CHANGES).flatMap((id) => {
+      const row = read.get(id);
+      return row ? [changeOf(row)] : [];
+    });
+  };
+  return { changes: { written: list("writtenIds"), archived: list("archivedIds"), merged: list("mergedIds") }, cut };
+};
+var byTime = (database, project, from, to) => {
+  const changes = { written: [], archived: [], merged: [] };
+  const stored = storedPaths(database, "memories", identityOf(project));
+  if (!stored.length)
+    return { changes, cut: false };
+  const rows = database.prepare(`SELECT id, category, content, status, created_at, updated_at, superseded_by_memory_id FROM memories
+      WHERE project_path IN (${placeholders(stored)}) AND ((created_at >= ? AND created_at <= ?) OR (updated_at >= ? AND updated_at <= ?))
+      ORDER BY id LIMIT ${CHANGE_ROWS + 1}`).all(...stored, from, to, from, to);
+  const within = (value) => {
+    const at = finiteNumber(value);
+    return at !== null && at >= from && at <= to;
+  };
+  for (const row of rows.slice(0, CHANGE_ROWS)) {
+    if (row.superseded_by_memory_id !== null && within(row.updated_at))
+      changes.merged.push(changeOf(row));
+    else if (row.status === "archived" && within(row.updated_at))
+      changes.archived.push(changeOf(row));
+    else if (within(row.created_at))
+      changes.written.push(changeOf(row));
+  }
+  return { changes, cut: rows.length > CHANGE_ROWS };
+};
+var readDreamRunChanges = async (databasePath, run, now = () => new Date) => {
+  const { state, value } = await readFrom(databasePath, (database) => {
+    const columns = tableColumns(database, "dream_runs");
+    if (!hasColumns(columns, "id", "project_path", "started_at", "finished_at") || !hasColumns(tableColumns(database, "memories"), "id", "project_path", "category", "content", "status", "created_at", "updated_at", "superseded_by_memory_id"))
+      return null;
+    const row = database.prepare(`SELECT project_path, started_at, finished_at,
+        ${columns.has("memory_changes_json") ? "memory_changes_json" : "NULL AS memory_changes_json"} FROM dream_runs WHERE id = ?`).get(run);
+    if (!row)
+      return { changes: null, approximate: false, truncated: false };
+    const stored = decoded(row.memory_changes_json);
+    const exact = isObject2(stored) && ["writtenIds", "archivedIds", "mergedIds"].some((key) => (key in stored));
+    const found = exact ? recorded(database, stored) : byTime(database, stringValue(row.project_path) ?? "", finiteNumber(row.started_at) ?? 0, finiteNumber(row.finished_at) ?? 0);
+    const budget = answerBudget();
+    const bounded = (list) => list.slice(0, MAX_CHANGES).filter(budget.fits);
+    const { written, archived, merged } = found.changes;
+    const changes = { written: bounded(written), archived: bounded(archived), merged: bounded(merged) };
+    return {
+      changes,
+      approximate: !exact,
+      truncated: found.cut || budget.truncated || [written, archived, merged].some((list) => list.length > MAX_CHANGES)
+    };
+  });
+  return {
+    ...envelope3(state, now),
+    changes: value?.changes ?? null,
+    approximate: value?.approximate ?? false,
+    truncated: value?.truncated ?? false
+  };
+};
+var dreamerRoutes = {
+  "/dashboard/dreamer": {
+    params: { project: isProjectId },
+    read: (config, query) => readDreamer(config.paths, { project: query.project })
+  },
+  "/dashboard/dreamer/runs": {
+    params: { project: isProjectId },
+    read: (config, query) => readDreamRuns(config.paths, { project: query.project })
+  },
+  "/dashboard/dreamer/changes": {
+    params: { run: isRowId },
+    required: ["run"],
+    read: (config, query) => readDreamRunChanges(config.paths.magicContextDatabase, Number(query.run))
+  }
+};
+
+// service/dashboard-route-thread.ts
+var onReadThread = (routes) => Object.fromEntries(Object.entries(routes).map(([pathname, route]) => [pathname, { ...route, threaded: true }]));
+
+// service/dashboard-routes-dreamer.ts
+var dreamerRoutes2 = onReadThread(dreamerRoutes);
+
+// service/dashboard-logs.ts
+import fs5 from "node:fs/promises";
 var MAX_READ_BYTES = 512 * 1024;
 var MAX_ENTRY_CHARS = 64 * 1024;
 var FIRST_ENTRIES = 200;
@@ -4982,11 +5771,11 @@ var currentLog = async (paths, cursor) => {
   let failure = null;
   for (const file of candidates) {
     try {
-      const info = await fs4.stat(file);
+      const info = await fs5.stat(file);
       if (!info.isFile() || several && uid !== undefined && info.uid !== uid)
         continue;
       if (several)
-        await fs4.access(file, fs4.constants.R_OK);
+        await fs5.access(file, fs5.constants.R_OK);
       found.push({ file, identity: `${info.dev}-${info.ino}`, modified: info.mtimeMs });
     } catch (error) {
       if (error.code === "ENOENT")
@@ -5020,7 +5809,7 @@ var readLogs = async (paths, cursorText, now = () => new Date) => {
     const file = await currentLog(paths, cursor);
     if (!file)
       return answer("missing");
-    handle = await fs4.open(file, "r");
+    handle = await fs5.open(file, "r");
     const info = await handle.stat();
     const identity = `${info.dev}-${info.ino}`;
     const same = cursor?.identity === identity && cursor.offset <= info.size;
@@ -5056,15 +5845,1325 @@ var logsRoutes = {
   }
 };
 
+// service/dashboard-routes-memories.ts
+var memoriesRoutes = onReadThread(memoryRoutes);
+
+// service/dashboard-primers.ts
+var MAX_ITEMS2 = 200;
+var rowsOf2 = (database, table, columns, order, project) => {
+  if (!hasColumns(tableColumns(database, table), ...columns))
+    return null;
+  return database.prepare(`SELECT ${columns.join(", ")} FROM ${table} ${project ? "WHERE project_path = ?" : ""}
+    ORDER BY ${project ? "" : "project_path ASC, "}${order} LIMIT ${MAX_ITEMS2 + 1}`).all(...project ? [project] : []);
+};
+var identity2 = (value) => redactSecretText(identityOf(stringValue(value) ?? ""));
+var readPrimers = async (databasePath, query = {}, now = () => new Date) => {
+  const { state, value } = await readFrom(databasePath, (database) => {
+    const primerRows = rowsOf2(database, "primers", [
+      "id",
+      "project_path",
+      "question",
+      "answer",
+      "status",
+      "total_support",
+      "last_observed_at",
+      "answer_refreshed_at",
+      "created_at"
+    ], "status ASC, COALESCE(last_observed_at, created_at) DESC, id ASC", query.project);
+    const candidateRows = rowsOf2(database, "primer_candidates", [
+      "id",
+      "project_path",
+      "question",
+      "session_id",
+      "source_compartment_start",
+      "source_compartment_end",
+      "source_message_time"
+    ], "source_message_time DESC, id DESC", query.project);
+    if (!primerRows && !candidateRows)
+      return null;
+    const budget = answerBudget();
+    const primers = primerRows?.slice(0, MAX_ITEMS2).map((row) => ({
+      id: finiteNumber(row.id) ?? 0,
+      identity: identity2(row.project_path),
+      question: safeText(row.question) ?? "",
+      answer: safeText(row.answer),
+      status: safeText(row.status) ?? "",
+      totalSupport: finiteNumber(row.total_support),
+      lastObservedAt: timestamp(row.last_observed_at),
+      answerRefreshedAt: timestamp(row.answer_refreshed_at),
+      createdAt: timestamp(row.created_at)
+    })).filter(budget.fits) ?? null;
+    const candidates = candidateRows?.slice(0, MAX_ITEMS2).map((row) => ({
+      id: finiteNumber(row.id) ?? 0,
+      identity: identity2(row.project_path),
+      question: safeText(row.question) ?? "",
+      sessionId: safeText(row.session_id),
+      compartmentStart: finiteNumber(row.source_compartment_start),
+      compartmentEnd: finiteNumber(row.source_compartment_end),
+      sourceMessageTime: timestamp(row.source_message_time)
+    })).filter(budget.fits) ?? null;
+    const truncated = budget.truncated || [primerRows, candidateRows].some((rows) => (rows?.length ?? 0) > MAX_ITEMS2);
+    return { primers, candidates, truncated };
+  });
+  return {
+    schemaVersion: 1,
+    observedAt: now().toISOString(),
+    state: value && (value.primers === null || value.candidates === null) ? "partial" : state,
+    ...value ?? { primers: null, candidates: null, truncated: false }
+  };
+};
+var primerRoutes = {
+  "/dashboard/primers": {
+    params: { project: isProjectId },
+    read: (config, query) => readPrimers(config.paths.magicContextDatabase, { project: query.project })
+  }
+};
+
+// service/dashboard-routes-primers.ts
+var primersRoutes = onReadThread(primerRoutes);
+
 // service/dashboard-routes-projects.ts
 var projectsRoutes = {
   "/dashboard/projects": { params: {}, read: (config) => readProjects(config.paths) }
 };
 
+// service/dashboard-messages.ts
+var PAGE_SIZE2 = 50;
+var CHARACTERS = 500;
+var ROW_BYTES = 64 * 1024;
+var WORD_CHARACTERS = 4096;
+var CHUNK = 50;
+var TEXT_BATCH = 10;
+var BOUNDARY_BATCH = 50;
+var SCANNED_ROWS = 2000;
+var YIELD_MS = 10;
+var listText = (field) => `CASE json_type(m.data, '${field}')
+  WHEN 'text' THEN json_extract(m.data, '${field}')
+  WHEN 'array' THEN (SELECT group_concat(json_extract(j.value, '$.text'), ' ') FROM json_each(m.data, '${field}') j
+    WHERE j.type = 'object' AND json_type(j.value, '$.text') = 'text')
+  ELSE '' END`;
+var DATA_TEXT = `CASE
+  WHEN json_type(m.data, '$.content') IS NOT NULL THEN ${listText("$.content")}
+  WHEN json_type(m.data, '$.parts') IS NOT NULL THEN ${listText("$.parts")}
+  ELSE '' END`;
+var rowsQuery = (store, older) => {
+  const rows = store.harness === "opencode2" ? `m.session_id = ? AND m.type NOT IN ('idle', 'agent-switched', 'model-switched', 'location-switched') ${older ? "AND m.seq < ?" : ""}
+      ORDER BY m.seq DESC` : `m.session_id = ? ${older ? "AND (m.time_created, m.id) < (?, ?)" : ""} ORDER BY m.time_created DESC, m.id DESC`;
+  return `SELECT m.id AS id, m.${store.harness === "opencode2" ? "seq" : "time_created"} AS position FROM ${store.messages} m WHERE ${rows} LIMIT ${CHUNK}`;
+};
+var textQuery = (store) => {
+  const v2 = store.harness === "opencode2";
+  const text = v2 ? `CASE WHEN m.type = 'user' AND json_type(m.data, '$.content') IS NULL AND json_type(m.data, '$.parts') IS NULL
+        THEN json_extract(m.data, '$.text') ELSE ${DATA_TEXT} END` : `COALESCE(NULLIF((SELECT group_concat(json_extract(p.data, '$.text'), ' ') FROM part p
+          WHERE p.message_id = m.id AND json_extract(p.data, '$.type') = 'text' AND json_extract(p.data, '$.text') IS NOT NULL), ''), ${DATA_TEXT})`;
+  const role = v2 ? "CASE WHEN m.type = 'assistant' THEN 'assistant' ELSE 'user' END" : "COALESCE(CAST(json_extract(m.data, '$.role') AS TEXT), '')";
+  return `SELECT id, time, role, substr(raw, 1, ${ROW_BYTES}) AS head, length(raw) > ${ROW_BYTES} AS capped FROM (
+    SELECT m.id AS id, m.time_created AS time, ${role} AS role, CAST(COALESCE(${text}, '') AS BLOB) AS raw
+    FROM ${store.messages} m WHERE m.id IN (SELECT value FROM json_each(?)) AND +m.session_id = ?)`;
+};
+var withoutCutWord = (text) => {
+  let end = text.length;
+  while (end > 0 && text.length - end <= WORD_CHARACTERS && !/\p{White_Space}/u.test(text[end - 1]))
+    end -= 1;
+  return text.length - end <= WORD_CHARACTERS ? text.slice(0, end) : text;
+};
+var preview = (head, capped) => {
+  let raw = head instanceof Uint8Array ? Buffer.from(head.buffer, head.byteOffset, head.byteLength).toString("utf8") : "";
+  if (capped)
+    raw = withoutCutWord(raw);
+  const joined = redactSecretText(raw).replace(/\p{Cc}/gu, " ").split(/\p{White_Space}+/u).filter(Boolean).join(" ");
+  const points = Array.from(redactSecretText(Array.from(joined).slice(0, CHARACTERS + WORD_CHARACTERS).join("")));
+  return { text: points.slice(0, CHARACTERS).join(""), cut: capped || points.length > CHARACTERS };
+};
+var positionColumn = (store) => store.harness === "opencode2" ? "seq" : "time_created";
+var positionOf = (openCode, store, sessionId, id) => {
+  const row = openCode.prepare(`SELECT ${positionColumn(store)} AS position FROM ${store.messages} WHERE id = ? AND session_id = ?`).get(id, sessionId);
+  const position = finiteNumber(row?.position);
+  return position === null ? null : [position, id];
+};
+var compare = (a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+var compartmentRanges = async (paths, openCode, store, sessionId) => {
+  const { value } = await readFrom(paths.magicContextDatabase, (magicContext) => hasColumns(tableColumns(magicContext, "compartments"), "session_id", "sequence", "start_message_id", "end_message_id") ? magicContext.prepare("SELECT sequence, start_message_id AS first, end_message_id AS last FROM compartments WHERE session_id = ? ORDER BY sequence").all(sessionId) : null);
+  if (!value)
+    return null;
+  const boundaries = value.flatMap((row) => [stringValue(row.first), stringValue(row.last)]).filter((id) => id !== null);
+  const lookup = openCode.prepare(`SELECT id, ${positionColumn(store)} AS position FROM ${store.messages}
+      WHERE id IN (SELECT value FROM json_each(?)) AND +session_id = ?`);
+  const positions = new Map;
+  for (let from = 0;from < boundaries.length; from += BOUNDARY_BATCH) {
+    await eventLoopTurn();
+    for (const row of lookup.all(JSON.stringify(boundaries.slice(from, from + BOUNDARY_BATCH)), sessionId)) {
+      positions.set(stringValue(row.id) ?? "", finiteNumber(row.position));
+    }
+  }
+  const boundary = (value) => {
+    const id = stringValue(value) ?? "";
+    const position = positions.get(id) ?? null;
+    return position === null ? null : [position, id];
+  };
+  return value.flatMap((row) => {
+    const start = boundary(row.first);
+    const end = boundary(row.last);
+    return start && end ? [{ sequence: finiteNumber(row.sequence) ?? 0, start, end }] : [];
+  });
+};
+var storeOf = (openCode, sessionId) => {
+  const readable = STORES.filter((store) => tableColumns(openCode, store.sessions).has("id") && hasColumns(tableColumns(openCode, store.messages), "id", "session_id", "time_created", "data", ...store.harness === "opencode2" ? ["type", "seq"] : []) && (store.harness === "opencode2" || hasColumns(tableColumns(openCode, "part"), "message_id", "data")));
+  if (!readable.length)
+    return null;
+  return readable.find((store) => openCode.prepare(`SELECT 1 FROM ${store.sessions} WHERE id = ?`).get(sessionId));
+};
+var readPage = async (openCode, store, sessionId, before, ranges) => {
+  let from = before === undefined ? null : positionOf(openCode, store, sessionId, before);
+  if (before !== undefined && !from)
+    return { messages: [], older: null };
+  const messages = [];
+  let scanned = 0;
+  let yielded = performance.now();
+  for (;; ) {
+    const values = [sessionId];
+    if (from)
+      values.push(...store.harness === "opencode2" ? [from[0]] : from);
+    const rows = openCode.prepare(rowsQuery(store, from !== null)).all(...values);
+    let texts = new Map;
+    for (const [index, place] of rows.entries()) {
+      if (index % TEXT_BATCH === 0) {
+        await eventLoopTurn();
+        yielded = performance.now();
+        const ids = rows.slice(index, index + TEXT_BATCH).map((next) => stringValue(next.id) ?? "");
+        texts = new Map(openCode.prepare(textQuery(store)).all(JSON.stringify(ids), sessionId).map((row) => [stringValue(row.id) ?? "", row]));
+      }
+      const id = stringValue(place.id) ?? "";
+      const position = [finiteNumber(place.position) ?? 0, id];
+      from = position;
+      scanned += 1;
+      const row = texts.get(id);
+      if (!row)
+        continue;
+      const role = stringValue(row.role) ?? "";
+      const { text, cut } = preview(row.head, Boolean(row.capped));
+      if (role.toLowerCase() !== "assistant" || text.trim()) {
+        messages.push({
+          id,
+          time: timestamp(row.time),
+          role: redactSecretText(role),
+          text,
+          cut,
+          compartment: ranges?.find((range) => compare(position, range.start) >= 0 && compare(position, range.end) <= 0)?.sequence ?? null
+        });
+      }
+      if (messages.length === PAGE_SIZE2 || scanned === SCANNED_ROWS) {
+        const more = index < rows.length - 1 || rows.length === CHUNK;
+        return { messages: messages.reverse(), older: more ? id : null };
+      }
+      if (performance.now() - yielded > YIELD_MS) {
+        await eventLoopTurn();
+        yielded = performance.now();
+      }
+    }
+    if (rows.length < CHUNK)
+      return { messages: messages.reverse(), older: null };
+  }
+};
+var readSessionMessages = async (paths, sessionId, before, now = () => new Date) => {
+  const answer = (state, messages, older = null) => ({ schemaVersion: 1, observedAt: now().toISOString(), state, session: sessionId, messages, older });
+  const opened = await openReadOnly(paths.openCodeDatabase);
+  if (opened.state !== "ready")
+    return answer(opened.state, null);
+  try {
+    const store = storeOf(opened.database, sessionId);
+    if (store === null)
+      return answer("unsupported", null);
+    if (!store)
+      return answer("ready", []);
+    const ranges = await compartmentRanges(paths, opened.database, store, sessionId);
+    const page = await readPage(opened.database, store, sessionId, before, ranges);
+    return answer(ranges ? "ready" : "partial", page.messages, page.older);
+  } catch {
+    return answer("error", null);
+  } finally {
+    opened.database.close();
+  }
+};
+var isId = (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value);
+var messageRoutes = {
+  "/dashboard/sessions/messages": {
+    params: { session: isId, before: isId },
+    required: ["session"],
+    read: (config, parameters) => readSessionMessages(config.paths, parameters.session, parameters.before)
+  }
+};
+
+// service/dashboard-session-detail.ts
+import { isUtf8 } from "node:buffer";
+import path7 from "node:path";
+var SESSION_PAGE = 50;
+var RECORD_PAGE = 100;
+var RECORD_CHARACTERS = 16000;
+var ERROR_CHARACTERS = 2000;
+var HISTORIAN_ROWS = 200;
+var HEADING_CHARACTERS = 24;
+var COUNT_BATCH = 25;
+var ENTRY_BATCH = 10;
+var SEARCH_BATCH2 = 100;
+var answer2 = (state, data, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state, ...data });
+var clipped = (value, limit = RECORD_CHARACTERS) => {
+  const raw = stringValue(value);
+  if (raw === null)
+    return { text: null, cut: false };
+  const safe = redactSecretText(raw);
+  if (safe.length <= limit)
+    return { text: safe, cut: false };
+  const points = Array.from(safe);
+  return points.length <= limit ? { text: safe, cut: false } : { text: points.slice(0, limit).join(""), cut: true };
+};
+var safe = (value, limit) => clipped(value, limit).text;
+var flag = (value) => {
+  const number = finiteNumber(value);
+  return number === null ? null : number !== 0;
+};
+var displayName = (session) => {
+  const directory = session.directory || session.worktree;
+  return redactSecretText(session.projectName || path7.basename(directory) || directory);
+};
+var projectChoices = (magicContext, openCode, sessions) => {
+  if (!hasColumns(tableColumns(magicContext, "memories"), "project_path"))
+    return null;
+  const found = new Set;
+  for (const table of ["memories", "task_schedule_state", "dream_runs", "workspace_members"]) {
+    if (!hasColumns(tableColumns(magicContext, table), "project_path"))
+      continue;
+    for (const row of magicContext.prepare(`SELECT DISTINCT project_path FROM ${table}`).all()) {
+      const stored = stringValue(row.project_path);
+      if (stored)
+        found.add(identityOf(stored));
+    }
+  }
+  const index = readProjectIndex(magicContext, openCode, sessions);
+  return [...found].sort(compareText).map((identity) => {
+    const named = index?.projects.get(identity);
+    return {
+      identity,
+      label: redactSecretText(named?.name ?? (identity.startsWith("git:") ? shortIdentity(identity) : identity)),
+      path: named ? redactSecretText(named.path) : null
+    };
+  });
+};
+var readSessionList = async (paths, query = {}, now = () => new Date) => {
+  const offset = query.offset ?? 0;
+  const { state, value } = await readBoth(paths, async (magicContext, openCode) => {
+    const sessions = readSessions(magicContext, openCode);
+    if (!sessions)
+      return null;
+    await eventLoopTurn();
+    const search = query.search?.trim().toLowerCase();
+    const shown = (session) => ({ session, title: redactSecretText(session.title), name: displayName(session) });
+    let rows = sessions.filter((session) => !session.archived && (!query.harness || session.harness === query.harness) && (query.project === undefined || session.identity === query.project) && (query.subagents || !session.subagent)).sort((a, b) => b.updatedAt - a.updatedAt || compareText(b.id, a.id));
+    if (search) {
+      const matches = [];
+      for (const [index, session] of rows.entries()) {
+        if (index % SEARCH_BATCH2 === 0)
+          await eventLoopTurn();
+        const { title, name } = shown(session);
+        if (`${title} ${name} ${session.id}`.toLowerCase().includes(search))
+          matches.push(session);
+      }
+      rows = matches;
+    }
+    const page = rows.slice(offset, offset + SESSION_PAGE).map(shown);
+    await eventLoopTurn();
+    const budget = answerBudget();
+    const listed = page.map(({ session, title, name }) => ({
+      id: session.id,
+      harness: session.harness,
+      title,
+      project: session.identity,
+      projectName: name,
+      lastActivity: session.updatedAt > 0 ? new Date(session.updatedAt).toISOString() : null,
+      subagent: session.subagent
+    })).filter(budget.fits);
+    const projects = projectChoices(magicContext, openCode, sessions);
+    const choices = projects && projects.filter(budget.fits);
+    return { total: rows.length, sessions: listed, projects: choices, truncated: budget.truncated };
+  });
+  return answer2(value && value.projects === null ? "partial" : state, {
+    sessions: value?.sessions ?? null,
+    total: value?.total ?? null,
+    offset,
+    hasMore: value ? value.total > offset + SESSION_PAGE : false,
+    projects: value?.projects ?? null,
+    truncated: value?.truncated ?? false
+  }, now);
+};
+var count = (database, sql, ...values) => finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get(...values)?.count) ?? 0;
+var NOTE_COLUMNS = ["id", "type", "status", "content", "session_id", "project_path", "surface_condition", "created_at", "updated_at"];
+var notesReadable = (database) => hasColumns(tableColumns(database, "notes"), ...NOTE_COLUMNS);
+var META_COLUMNS = {
+  counter: "counter",
+  contextPercentage: "last_context_percentage",
+  inputTokens: "last_input_tokens",
+  newWorkTokens: "new_work_tokens",
+  totalInputTokens: "total_input_tokens",
+  cacheTtl: "cache_ttl",
+  nudgeTokens: "last_nudge_tokens",
+  nudgeBand: "last_nudge_band",
+  lastResponseTime: "last_response_time",
+  isSubagent: "is_subagent",
+  compartmentInProgress: "compartment_in_progress",
+  memoryBlocks: "memory_block_count",
+  systemPromptHash: "system_prompt_hash"
+};
+var readMeta = (database, sessionId) => {
+  const columns = tableColumns(database, "session_meta");
+  if (!columns.has("session_id"))
+    return { readable: false, meta: null };
+  const selected = Object.values(META_COLUMNS).filter((column) => columns.has(column));
+  const row = database.prepare(`SELECT ${["session_id", ...selected].join(", ")} FROM session_meta WHERE session_id = ?`).get(sessionId);
+  if (!row)
+    return { readable: true, meta: null };
+  return {
+    readable: true,
+    meta: {
+      counter: finiteNumber(row.counter),
+      contextPercentage: finiteNumber(row.last_context_percentage),
+      inputTokens: finiteNumber(row.last_input_tokens),
+      newWorkTokens: finiteNumber(row.new_work_tokens),
+      totalInputTokens: finiteNumber(row.total_input_tokens),
+      cacheTtl: safe(row.cache_ttl),
+      nudgeTokens: finiteNumber(row.last_nudge_tokens),
+      nudgeBand: safe(row.last_nudge_band),
+      lastResponseTime: timestamp(row.last_response_time),
+      isSubagent: flag(row.is_subagent),
+      compartmentInProgress: flag(row.compartment_in_progress),
+      memoryBlocks: finiteNumber(row.memory_block_count),
+      systemPromptHash: safe(row.system_prompt_hash)
+    }
+  };
+};
+var blockBytes = (value, tag) => {
+  if (!(value instanceof Uint8Array) || !isUtf8(value))
+    return null;
+  const bytes = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  const start = bytes.indexOf(`<${tag}>`);
+  const close = `</${tag}>`;
+  const end = start < 0 ? -1 : bytes.indexOf(close, start);
+  return end < 0 ? null : end + close.length - start;
+};
+var estimateTokens = (characters) => Math.floor((characters + 3) / 4);
+var readTokens = (database, sessionId) => {
+  if (!hasColumns(tableColumns(database, "session_meta"), "session_id", "last_input_tokens", "system_prompt_tokens", "memory_block_cache", "memory_block_count", "cached_m0_bytes", "cached_m1_bytes") || !hasColumns(tableColumns(database, "compartments"), "session_id", "title", "content") || !tableColumns(database, "session_facts").has("session_id"))
+    return { readable: false, tokens: null };
+  const row = database.prepare(`SELECT last_input_tokens AS input, system_prompt_tokens AS system, memory_block_count AS memories,
+      LENGTH(CAST(memory_block_cache AS BLOB)) AS memory_bytes, cached_m0_bytes AS m0, cached_m1_bytes AS m1
+    FROM session_meta WHERE session_id = ?`).get(sessionId);
+  const totalInput = finiteNumber(row?.input) ?? 0;
+  if (!row || totalInput === 0)
+    return { readable: true, tokens: null };
+  const history = blockBytes(row.m0, "session-history");
+  const added = blockBytes(row.m1, "new-compartments");
+  const compartments = history === null ? estimateTokens(finiteNumber(database.prepare("SELECT COALESCE(SUM(LENGTH(title) + LENGTH(content) + ?), 0) AS size FROM compartments WHERE session_id = ?").get(HEADING_CHARACTERS, sessionId)?.size) ?? 0) : estimateTokens(history) + (added === null ? 0 : estimateTokens(added));
+  const systemPrompt = finiteNumber(row.system) ?? 0;
+  const memories = estimateTokens(finiteNumber(row.memory_bytes) ?? 0);
+  return {
+    readable: true,
+    tokens: {
+      totalInput,
+      systemPrompt,
+      compartments,
+      facts: 0,
+      memories,
+      conversation: Math.max(0, totalInput - systemPrompt - compartments - memories),
+      compartmentCount: count(database, "compartments WHERE session_id = ?", sessionId),
+      factCount: count(database, "session_facts WHERE session_id = ?", sessionId),
+      memoryCount: finiteNumber(row.memories) ?? 0
+    }
+  };
+};
+var readHistorian = (database, sessionId) => {
+  if (!hasColumns(tableColumns(database, "subagent_invocations"), "id", "session_id", "subagent", "task", "provider_id", "model_id", "started_at", "ended_at", "status", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "error", "parent_invocation_id"))
+    return null;
+  const rows = database.prepare(`SELECT id, subagent, task, provider_id, model_id, started_at, ended_at, status, input_tokens,
+      output_tokens, cache_read_tokens, cache_write_tokens, error, parent_invocation_id
+    FROM subagent_invocations WHERE session_id = ? AND subagent IN ('historian', 'historian_editor', 'recomp')
+    ORDER BY started_at DESC, id DESC LIMIT ?`).all(sessionId, HISTORIAN_ROWS + 1);
+  const budget = answerBudget();
+  const historian = [];
+  for (const row of rows.slice(0, HISTORIAN_ROWS)) {
+    const error = safe(row.error, ERROR_CHARACTERS);
+    const run = {
+      id: finiteNumber(row.id) ?? 0,
+      parent: finiteNumber(row.parent_invocation_id),
+      subagent: safe(row.subagent) ?? "",
+      task: safe(row.task),
+      provider: safe(row.provider_id),
+      model: safe(row.model_id),
+      startedAt: timestamp(row.started_at),
+      endedAt: timestamp(row.ended_at),
+      status: safe(row.status) ?? "",
+      input: finiteNumber(row.input_tokens) ?? 0,
+      output: finiteNumber(row.output_tokens) ?? 0,
+      cacheRead: finiteNumber(row.cache_read_tokens) ?? 0,
+      cacheWrite: finiteNumber(row.cache_write_tokens) ?? 0,
+      error
+    };
+    if (!budget.fits(run))
+      break;
+    historian.push(run);
+  }
+  const overhead = database.prepare(`SELECT subagent, COUNT(*) AS invocations, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+      SUM(cache_read_tokens) AS read, SUM(cache_write_tokens) AS write
+    FROM subagent_invocations WHERE session_id = ? GROUP BY subagent ORDER BY subagent`).all(sessionId).map((row) => ({
+    subagent: safe(row.subagent) ?? "",
+    invocations: finiteNumber(row.invocations) ?? 0,
+    input: finiteNumber(row.input) ?? 0,
+    output: finiteNumber(row.output) ?? 0,
+    cacheRead: finiteNumber(row.read) ?? 0,
+    cacheWrite: finiteNumber(row.write) ?? 0
+  }));
+  return { historian, historianTruncated: rows.length > historian.length, overhead };
+};
+var countRequests = async (openCode, store, sessionId) => {
+  const v2 = store.harness === "opencode2";
+  const predicate = v2 ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL" : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
+  const ids = openCode.prepare(`SELECT id FROM ${store.messages} WHERE session_id = ?`).all(sessionId).map((row) => stringValue(row.id));
+  let total = 0;
+  for (let from = 0;from < ids.length; from += COUNT_BATCH) {
+    await eventLoopTurn();
+    total += count(openCode, `${store.messages} WHERE id IN (SELECT value FROM json_each(?)) AND ${predicate}`, JSON.stringify(ids.slice(from, from + COUNT_BATCH)));
+  }
+  return total;
+};
+var detailOf = async (magicContext, openCode, store, session) => {
+  const unavailable = [];
+  const need = (part, readable, read) => {
+    if (readable)
+      return read();
+    unavailable.push(part);
+    return null;
+  };
+  const columns = (table) => tableColumns(magicContext, table);
+  const id = session.id;
+  const { readable: metaReadable, meta } = readMeta(magicContext, id);
+  if (!metaReadable)
+    unavailable.push("meta");
+  const historianRuns = need("historianRuns", columns("historian_runs").has("session_id"), () => count(magicContext, "historian_runs WHERE session_id = ?", id));
+  const compartmentCount = need("compartments", columns("compartments").has("session_id"), () => count(magicContext, "compartments WHERE session_id = ?", id));
+  const factCount = need("facts", columns("session_facts").has("session_id"), () => count(magicContext, "session_facts WHERE session_id = ?", id));
+  const notes = need("notes", notesReadable(magicContext), () => ({
+    session: count(magicContext, "notes WHERE session_id = ? AND type = 'session' AND status = 'active'", id),
+    smart: session.identity ? storedPaths(magicContext, "notes", session.identity).reduce((sum, stored) => sum + count(magicContext, "notes WHERE project_path = ? AND type = 'smart' AND status != 'dismissed'", stored), 0) : 0
+  }));
+  const invocations = readHistorian(magicContext, id);
+  if (!invocations)
+    unavailable.push("historian");
+  const { readable: tokensReadable, tokens } = readTokens(magicContext, id);
+  if (!tokensReadable)
+    unavailable.push("tokens");
+  const messages = tableColumns(openCode, store.messages);
+  const messagesReadable = hasColumns(messages, "session_id", "data", ...store.harness === "opencode2" ? ["type"] : []);
+  if (!messagesReadable)
+    unavailable.push("messages");
+  const cacheEventsCount = messagesReadable ? await countRequests(openCode, store, id) : null;
+  const directory = session.directory || session.worktree;
+  return {
+    id,
+    harness: session.harness,
+    title: redactSecretText(session.title),
+    project: session.identity,
+    projectName: displayName(session),
+    path: directory ? redactSecretText(directory) : null,
+    messagesCount: messagesReadable ? count(openCode, `${store.messages} WHERE session_id = ?`, id) : null,
+    cacheEventsCount,
+    historianRuns,
+    compartmentCount,
+    factCount,
+    noteCount: notes?.session ?? null,
+    smartNoteCount: notes?.smart ?? null,
+    meta,
+    tokens,
+    historian: invocations?.historian ?? null,
+    historianTruncated: invocations?.historianTruncated ?? false,
+    overhead: invocations?.overhead ?? null,
+    unavailable
+  };
+};
+var readSessionDetail = async (paths, sessionId, now = () => new Date) => {
+  const { state, value } = await readBoth(paths, async (magicContext, openCode) => {
+    const sessions = readSessions(magicContext, openCode);
+    if (!sessions)
+      return null;
+    const session = sessions.find((candidate) => candidate.id === sessionId);
+    if (!session)
+      return { session: null };
+    await eventLoopTurn();
+    return { session: await detailOf(magicContext, openCode, STORES.find((store) => store.harness === session.harness), session) };
+  });
+  return answer2(value?.session?.unavailable.length ? "partial" : state, { session: value?.session ?? null }, now);
+};
+var pageOf2 = async (rows, entry) => {
+  if (!rows)
+    return null;
+  const budget = answerBudget();
+  const items = [];
+  for (const [index, row] of rows.slice(0, RECORD_PAGE).entries()) {
+    if (index % ENTRY_BATCH === 0)
+      await eventLoopTurn();
+    const value = entry(row);
+    if (!budget.fits(value))
+      break;
+    items.push(value);
+  }
+  return { items, hasMore: rows.length > items.length, truncated: budget.truncated };
+};
+var envelopeOf = (page, offset) => ({ offset, hasMore: page?.hasMore ?? false, truncated: page?.truncated ?? false });
+var boundaryTimes = async (openCodeDatabase, sessionId, ids) => {
+  const { value } = await readFrom(openCodeDatabase, (openCode) => {
+    for (const store of STORES) {
+      if (!hasColumns(tableColumns(openCode, store.sessions), "id") || !openCode.prepare(`SELECT 1 FROM ${store.sessions} WHERE id = ?`).get(sessionId))
+        continue;
+      if (!hasColumns(tableColumns(openCode, store.messages), "id", "time_created"))
+        return null;
+      return new Map(openCode.prepare(`SELECT id, time_created AS time FROM ${store.messages} WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)).map((row) => [stringValue(row.id) ?? "", finiteNumber(row.time) ?? 0]));
+    }
+    return null;
+  });
+  return value ?? new Map;
+};
+var readCompartments = async (paths, sessionId, offset = 0, now = () => new Date) => {
+  const { state, value } = await readFrom(paths.magicContextDatabase, (magicContext) => {
+    const columns = tableColumns(magicContext, "compartments");
+    if (!hasColumns(columns, "id", "session_id", "sequence", "title", "content"))
+      return null;
+    const optional = [
+      "start_message",
+      "end_message",
+      "start_message_id",
+      "end_message_id",
+      "created_at",
+      "importance",
+      "episode_type",
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+      "legacy"
+    ];
+    return magicContext.prepare(`SELECT id, sequence, title, content, ${optional.map((name) => columns.has(name) ? name : `NULL AS ${name}`).join(", ")}
+      FROM compartments WHERE session_id = ? ORDER BY sequence DESC, id DESC LIMIT ? OFFSET ?`).all(sessionId, RECORD_PAGE + 1, offset);
+  });
+  const boundaries = (value ?? []).flatMap((row) => [stringValue(row.start_message_id), stringValue(row.end_message_id)]).filter((id) => id !== null);
+  const times = boundaries.length ? await boundaryTimes(paths.openCodeDatabase, sessionId, boundaries) : new Map;
+  const page = await pageOf2(value, (row) => {
+    const parts = [row.title, row.content, row.p1, row.p2, row.p3, row.p4].map((text) => clipped(text));
+    const [title, content, p1, p2, p3, p4] = parts.map((part) => part.text);
+    const startMessageId = stringValue(row.start_message_id);
+    const endMessageId = stringValue(row.end_message_id);
+    return {
+      id: finiteNumber(row.id) ?? 0,
+      sequence: finiteNumber(row.sequence) ?? 0,
+      startMessage: finiteNumber(row.start_message),
+      endMessage: finiteNumber(row.end_message),
+      startMessageId,
+      endMessageId,
+      startTime: timestamp(times.get(startMessageId ?? "") ?? null),
+      endTime: timestamp(times.get(endMessageId ?? "") ?? null),
+      title: title ?? "",
+      content: content ?? "",
+      p1: p1 ?? null,
+      p2: p2 ?? null,
+      p3: p3 ?? null,
+      p4: p4 ?? null,
+      importance: finiteNumber(row.importance) ?? 50,
+      episodeType: safe(row.episode_type),
+      legacy: (finiteNumber(row.legacy) ?? 0) !== 0,
+      createdAt: timestamp(row.created_at),
+      cut: parts.some((part) => part.cut)
+    };
+  });
+  return answer2(state, { compartments: page?.items ?? null, ...envelopeOf(page, offset) }, now);
+};
+var readSessionFacts = async (paths, sessionId, offset = 0, now = () => new Date) => {
+  const { state, value } = await readFrom(paths.magicContextDatabase, (magicContext) => hasColumns(tableColumns(magicContext, "session_facts"), "id", "session_id", "category", "content", "created_at", "updated_at") ? magicContext.prepare(`SELECT id, category, content, created_at, updated_at FROM session_facts WHERE session_id = ?
+          ORDER BY category, created_at DESC, id DESC LIMIT ? OFFSET ?`).all(sessionId, RECORD_PAGE + 1, offset) : null);
+  const page = await pageOf2(value, (row) => {
+    const content = clipped(row.content);
+    return {
+      id: finiteNumber(row.id) ?? 0,
+      category: safe(row.category) ?? "",
+      content: content.text ?? "",
+      createdAt: timestamp(row.created_at),
+      updatedAt: timestamp(row.updated_at),
+      cut: content.cut
+    };
+  });
+  return answer2(state, { facts: page?.items ?? null, ...envelopeOf(page, offset) }, now);
+};
+var readSessionNotes = async (paths, sessionId, options = {}, now = () => new Date) => {
+  const offset = options.offset ?? 0;
+  const select = (magicContext, where, values, order) => {
+    const columns = tableColumns(magicContext, "notes");
+    const late = ["last_checked_at", "ready_at", "ready_reason"].map((name) => columns.has(name) ? name : `NULL AS ${name}`);
+    return magicContext.prepare(`SELECT id, type, status, content, surface_condition, created_at, updated_at, ${late.join(", ")}
+      FROM notes WHERE ${where} ORDER BY created_at ${order}, id ${order} LIMIT ? OFFSET ?`).all(...values, RECORD_PAGE + 1, offset);
+  };
+  const { state, value } = options.smart ? await readBoth(paths, (magicContext, openCode) => {
+    const sessions = notesReadable(magicContext) ? readSessions(magicContext, openCode) : null;
+    if (!sessions)
+      return null;
+    const identity = sessions.find((session) => session.id === sessionId)?.identity;
+    const stored = identity ? storedPaths(magicContext, "notes", identity) : [];
+    return stored.length ? select(magicContext, `project_path IN (${stored.map(() => "?").join(", ")}) AND type = 'smart' AND status != 'dismissed'`, stored, "ASC") : [];
+  }) : await readFrom(paths.magicContextDatabase, (magicContext) => notesReadable(magicContext) ? select(magicContext, "session_id = ? AND type = 'session' AND status = 'active'", [sessionId], "DESC") : null);
+  const page = await pageOf2(value, (row) => {
+    const content = clipped(row.content);
+    const surfaceCondition = safe(row.surface_condition);
+    const readyReason = safe(row.ready_reason);
+    return {
+      id: finiteNumber(row.id) ?? 0,
+      type: safe(row.type) ?? "",
+      status: safe(row.status) ?? "",
+      content: content.text ?? "",
+      surfaceCondition,
+      createdAt: timestamp(row.created_at),
+      updatedAt: timestamp(row.updated_at),
+      lastCheckedAt: timestamp(row.last_checked_at),
+      readyAt: timestamp(row.ready_at),
+      readyReason,
+      cut: content.cut
+    };
+  });
+  return answer2(state, { notes: page?.items ?? null, ...envelopeOf(page, offset) }, now);
+};
+var isSessionId = (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value);
+var isOffset = (value) => /^\d{1,7}$/.test(value);
+var isOn = (value) => value === "1";
+var paged = { session: isSessionId, offset: isOffset };
+var sessionRoutes = {
+  "/dashboard/sessions": {
+    params: {
+      harness: (value) => STORES.some((store) => store.harness === value),
+      project: isProjectId,
+      search: (value) => value.length <= 200,
+      subagents: isOn,
+      offset: isOffset
+    },
+    read: (config, query) => readSessionList(config.paths, {
+      harness: query.harness,
+      project: query.project,
+      search: query.search,
+      subagents: query.subagents === "1",
+      offset: Number(query.offset ?? 0)
+    })
+  },
+  "/dashboard/sessions/detail": {
+    params: { session: isSessionId },
+    required: ["session"],
+    read: (config, query) => readSessionDetail(config.paths, query.session)
+  },
+  "/dashboard/sessions/compartments": {
+    params: paged,
+    required: ["session"],
+    read: (config, query) => readCompartments(config.paths, query.session, Number(query.offset ?? 0))
+  },
+  "/dashboard/sessions/facts": {
+    params: paged,
+    required: ["session"],
+    read: (config, query) => readSessionFacts(config.paths, query.session, Number(query.offset ?? 0))
+  },
+  "/dashboard/sessions/notes": {
+    params: { ...paged, smart: isOn },
+    required: ["session"],
+    read: (config, query) => readSessionNotes(config.paths, query.session, { smart: query.smart === "1", offset: Number(query.offset ?? 0) })
+  }
+};
+
+// service/dashboard-routes-sessions.ts
+var sessionsRoutes = onReadThread({ ...messageRoutes, ...sessionRoutes });
+
 // service/dashboard-routes-status.ts
 var statusRoutes = {
   "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) }
 };
+
+// service/dashboard-tool-cache.ts
+import os2 from "node:os";
+import path9 from "node:path";
+
+// service/tool-scan.ts
+import { createHash as createHash5 } from "node:crypto";
+import { constants as constants3 } from "node:fs";
+import fs6 from "node:fs/promises";
+import path8 from "node:path";
+var SCAN_LIMITS = { files: 5000, depth: 6, lineBytes: 1024 * 1024, requestBytes: 32 * 1024 * 1024 };
+var CHUNK_BYTES = 256 * 1024;
+var WALKED_ENTRIES = 1e5;
+var CHECKED_BYTES = 64;
+var YIELD_MS2 = 10;
+var pause = () => new Promise((resolve) => setImmediate(resolve));
+var code = (error) => error?.code ?? "";
+var createScanner = (root, parser, limits = SCAN_LIMITS) => {
+  const entries = new Map;
+  let queue = Promise.resolve();
+  const walk = async (base) => {
+    const found = [];
+    let skippedLinks = 0;
+    let unreadable = 0;
+    let truncated = false;
+    let walked = 0;
+    const folders = [{ path: base, depth: 0 }];
+    while (folders.length) {
+      const folder = folders.pop();
+      let names;
+      try {
+        names = await fs6.readdir(folder.path);
+      } catch {
+        unreadable += 1;
+        continue;
+      }
+      for (const name of names.sort()) {
+        if ((walked += 1) > WALKED_ENTRIES)
+          return { found, skippedLinks, unreadable, truncated: true };
+        const full = path8.join(folder.path, name);
+        const stats = await fs6.lstat(full).catch(() => null);
+        if (!stats)
+          continue;
+        if (stats.isSymbolicLink())
+          skippedLinks += 1;
+        else if (stats.isDirectory()) {
+          if (folder.depth < limits.depth)
+            folders.push({ path: full, depth: folder.depth + 1 });
+          else
+            truncated = true;
+        } else if (stats.isFile() && name.endsWith(".jsonl"))
+          found.push({ path: full, stats });
+      }
+    }
+    found.sort((a, b) => b.stats.mtimeMs - a.stats.mtimeMs || a.path.localeCompare(b.path));
+    if (found.length > limits.files)
+      truncated = true;
+    return { found: found.slice(0, limits.files), skippedLinks, unreadable, truncated };
+  };
+  const checksum = async (handle, offset) => {
+    const start = Math.max(0, offset - CHECKED_BYTES);
+    const bytes = Buffer.alloc(offset - start);
+    await handle.read(bytes, 0, bytes.length, start);
+    return createHash5("sha256").update(bytes).digest("hex");
+  };
+  const readFile = async (file, stats, budget) => {
+    const known = entries.get(file);
+    const same = known && known.dev === stats.dev && known.ino === stats.ino;
+    if (same && known.done && known.size === stats.size && known.mtimeMs === stats.mtimeMs)
+      return known;
+    const fresh = () => ({
+      dev: stats.dev,
+      ino: stats.ino,
+      size: stats.size,
+      mtimeMs: stats.mtimeMs,
+      offset: 0,
+      lines: 0,
+      skipping: false,
+      checked: "",
+      done: false,
+      state: parser.start(file)
+    });
+    if (budget.left <= 0) {
+      if (same)
+        return Object.assign(known, { done: false });
+      return fresh();
+    }
+    const handle = await fs6.open(file, constants3.O_RDONLY | constants3.O_NOFOLLOW | constants3.O_NONBLOCK);
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.ino !== stats.ino || await fs6.realpath(file) !== file)
+        return null;
+      const rewritten = !same || opened.size < known.offset || opened.size === known.size && opened.mtimeMs !== known.mtimeMs || known.offset > 0 && await checksum(handle, known.offset) !== known.checked;
+      const entry = rewritten ? fresh() : known;
+      Object.assign(entry, { size: opened.size, mtimeMs: opened.mtimeMs, done: false });
+      const buffer = Buffer.alloc(CHUNK_BYTES);
+      let position = entry.offset;
+      let pending = [];
+      let pendingBytes = 0;
+      let yielded = performance.now();
+      while (position < opened.size && budget.left > 0) {
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(CHUNK_BYTES, opened.size - position), position);
+        if (!bytesRead)
+          break;
+        budget.left -= bytesRead;
+        const chunk = buffer.subarray(0, bytesRead);
+        let start = 0;
+        for (let end = chunk.indexOf(10);end >= 0; end = chunk.indexOf(10, start)) {
+          const piece = chunk.subarray(start, end);
+          if (!entry.skipping && pendingBytes + piece.length <= limits.lineBytes) {
+            parser.line(entry.state, pendingBytes ? Buffer.concat([...pending, piece]) : piece, entry.lines);
+          }
+          entry.skipping = false;
+          entry.lines += 1;
+          pending = [];
+          pendingBytes = 0;
+          start = end + 1;
+          entry.offset = position + start;
+          if (performance.now() - yielded > YIELD_MS2) {
+            await pause();
+            yielded = performance.now();
+          }
+        }
+        position += bytesRead;
+        const rest = chunk.subarray(start);
+        if (entry.skipping || pendingBytes + rest.length > limits.lineBytes) {
+          entry.skipping = true;
+          pending = [];
+          pendingBytes = 0;
+          entry.offset = position;
+        } else if (rest.length) {
+          pending.push(Buffer.from(rest));
+          pendingBytes += rest.length;
+        }
+        await pause();
+        yielded = performance.now();
+      }
+      if (position >= opened.size) {
+        if (pendingBytes)
+          parser.line(entry.state, Buffer.concat(pending), entry.lines);
+        entry.done = true;
+      }
+      entry.checked = await checksum(handle, entry.offset);
+      return entry;
+    } finally {
+      await handle.close();
+    }
+  };
+  const scanOnce = async (budget) => {
+    const result = { absent: false, files: [], complete: true, truncated: false, skippedLinks: 0, unreadable: 0, pendingFiles: 0, pendingBytes: 0 };
+    let base;
+    try {
+      base = await fs6.realpath(root);
+    } catch (error) {
+      entries.clear();
+      return code(error) === "ENOENT" ? { ...result, absent: true } : { ...result, unreadable: 1 };
+    }
+    const walked = await walk(base);
+    Object.assign(result, { truncated: walked.truncated, skippedLinks: walked.skippedLinks, unreadable: walked.unreadable });
+    const present = new Set(walked.found.map((file) => file.path));
+    for (const file of entries.keys())
+      if (!present.has(file))
+        entries.delete(file);
+    for (const file of walked.found) {
+      let entry = null;
+      try {
+        entry = await readFile(file.path, file.stats, budget);
+      } catch {
+        result.unreadable += 1;
+      }
+      if (!entry) {
+        entries.delete(file.path);
+        continue;
+      }
+      entries.set(file.path, entry);
+      if (!entry.done) {
+        result.complete = false;
+        result.pendingFiles += 1;
+        result.pendingBytes += Math.max(0, entry.size - entry.offset);
+      }
+      result.files.push({ path: file.path, mtimeMs: entry.mtimeMs, complete: entry.done, state: entry.state });
+    }
+    return result;
+  };
+  return {
+    scan: (budget) => {
+      const next = queue.then(() => scanOnce(budget));
+      queue = next.catch(() => {
+        return;
+      });
+      return next;
+    }
+  };
+};
+
+// service/dashboard-tool-cache.ts
+var TOOLS = ["claude_code", "codex"];
+var LISTED_SESSIONS2 = 50;
+var WINDOW = 200;
+var KEPT_REQUESTS = 1000;
+var LABEL_INPUT = 4096;
+var DROP_TOKENS2 = 15000;
+var object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+var string3 = (value) => typeof value === "string" ? value : null;
+var integer2 = (value) => Number.isSafeInteger(value) ? value : 0;
+var identifier = (value) => {
+  const text = string3(value);
+  return text !== null && text.length <= LABEL_INPUT ? text : null;
+};
+var label = (value) => {
+  const text = identifier(value);
+  return text === null ? null : redactSecretText(text).slice(0, 256);
+};
+var isSessionId2 = (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value);
+var folderName = (value) => {
+  const directory = string3(value);
+  return directory ? label(path9.basename(directory) || directory) ?? "" : "";
+};
+var timeOf = (value) => {
+  if (Number.isSafeInteger(value))
+    return value;
+  if (typeof value !== "string")
+    return null;
+  if (/^-?\d{1,15}$/.test(value))
+    return Number(value);
+  const time = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
+  return Number.isNaN(time) ? null : time;
+};
+var parsed = (line) => {
+  try {
+    return object2(JSON.parse(line.toString("utf8")));
+  } catch {
+    return null;
+  }
+};
+var chronological = (a, b) => a.time - b.time || a.line - b.line;
+var keep = (state, key, request) => {
+  state.requests.set(key, request);
+  state.last = Math.max(state.last, request.time);
+  if (state.requests.size < KEPT_REQUESTS * 2)
+    return;
+  const oldest = [...state.requests].sort((a, b) => chronological(a[1], b[1])).slice(0, state.requests.size - KEPT_REQUESTS);
+  for (const [dropped] of oldest)
+    state.requests.delete(dropped);
+  state.trimmed = true;
+};
+var start = (file) => ({ stem: path9.basename(file, ".jsonl"), session: "", folder: "", requests: new Map, trimmed: false, last: 0 });
+var claudeLine = (state, line, index) => {
+  if (!line.includes('"usage"'))
+    return;
+  const entry = parsed(line);
+  if (!entry || entry.type !== "assistant" || entry.isSidechain === true)
+    return;
+  const message = object2(entry.message);
+  const usage = object2(message?.usage);
+  if (!message || !usage)
+    return;
+  const input = integer2(usage.input_tokens);
+  const read = integer2(usage.cache_read_input_tokens);
+  const write = integer2(usage.cache_creation_input_tokens);
+  if (input + read + write + integer2(usage.output_tokens) === 0)
+    return;
+  const raw = identifier(message.id) ?? identifier(entry.uuid);
+  const session = string3(entry.sessionId);
+  const time = timeOf(entry.timestamp);
+  if (raw === null || session === null || time === null)
+    return;
+  const id = raw.length <= 256 && redactSecretText(raw) === raw ? raw : state.requests.get(raw)?.id ?? `hidden-request-${index}`;
+  if (!state.session && isSessionId2(session))
+    state.session = session;
+  state.folder ||= folderName(entry.cwd);
+  keep(state, raw, { id, session: "", time, line: index, input, read, write, limit: 0, model: label(message.model), finish: label(message.stop_reason) ?? "" });
+};
+var firstString = (source, ...keys) => {
+  for (const key of keys) {
+    const value = string3(source?.[key]);
+    if (value !== null)
+      return value;
+  }
+  return null;
+};
+var codexLine = (state, line, index) => {
+  if (!line.includes("token_count") && !line.includes("session_meta"))
+    return;
+  const entry = parsed(line);
+  if (!entry)
+    return;
+  const payload = object2(entry.payload);
+  if (entry.type === "session_meta") {
+    const session = firstString(payload, "id", "session_id", "sessionId") ?? firstString(entry, "session_id", "sessionId", "id");
+    state.session = session !== null && isSessionId2(session) ? session : "";
+    state.folder = folderName(firstString(payload, "cwd", "worktree", "directory") ?? firstString(entry, "cwd", "worktree", "directory"));
+    return;
+  }
+  if (entry.type !== "event_msg" || payload?.type !== "token_count")
+    return;
+  const info = object2(payload.info);
+  const usage = object2(info?.last_token_usage);
+  const time = timeOf(entry.timestamp);
+  if (!info || !usage || time === null)
+    return;
+  const read = integer2(usage.cached_input_tokens);
+  const input = integer2(usage.input_tokens) - read;
+  if (Math.max(integer2(usage.total_tokens), input + read + integer2(usage.output_tokens)) === 0)
+    return;
+  keep(state, String(index), {
+    id: null,
+    session: state.session,
+    time,
+    line: index,
+    input,
+    read,
+    write: 0,
+    limit: integer2(info.model_context_window),
+    model: label(info.model),
+    finish: ""
+  });
+};
+var PARSERS = {
+  claude_code: { start, line: claudeLine },
+  codex: { start, line: codexLine }
+};
+var sessionsOf = (tool, result) => {
+  const found = new Map;
+  for (const { state } of result.files) {
+    const id = state.session || (isSessionId2(state.stem) ? state.stem : "");
+    if (!id || !state.requests.size)
+      continue;
+    const known = found.get(id);
+    if (!known || state.last > known.state.last)
+      found.set(id, { tool, id, state });
+  }
+  return [...found.values()];
+};
+var grade = ({ tool, id, state }, window2) => {
+  const all = [...state.requests.values()].sort(chronological);
+  const requests = all.slice(-window2);
+  const fromStart = !state.trimmed && all.length <= window2;
+  const noWrites = tool === "codex";
+  const reportsCache = noWrites || requests.some((request) => request.read > 0);
+  let turn = "";
+  return requests.map((request, index) => {
+    const previous = requests[index - 1];
+    const requestId = request.id ?? `${request.session || id}-tc-${request.line}`;
+    turn = previous && ["tool-calls", "toolUse", "tool_use"].includes(previous.finish) ? turn : requestId;
+    const prompt = request.input + request.read + request.write;
+    let severity = "stable";
+    let cause = null;
+    let hit = prompt > 0 ? request.read / prompt : 0;
+    if (!reportsCache) {
+      severity = "unknown";
+    } else if (!previous) {
+      if (fromStart)
+        [severity, cause] = ["info", "first_message"];
+    } else if (noWrites) {
+      const share = request.read + request.input;
+      const retained = share > 0 ? request.read / share : 0;
+      severity = share <= 0 ? "unknown" : request.read === 0 ? "full_bust" : retained >= 0.95 ? "stable" : retained >= 0.8 ? "warning" : "bust";
+      if (share > 0)
+        hit = retained;
+    } else if (previous.read > 0) {
+      const retained = request.read / (previous.read + (previous.write > 0 ? previous.write : previous.input));
+      severity = request.read === 0 ? "full_bust" : retained >= 0.95 ? "stable" : retained >= 0.8 ? "warning" : "bust";
+      hit = retained;
+    }
+    return {
+      id: requestId,
+      time: request.time,
+      input: request.input,
+      read: request.read,
+      write: request.write,
+      hit,
+      severity,
+      cause,
+      turn,
+      limit: request.limit,
+      estimated: false,
+      drop: Boolean(previous) && previous.input + previous.read + previous.write - prompt >= DROP_TOKENS2,
+      provider: tool === "claude_code" ? "anthropic" : null,
+      model: request.model
+    };
+  });
+};
+var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) => {
+  const scanners = Object.fromEntries(TOOLS.map((tool) => [tool, createScanner(roots[tool], PARSERS[tool], limits)]));
+  const scan = async (tools) => {
+    const budget = { left: limits.requestBytes };
+    const results = [];
+    for (const tool of tools)
+      results.push([tool, await scanners[tool].scan(budget)]);
+    const present = results.filter(([, result]) => !result.absent);
+    const state = !present.length ? "missing" : present.every(([, result]) => result.complete && !result.truncated && !result.unreadable) ? "ready" : "partial";
+    return {
+      state,
+      absent: results.filter(([, result]) => result.absent).map(([tool]) => tool),
+      pendingFiles: present.reduce((sum, [, result]) => sum + result.pendingFiles, 0),
+      pendingBytes: present.reduce((sum, [, result]) => sum + result.pendingBytes, 0),
+      sessions: present.flatMap(([tool, result]) => sessionsOf(tool, result))
+    };
+  };
+  const managedAmong = async (ids) => {
+    const store = path9.join(path9.dirname(magicContextDatabase), "store.db");
+    if (await fileState(store) === "missing")
+      return new Set;
+    const { value } = await readFrom(store, (database) => {
+      if (!hasColumns(tableColumns(database, "mc_cache_state"), "session_id"))
+        return new Set;
+      const statement = database.prepare("SELECT 1 FROM mc_cache_state WHERE session_id = ? OR (session_id >= ? AND session_id < ?) LIMIT 1");
+      return new Set(ids.filter((id) => statement.get(id, `${id}␟`, `${id}␠`) !== undefined));
+    });
+    return value;
+  };
+  const recordedLimit = async (tool, sessionId) => {
+    const { value } = await readFrom(magicContextDatabase, (database) => {
+      if (!hasColumns(tableColumns(database, "session_meta"), "session_id", "harness", "last_usage_context_limit"))
+        return 0;
+      const names = tool === "codex" ? ["codex"] : ["claude_code", "claude-code", "claudecode", "cc"];
+      const row = database.prepare(`SELECT last_usage_context_limit AS size FROM session_meta
+        WHERE session_id = ? AND harness IN (${names.map(() => "?").join(", ")}) AND last_usage_context_limit > 0`).get(sessionId, ...names);
+      return finiteNumber(row?.size) ?? 0;
+    });
+    return value ?? 0;
+  };
+  const envelope = (state, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state });
+  return {
+    sessions: async (query = {}, now = () => new Date) => {
+      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS);
+      sessions.sort((a, b) => b.state.last - a.state.last || compareText(a.id, b.id));
+      const managed = await managedAmong(sessions.map((session) => session.id));
+      const shown = sessions.filter((session) => query.unmanaged || managed?.has(session.id));
+      return {
+        ...envelope(state === "ready" && !managed ? "partial" : state, now),
+        sessions: state === "missing" ? null : shown.slice(0, LISTED_SESSIONS2).map((session) => ({
+          harness: session.tool,
+          id: session.id,
+          folder: session.state.folder,
+          lastActivity: new Date(session.state.last).toISOString(),
+          managed: managed?.has(session.id) ?? false,
+          ...cardSummary(grade(session, query.window ?? WINDOW))
+        })),
+        unmanaged: query.unmanaged ? 0 : sessions.length - shown.length,
+        absent,
+        pendingFiles,
+        pendingBytes
+      };
+    },
+    events: async (tool, sessionId, window2 = WINDOW, now = () => new Date) => {
+      const { state, sessions } = await scan([tool]);
+      const session = sessions.find((candidate) => candidate.id === sessionId);
+      const events = session ? grade(session, window2) : [];
+      const recorded = events.some((event) => event.limit <= 0) ? await recordedLimit(tool, sessionId) : 0;
+      const largest = events.reduce((most, event) => Math.max(most, event.input + event.read + event.write), 0);
+      for (const event of events) {
+        if (event.limit > 0)
+          continue;
+        event.limit = recorded || largest;
+        event.estimated = !recorded && largest > 0;
+      }
+      return { ...envelope(state, now), harness: tool, session: sessionId, events };
+    }
+  };
+};
+var WINDOWS = ["200", "400", "600", "800", "1000"];
+var isTool = (value) => TOOLS.includes(value);
+var instances = new Map;
+var toolCache = (config) => {
+  const database = config.paths.magicContextDatabase;
+  let instance = instances.get(database);
+  if (!instance) {
+    const home = os2.homedir();
+    instance = createToolCache({
+      roots: { claude_code: path9.join(home, ".claude", "projects"), codex: path9.join(home, ".codex", "sessions") },
+      magicContextDatabase: database
+    });
+    instances.set(database, instance);
+  }
+  return instance;
+};
+var toolCacheRoutes = {
+  "/dashboard/cache/tools": {
+    params: { harness: isTool, unmanaged: (value) => value === "1", window: (value) => WINDOWS.includes(value) },
+    read: (config, query) => toolCache(config).sessions({
+      harness: query.harness,
+      unmanaged: query.unmanaged === "1",
+      window: Number(query.window ?? WINDOW)
+    })
+  },
+  "/dashboard/cache/tools/events": {
+    params: { harness: isTool, session: isSessionId2, limit: (value) => WINDOWS.includes(value) },
+    required: ["harness", "session"],
+    read: (config, query) => toolCache(config).events(query.harness, query.session, Number(query.limit ?? WINDOW))
+  }
+};
+
+// service/dashboard-routes-tools.ts
+var toolsRoutes = onReadThread(toolCacheRoutes);
+
+// service/dashboard-workspaces.ts
+var MAX_WORKSPACES = 200;
+var MAX_MEMBERS = 200;
+var SHARE_CATEGORIES = ["PROJECT_RULES", "ARCHITECTURE", "CONSTRAINTS", "CONFIG_VALUES", "NAMING"];
+var shareCategories = (stored) => {
+  if (stored === null)
+    return SHARE_CATEGORIES;
+  let value;
+  try {
+    value = JSON.parse(stored);
+  } catch {
+    return SHARE_CATEGORIES;
+  }
+  if (!Array.isArray(value) || !value.every((item) => SHARE_CATEGORIES.includes(item)))
+    return SHARE_CATEGORIES;
+  return SHARE_CATEGORIES.filter((category) => value.includes(category));
+};
+var memberMemories = (database) => {
+  if (!hasColumns(tableColumns(database, "memories"), "project_path", "status"))
+    return () => null;
+  return (identity) => {
+    const stored = storedPaths(database, "memories", identity);
+    if (!stored.length)
+      return 0;
+    return finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM memories
+      WHERE status IN ('active', 'permanent') AND project_path IN (${placeholders(stored)})`).get(...stored)?.count);
+  };
+};
+var readWorkspaces = async (databasePath, now = () => new Date) => {
+  const { state, value } = await readFrom(databasePath, (database) => {
+    if (!workspacesReady(database))
+      return null;
+    const count = memberMemories(database);
+    let complete = true;
+    let truncated = false;
+    const rows = database.prepare(`SELECT id, name, created_at, updated_at, share_categories FROM workspaces
+      ORDER BY name ASC, id LIMIT ${MAX_WORKSPACES + 1}`).all();
+    const members = database.prepare(`SELECT project_path, display_name, display_path, added_at FROM workspace_members
+      WHERE workspace_id = ? ORDER BY display_name ASC, project_path LIMIT ${MAX_MEMBERS + 1}`);
+    const workspaces = rows.slice(0, MAX_WORKSPACES).map((row) => {
+      const found = members.all(finiteNumber(row.id) ?? 0);
+      truncated ||= found.length > MAX_MEMBERS;
+      return {
+        id: finiteNumber(row.id) ?? 0,
+        name: safeText(row.name) ?? "",
+        createdAt: timestamp(row.created_at),
+        updatedAt: timestamp(row.updated_at),
+        shareCategories: shareCategories(stringValue(row.share_categories)),
+        members: found.slice(0, MAX_MEMBERS).map((member) => {
+          const identity = stringValue(member.project_path) ?? "";
+          const memories = count(identityOf(identity));
+          complete &&= memories !== null;
+          return {
+            identity: redactSecretText(identityOf(identity)),
+            name: safeText(member.display_name) ?? "",
+            path: safeText(member.display_path) ?? "",
+            memories,
+            addedAt: timestamp(member.added_at)
+          };
+        })
+      };
+    });
+    const budget = answerBudget();
+    const shown = workspaces.filter(budget.fits);
+    return { workspaces: shown, truncated: budget.truncated || truncated || rows.length > MAX_WORKSPACES, complete };
+  });
+  return {
+    schemaVersion: 1,
+    observedAt: now().toISOString(),
+    state: value && !value.complete ? "partial" : state,
+    workspaces: value?.workspaces ?? null,
+    truncated: value?.truncated ?? false
+  };
+};
+var workspaceRoutes = {
+  "/dashboard/workspaces": {
+    params: {},
+    read: (config) => readWorkspaces(config.paths.magicContextDatabase)
+  }
+};
+
+// service/dashboard-routes-workspaces.ts
+var workspacesRoutes = onReadThread(workspaceRoutes);
 
 // service/dashboard-routes.ts
 var routes = {
@@ -5073,9 +7172,19 @@ var routes = {
   ...cacheRoutes,
   ...directivesRoutes,
   ...configRoutes,
-  ...logsRoutes
+  ...logsRoutes,
+  ...sessionsRoutes,
+  ...memoriesRoutes,
+  ...dreamerRoutes2,
+  ...primersRoutes,
+  ...workspacesRoutes,
+  ...toolsRoutes
 };
-var dashboardRoute = (url, config, cache = directCacheReads) => {
+var directReads = {
+  ...directCacheReads,
+  route: (pathname, query, config) => routes[pathname].read(config, query, directReads)
+};
+var dashboardRoute = (url, config, cache = directReads) => {
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined;
   if (!route)
     return null;
@@ -5090,12 +7199,16 @@ var dashboardRoute = (url, config, cache = directCacheReads) => {
   if (config.state === "invalid") {
     return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: "error" });
   }
-  return () => route.read(config, query, cache);
+  return () => route.threaded ? cache.route(url.pathname, query, config) : route.read(config, query, cache);
 };
 
+// service/server.ts
+import { timingSafeEqual } from "node:crypto";
+import http from "node:http";
+
 // service/log-tail.ts
-import { createHash as createHash4, randomBytes } from "node:crypto";
-import fs5 from "node:fs/promises";
+import { createHash as createHash6, randomBytes } from "node:crypto";
+import fs7 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES2 = 64 * 1024;
 var MAX_LINE_BYTES = 8 * 1024;
@@ -5163,7 +7276,7 @@ var parseMagicContextLogLine = (line) => {
     cacheWrite: numberIn("cache(?:\\.write| write)")
   };
 };
-var eventId = (event) => createHash4("sha256").update(JSON.stringify(event)).digest("hex");
+var eventId = (event) => createHash6("sha256").update(JSON.stringify(event)).digest("hex");
 
 class MagicContextLogTailProvider {
   candidates;
@@ -5279,7 +7392,7 @@ class MagicContextLogTailProvider {
     const uid = process.getuid?.();
     const found = [];
     for (const filePath of this.candidates) {
-      const info = await fs5.stat(filePath).catch(() => null);
+      const info = await fs7.stat(filePath).catch(() => null);
       if (info?.isFile() && (uid === undefined || info.uid === uid))
         found.push({ filePath, modified: info.mtimeMs });
     }
@@ -5315,7 +7428,7 @@ class MagicContextLogTailProvider {
           gaps.add("rotation");
         }
       }
-      handle = await fs5.open(filePath, "r");
+      handle = await fs7.open(filePath, "r");
       const info = await handle.stat();
       if (!info.isFile()) {
         this.setFailure("unsupported", observedAt, now);
@@ -5672,16 +7785,16 @@ var startNotifications = (config) => {
     notifier.tick();
   }, NOTIFY_POLL_MS);
 };
-var start = async () => {
+var start2 = async () => {
   const config = await resolveServiceConfig();
   const server = createExtensionService({ port, token, config, cacheReads: createThreadedCacheReads(new URL(import.meta.url)) });
   server.listen(port, "127.0.0.1", () => startNotifications(config));
   return server;
 };
 if (!isMainThread && workerData === CACHE_THREAD)
-  serveCacheReads(parentPort);
+  serveCacheReads(parentPort, directReads);
 else {
-  start().catch(() => {
+  start2().catch(() => {
     process.exitCode = 1;
   });
 }
