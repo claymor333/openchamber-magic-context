@@ -225,6 +225,27 @@ describe('cache losses that Magic Context recorded no change for', () => {
     data.close();
   });
 
+  // v0.21.7 has no rule for a change of the model: the two requests are compared, and the later provider decides the lifetime.
+  test('compare the requests on both sides of a change of the provider, by the lifetime of the later one', async () => {
+    const data = await harness();
+    const change = (id: string, from: string, to: string, gap: number): void => {
+      data.session(id);
+      data.step(id, { read: 100_000, write: 1_000, input: 2, provider: from, model: `${from}-model`, time: MINUTE });
+      // Nothing is read after the change. Anthropic reports the prompt as written, others as uncached input.
+      data.step(id, { ...(to === 'anthropic' ? { write: 101_000, input: 2 } : { input: 101_002 }), provider: to, model: `${to}-model`, time: MINUTE + gap });
+    };
+    change('to-other', 'anthropic', 'openai', MINUTE);
+    change('to-anthropic', 'openai', 'anthropic', MINUTE);
+    change('other-late', 'anthropic', 'openai', 600 * MINUTE);
+    change('anthropic-late', 'openai', 'anthropic', 61 * MINUTE);
+    change('recorded', 'openai', 'anthropic', MINUTE);
+    data.decide('recorded', 'recorded-m2', { decision: 'execute', reason: 'model_change' });
+    const found = [];
+    for (const id of ['to-other', 'to-anthropic', 'other-late', 'anthropic-late', 'recorded']) found.push(await last(data, id));
+    assert.deepEqual(found, [['unattributed', null], ['provider_miss', null], ['unattributed', null], ['cache_expired', 61], ['model_change', null]]);
+    data.close();
+  });
+
   test('name a provider miss only for a short read of a prompt that did not get smaller', async () => {
     const data = await harness();
     loss(data, 'miss', 5 * MINUTE - 1, { ttl: '5m' });
