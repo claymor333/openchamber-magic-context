@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, test } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { readLogs } from './dashboard-logs.js';
+import { logsSchema, parseDto } from '../dashboard-shared.js';
+
+afterEach(async () => { await removeRoots(); });
+
+const SECRET = 'Zq9fK2mXv7Lp4TrB8nWc3HsD6yGj1aQe';
+const at = (second: number) => `2026-12-25T10:00:${String(second % 60).padStart(2, '0')}.000Z`;
+const line = (second: number, message: string) => `[${at(second)}] [magic-context][ses_abc] ${message}\n`;
+
+const logFile = async (content: string) => {
+  const file = path.join(await temporaryRoot(), 'magic-context.log');
+  await fs.writeFile(file, content);
+  return { file, paths: { magicContextLog: file } };
+};
+
+describe('log view', () => {
+  test('keeps whole entries, with credentials removed', async () => {
+    const { paths } = await logFile(
+      'a line before the first header\n'
+      + line(1, 'transform started messages=42 cache.read=43700 cache.write=201800')
+      + line(2, 'historian response: <b>bold</b>')
+      + '  second line\nAuthorization: Bearer ' + SECRET + '\n-----BEGIN PRIVATE KEY-----\nMIIBfake\n-----END PRIVATE KEY-----\n'
+      + `2026-12-25T10:00:03.000Z WARN magic-context session=opencode:ses_def dreamer task overdue api_key=${SECRET}\n`
+      + `[${at(4)}] [magic-context] webhook https://example.invalid/v1?sig=${SECRET}\n`
+      + line(5, 'half written').trimEnd(),
+    );
+    const logs = await readLogs(paths, null);
+    parseDto(logsSchema, JSON.stringify(logs));
+    assert.equal(logs.state, 'ready');
+    assert.equal(logs.reset, true);
+    const text = JSON.stringify(logs);
+    assert.equal(text.includes(SECRET), false);
+    assert.equal(text.includes('MIIBfake'), false);
+    assert.equal(text.includes('half written'), false);
+    assert.deepEqual(logs.entries.map((entry) => [entry.session, entry.component, entry.level]), [
+      [null, 'general', null], ['ses_abc', 'transform', null], ['ses_abc', 'historian', null], ['ses_def', 'dreamer', 'warn'], [null, 'general', null],
+    ]);
+    assert.equal(logs.entries[1]!.text, 'transform started messages=42 cache.read=43700 cache.write=201800');
+    assert.equal(logs.entries[1]!.at, at(1));
+    assert.match(logs.entries[2]!.text, /^historian response: <b>bold<\/b>\n {2}second line\nAuthorization: /);
+  });
+
+  test('reads on from the last entry, which may still grow', async () => {
+    const { paths, file } = await logFile(line(1, 'first') + line(2, 'second'));
+    const first = await readLogs(paths, null);
+    await fs.appendFile(file, '  more of the second\n' + line(3, 'third'));
+    const next = await readLogs(paths, first.cursor);
+    assert.equal(next.reset, false);
+    assert.deepEqual(next.entries.map((entry) => entry.text), ['second\n  more of the second', 'third']);
+    assert.equal(next.entries[0]!.id, first.entries[1]!.id);
+    const idle = await readLogs(paths, next.cursor);
+    assert.deepEqual([idle.reset, idle.entries.map((entry) => entry.text)], [false, ['third']]);
+  });
+
+  test('starts over after a truncation, a replaced file, or too much new text', async () => {
+    const { paths, file } = await logFile(line(1, 'old'.repeat(20)) + line(2, 'older'));
+    const first = await readLogs(paths, null);
+    await fs.writeFile(file, line(3, 'new'));
+    const truncated = await readLogs(paths, first.cursor);
+    assert.deepEqual([truncated.reset, truncated.entries.map((entry) => entry.text)], [true, ['new']]);
+
+    const replacement = `${file}.next`;
+    await fs.writeFile(replacement, line(4, 'replaced') + line(5, 'x'.repeat(200)));
+    await fs.rename(replacement, file);
+    const rotated = await readLogs(paths, truncated.cursor);
+    assert.deepEqual([rotated.reset, rotated.entries.length], [true, 2]);
+
+    await fs.appendFile(file, Array.from({ length: 6_000 }, (_, index) => line(index, `burst ${index} ${'y'.repeat(80)}`)).join(''));
+    const flooded = await readLogs(paths, rotated.cursor);
+    assert.deepEqual([flooded.reset, flooded.skipped, flooded.entries.length], [true, true, 200]);
+    assert.match(flooded.entries.at(-1)!.text, /^burst 5999 /);
+  });
+
+  test('drops the cut entry at the start of a large file and cuts an oversized one after redaction', async () => {
+    const { paths } = await logFile(
+      line(1, 'early') + '-----BEGIN PRIVATE KEY-----\n' + 'MIIBfake\n'.repeat(70_000) + '-----END PRIVATE KEY-----\n'
+      + line(2, 'kept') + line(3, `${'word '.repeat(13_100)}api_key=${SECRET} ${'tail '.repeat(200)}`),
+    );
+    const logs = await readLogs(paths, null);
+    assert.equal(JSON.stringify(logs).includes('MIIBfake'), false);
+    assert.equal(JSON.stringify(logs).includes(SECRET.slice(0, 8)), false);
+    assert.deepEqual(logs.entries.map((entry) => [entry.text.slice(0, 4), entry.truncated]), [['kept', false], ['word', true]]);
+    assert.equal(logs.entries[1]!.text.length, 65_536);
+  });
+
+  test('does not show the rest of an entry that was too large to read again', async () => {
+    const { paths, file } = await logFile(line(1, 'small') + line(2, 'long '.repeat(14_000)));
+    const first = await readLogs(paths, null);
+    await fs.appendFile(file, 'MIIBfake\n-----END PRIVATE KEY-----\n' + line(3, 'after'));
+    const next = await readLogs(paths, first.cursor);
+    assert.deepEqual([next.reset, next.entries.map((entry) => entry.text)], [false, ['after']]);
+  });
+
+  test('uses the newest default log and reports a missing one', async () => {
+    const root = await temporaryRoot();
+    const primary = path.join(root, 'one.log');
+    const fallback = path.join(root, 'two.log');
+    const paths = { magicContextLog: primary, magicContextLogFallbacks: [fallback] };
+    assert.equal((await readLogs(paths, null)).state, 'missing');
+    await fs.writeFile(fallback, line(1, 'from the fallback'));
+    const logs = await readLogs(paths, null);
+    assert.deepEqual([logs.state, logs.path, logs.entries.length], ['ready', fallback, 1]);
+  });
+});

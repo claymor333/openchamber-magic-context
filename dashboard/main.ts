@@ -2,13 +2,14 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
 import { localeFor, type Locale } from '../command-view.js';
-import { cacheEventsSchema, cacheSessionsSchema, configSchema, projectConfigSchema, type ConfigOverview, type ProjectConfig, directivesSchema, parseDto, projectsSchema, statusSchema, type CacheEvent, type CacheEvents, type CacheSessions, type Directives, type Projects } from '../dashboard-shared.js';
+import { cacheEventsSchema, cacheSessionsSchema, configSchema, projectConfigSchema, type ConfigOverview, type ProjectConfig, logsSchema, type Logs, directivesSchema, parseDto, projectsSchema, statusSchema, type CacheEvent, type CacheEvents, type CacheSessions, type Directives, type Projects } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus } from './dom.js';
 import { createResource, type Resource } from './resource.js';
 import { renderConfigFile, renderConfigProjects } from './view-config.js';
 import { renderCacheCards, renderSession, sessionTitle } from './view-cache.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
+import { filterLogs, logCaption, mergeLogs, renderLogEntries, type LogFilter } from './view-logs.js';
 import { renderProjects } from './view-projects.js';
 import type { View } from './view.js';
 
@@ -233,7 +234,102 @@ const directivesView = (): View => {
   return { id: 'directives', label: () => copy[locale].tabDirectives, element, resources: () => [resource], refreshMs: null, render };
 };
 
-const views: View[] = [projectsView(), cacheView(), directivesView(), configView()];
+const logsView = (): View => {
+  const filter: LogFilter = { search: '', session: '', component: '' };
+  let paused = false;
+  let drawn = '';
+  // The list follows the newest entry until the reader scrolls up.
+  let follow = true;
+  let top = 0;
+  const element = node('div', 'mc-view');
+  const search = node('input', 'mc-input') as HTMLInputElement;
+  search.type = 'search';
+  const sessionSelect = node('select', 'mc-input mc-select') as HTMLSelectElement;
+  const componentSelect = node('select', 'mc-input mc-select') as HTMLSelectElement;
+  const pause = button('mc-choice', '', 'logs-pause', () => {
+    paused = !paused;
+    renderActive();
+    if (!paused) void loadView(view);
+  });
+  const caption = node('div', 'mc-muted mc-path');
+  const skipped = node('p', 'mc-note');
+  const list = node('div', 'mc-logs');
+  list.tabIndex = 0;
+  list.setAttribute('role', 'log');
+  list.setAttribute('aria-live', 'off');
+  list.addEventListener('scroll', () => {
+    top = list.scrollTop;
+    follow = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+  });
+
+  const resource: Resource<Logs> = createResource<Logs>(
+    () => {
+      const cursor: string | null = resource.data?.cursor ?? null;
+      return get('/dashboard/logs', cursor ? { cursor } : {});
+    },
+    (body) => {
+      const next = parseDto(logsSchema, body);
+      return next && mergeLogs(resource.data, next);
+    },
+    () => renderActive(),
+  );
+
+  search.addEventListener('input', () => { filter.search = search.value; renderActive(); });
+  sessionSelect.addEventListener('change', () => { filter.session = sessionSelect.value; renderActive(); });
+  componentSelect.addEventListener('change', () => { filter.component = componentSelect.value; renderActive(); });
+  element.append(append(node('div', 'mc-toolbar mc-filters'), search, sessionSelect, componentSelect, pause), caption, skipped, list);
+
+  /** Rebuilt only on a change, so that an open menu stays open. */
+  const options = (select: HTMLSelectElement, all: string, values: string[], chosen: string): void => {
+    const listed = [...new Set(chosen ? [...values, chosen] : values)].sort();
+    const signature = JSON.stringify([all, listed]);
+    if (select.getAttribute('data-options') === signature) return;
+    select.setAttribute('data-options', signature);
+    select.setAttribute('aria-label', all);
+    select.replaceChildren(...['', ...listed].map((value) => {
+      const option = node('option', '', value || all) as HTMLOptionElement;
+      option.value = value;
+      return option;
+    }));
+    select.value = chosen;
+  };
+
+  const render = (): void => {
+    const t = copy[locale];
+    const data = resource.data;
+    search.placeholder = t.searchLogs;
+    search.setAttribute('aria-label', t.searchLogs);
+    pause.textContent = paused ? t.resume : t.pause;
+    pause.setAttribute('aria-pressed', String(paused));
+    const entries = data?.entries ?? [];
+    options(sessionSelect, t.allSessions, entries.flatMap((entry) => entry.session ?? []), filter.session);
+    options(componentSelect, t.allComponents, entries.map((entry) => entry.component), filter.component);
+    const shown = filterLogs(entries, filter);
+    caption.textContent = data ? `${logCaption(shown.length, entries.length, locale)} · ${data.path}` : '';
+    skipped.textContent = t.logSkipped;
+    skipped.hidden = !data?.skipped;
+    list.hidden = !data;
+    const signature = JSON.stringify([locale, shown.map((entry) => [entry.id, entry.text.length])]);
+    if (signature !== drawn) {
+      drawn = signature;
+      list.replaceChildren(...renderLogEntries(shown, locale));
+    }
+    list.scrollTop = follow ? list.scrollHeight : top;
+  };
+
+  const view: View = {
+    id: 'logs',
+    label: () => copy[locale].tabLogs,
+    element,
+    resources: () => [resource],
+    refreshMs: 3_000,
+    paused: () => paused,
+    render,
+  };
+  return view;
+};
+
+const views: View[] = [projectsView(), cacheView(), directivesView(), configView(), logsView()];
 let active = views[0]!;
 let loadedAt = 0;
 let timer = 0;

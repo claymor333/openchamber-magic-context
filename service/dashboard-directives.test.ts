@@ -111,7 +111,7 @@ describe('dashboard database reads', () => {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const get = (url: string, token = 'test-token', method = 'GET') => fetch(`${base}${url}`, { method, headers: { authorization: `Bearer ${token}` } });
     try {
-      for (const route of ['/dashboard/status', '/dashboard/directives', '/dashboard/projects', '/dashboard/cache/sessions', '/dashboard/config']) {
+      for (const route of ['/dashboard/status', '/dashboard/directives', '/dashboard/projects', '/dashboard/cache/sessions', '/dashboard/config', '/dashboard/logs']) {
         assert.equal((await get(route)).status, 200, route);
         assert.equal((await get(route, 'wrong')).status, 401, route);
         assert.equal((await get(route, 'test-token', 'POST')).status, 404, route);
@@ -123,6 +123,10 @@ describe('dashboard database reads', () => {
       }
       assert.equal((await get('/dashboard/config/project?id=0123456789abcdef')).status, 200);
       for (const query of ['', '?id=../../x', '?id=0123', '?path=/etc/passwd']) assert.equal((await get(`/dashboard/config/project${query}`)).status, 400, query);
+      assert.equal((await get('/dashboard/logs?cursor=1-2-3')).status, 200);
+      for (const query of ['?cursor=', '?cursor=/etc/passwd', '?cursor=1-2', '?cursor=1-2-3&cursor=1-2-3']) {
+        assert.equal((await get(`/dashboard/logs${query}`)).status, 400, query);
+      }
       assert.equal((await get('/dashboard/unknown')).status, 404);
       const body = await (await get('/dashboard/directives')).text();
       assert.equal(body.includes(SECRET), false);

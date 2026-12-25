@@ -4586,6 +4586,148 @@ var readDashboardStatus = async (databasePath, now = () => new Date) => {
   };
 };
 
+// service/dashboard-logs.ts
+import fs4 from "node:fs/promises";
+var MAX_READ_BYTES = 512 * 1024;
+var MAX_ENTRY_CHARS = 64 * 1024;
+var FIRST_ENTRIES = 200;
+var MAX_ENTRIES = 500;
+var SWITCH_MS = 60000;
+var BRACKET = /^\[(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?)\] ?(.*)$/;
+var PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERROR) +(.*)$/;
+var sessionId = (value) => /(ses_[A-Za-z0-9_-]{1,80})$/.exec(value ?? "")?.[1] ?? null;
+var header = (line) => {
+  const plain = PLAIN.exec(line);
+  if (plain) {
+    const rest = plain[3].replace(/^magic-context +/, "");
+    const bound = /^session=(\S+) +(.*)$/.exec(rest);
+    return { at: plain[1], level: plain[2].toLowerCase(), session: sessionId(bound?.[1]), message: bound ? bound[2] : rest };
+  }
+  const bracket = BRACKET.exec(line);
+  if (!bracket)
+    return null;
+  const bound = /^\[magic-context\](?:\[([^\]]{0,90})\])? ?(.*)$/.exec(bracket[2]);
+  return { at: bracket[1], level: null, session: sessionId(bound?.[1]), message: bound ? bound[2] : bracket[2] };
+};
+var component = (message) => {
+  if (message.startsWith("event "))
+    return "event";
+  if (message.startsWith("transform"))
+    return "transform";
+  if (message.includes("dreamer"))
+    return "dreamer";
+  if (message.includes("historian") || message.includes("compartment"))
+    return "historian";
+  if (message.includes("note-nudge") || message.includes("note nudge"))
+    return "note-nudge";
+  return message.includes("nudge") ? "nudge" : "general";
+};
+var group = (buffer, start, cut) => {
+  const entries = [];
+  let position = 0;
+  if (cut)
+    position = buffer.indexOf(10) + 1 || buffer.length;
+  let skipping = start > 0;
+  for (let newline = buffer.indexOf(10, position);newline >= 0; newline = buffer.indexOf(10, position)) {
+    const line = buffer.toString("utf8", position, newline).replace(/\r$/, "");
+    const offset = start + position;
+    const length = newline + 1 - position;
+    position = newline + 1;
+    const found = header(line);
+    if (skipping && !found)
+      continue;
+    skipping = false;
+    const last = entries.at(-1);
+    if (found || !last) {
+      entries.push({ offset, bytes: length, header: found, lines: [found ? found.message : line] });
+    } else {
+      last.bytes += length;
+      last.lines.push(line);
+    }
+  }
+  return { entries, end: start + position };
+};
+var finish = (raw) => {
+  const text = redactSecretText(raw.lines.join(`
+`).replace(/\n+$/, ""));
+  return {
+    id: raw.offset,
+    at: raw.header?.at ?? null,
+    level: raw.header?.level ?? null,
+    component: component(raw.header?.message ?? ""),
+    session: raw.header?.session ?? null,
+    text: text.slice(0, MAX_ENTRY_CHARS),
+    truncated: text.length > MAX_ENTRY_CHARS
+  };
+};
+var parseCursor = (cursor) => {
+  const match = /^(\d+-\d+)-(\d+)$/.exec(cursor ?? "");
+  return match ? { identity: match[1], offset: Number(match[2]) } : null;
+};
+var currentLog = async (paths, cursor) => {
+  const candidates = [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
+  const uid = process.getuid?.();
+  const found = [];
+  for (const file of candidates) {
+    const info = await fs4.stat(file).catch((error) => {
+      if (error.code === "ENOENT")
+        return null;
+      throw error;
+    });
+    if (info?.isFile() && (candidates.length === 1 || uid === undefined || info.uid === uid)) {
+      found.push({ file, identity: `${info.dev}-${info.ino}`, modified: info.mtimeMs });
+    }
+  }
+  const newest = [...found].sort((a, b) => b.modified - a.modified)[0];
+  const current = found.find((entry) => entry.identity === cursor?.identity);
+  return current && newest && newest.modified - current.modified <= SWITCH_MS ? current.file : newest?.file ?? null;
+};
+var readLogs = async (paths, cursorText, now = () => new Date) => {
+  const answer = (state, rest = {}) => ({
+    schemaVersion: 1,
+    observedAt: now().toISOString(),
+    state,
+    path: "",
+    cursor: null,
+    reset: true,
+    skipped: false,
+    entries: [],
+    ...rest
+  });
+  const cursor = parseCursor(cursorText);
+  let handle = null;
+  try {
+    const file = await currentLog(paths, cursor);
+    if (!file)
+      return answer("missing");
+    handle = await fs4.open(file, "r");
+    const info = await handle.stat();
+    const identity = `${info.dev}-${info.ino}`;
+    const same = cursor?.identity === identity && cursor.offset <= info.size;
+    const follows = same && info.size - cursor.offset <= MAX_READ_BYTES;
+    const start = follows ? cursor.offset : Math.max(0, info.size - MAX_READ_BYTES);
+    const buffer = Buffer.alloc(info.size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    const { entries, end } = group(buffer.subarray(0, bytesRead), start, !follows && start > 0);
+    const kept = entries.slice(follows ? -MAX_ENTRIES : -FIRST_ENTRIES);
+    const last = kept.at(-1);
+    const next = last && last.bytes <= MAX_ENTRY_CHARS ? last.offset : end;
+    return answer("ready", {
+      path: redactSecretText(file),
+      cursor: `${identity}-${next}`,
+      reset: !follows,
+      skipped: same && !follows || follows && entries.length > kept.length,
+      entries: kept.map(finish)
+    });
+  } catch (error) {
+    return answer(error.code === "ENOENT" ? "missing" : "error");
+  } finally {
+    await handle?.close().catch(() => {
+      return;
+    });
+  }
+};
+
 // service/dashboard-routes.ts
 var CACHE_WINDOWS = ["200", "400", "600", "800", "1000"];
 var routes = {
@@ -4609,6 +4751,10 @@ var routes = {
     required: ["id"],
     read: (config, query) => readProjectConfig(config.paths, query.id)
   },
+  "/dashboard/logs": {
+    params: { cursor: (value) => /^\d{1,20}-\d{1,20}-\d{1,16}$/.test(value) },
+    read: (config, query) => readLogs(config.paths, query.cursor ?? null)
+  },
   "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
 };
 var dashboardRoute = (url, config) => {
@@ -4631,9 +4777,9 @@ var dashboardRoute = (url, config) => {
 
 // service/log-tail.ts
 import { createHash as createHash4, randomBytes } from "node:crypto";
-import fs4 from "node:fs/promises";
+import fs5 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
-var MAX_READ_BYTES = 64 * 1024;
+var MAX_READ_BYTES2 = 64 * 1024;
 var MAX_LINE_BYTES = 8 * 1024;
 var MAX_RETAINED_EVENTS = 500;
 var MAX_PAGE_EVENTS = 100;
@@ -4815,7 +4961,7 @@ class MagicContextLogTailProvider {
     const uid = process.getuid?.();
     const found = [];
     for (const filePath of this.candidates) {
-      const info = await fs4.stat(filePath).catch(() => null);
+      const info = await fs5.stat(filePath).catch(() => null);
       if (info?.isFile() && (uid === undefined || info.uid === uid))
         found.push({ filePath, modified: info.mtimeMs });
     }
@@ -4851,7 +4997,7 @@ class MagicContextLogTailProvider {
           gaps.add("rotation");
         }
       }
-      handle = await fs4.open(filePath, "r");
+      handle = await fs5.open(filePath, "r");
       const info = await handle.stat();
       if (!info.isFile()) {
         this.setFailure("unsupported", observedAt, now);
@@ -4874,8 +5020,8 @@ class MagicContextLogTailProvider {
         this.restartTail();
         gaps.add("truncation");
       }
-      const bytesToRead = Math.max(0, Math.min(MAX_READ_BYTES, info.size - this.offset));
-      if (info.size - this.offset > MAX_READ_BYTES)
+      const bytesToRead = Math.max(0, Math.min(MAX_READ_BYTES2, info.size - this.offset));
+      if (info.size - this.offset > MAX_READ_BYTES2)
         gaps.add("backpressure");
       if (bytesToRead > 0) {
         const buffer = Buffer.alloc(bytesToRead);

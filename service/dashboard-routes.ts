@@ -2,6 +2,7 @@
 import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
 import { readProjectConfig, readUserConfig } from './dashboard-config.js';
 import { readDashboardStatus, readDirectives } from './dashboard-directives.js';
+import { readLogs } from './dashboard-logs.js';
 import { readProjects } from './dashboard-projects.js';
 import type { ServiceConfig } from './config.js';
 
@@ -33,6 +34,10 @@ const routes: Record<string, Route> = {
     params: { id: (value) => /^[a-f0-9]{16}$/.test(value) },
     required: ['id'],
     read: (config, query) => readProjectConfig(config.paths, query.id!),
+  },
+  '/dashboard/logs': {
+    params: { cursor: (value) => /^\d{1,20}-\d{1,20}-\d{1,16}$/.test(value) },
+    read: (config, query) => readLogs(config.paths, query.cursor ?? null),
   },
   '/dashboard/directives': { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) },
 };

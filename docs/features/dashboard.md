@@ -4,7 +4,7 @@ The extension has a full-screen page with read-only views of Magic Context data.
 
 ## Views and refreshing
 
-The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again every 10 seconds until **Pause**. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
+The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again every 10 seconds, and the Logs view every 3 seconds, until **Pause**. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
 
 A line below the tabs says when the view was read. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
 
@@ -68,6 +68,16 @@ The settings table is `service/config-settings.ts`. After a Magic Context upgrad
 
 The view shows the global directives that Magic Context learned about the user (`user_memories`): full text, status, promotion time, source candidate IDs, and creation time, newest first, with an All / Active / Dismissed filter. Below them are the candidates (`user_memory_candidates`) with their session and compartment range.
 
+## Logs
+
+The view shows the newest entries of the Magic Context log: time, level, component, session ID, and the whole message with its fields and continuation lines. A search box and session and component menus filter the entries on screen. The list follows the newest entry until you scroll up.
+
+A line without a time belongs to the entry above it. The component follows the rules of the Magic Context dashboard. Credentials are removed before an entry is sent. An entry can still quote conversation text, because Magic Context writes it into some log lines.
+
+The first read takes the last 512 KiB of the log and keeps 200 entries. Later reads take only what is new, and the page holds at most 500 entries. When more than 512 KiB is new, or more than 500 entries, the page says that entries were not read. A truncated or replaced log starts the list again. An entry longer than 65,536 characters is cut after redaction, and lines added to it later are not shown. When there are several default log files, the view uses the same choice as Diagnostics: the newest one that this account owns, and it stays on one until another is more than a minute newer.
+
+The log text is read only while this view is open. It never enters notifications, the extension's own output, or model input.
+
 ## Data and limits
 
 The service reads the configured Magic Context database read-only, with `PRAGMA query_only`. Each view has its own fixed route, and no route accepts a path.
@@ -78,6 +88,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |
+| Logs | 512 KiB per read; 200 entries on the first read, 500 on the page; 65,536 characters per entry. |
 | Directives, candidates | newest 500 of each, and at most 5,000,000 characters of text. The counts stay exact, and the page says when the list is cut. |
 
 ## Credential redaction

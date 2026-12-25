@@ -7,6 +7,7 @@ import { createResource } from '../dashboard/resource.js';
 import { renderCacheCards, renderSession, renderTimeline } from '../dashboard/view-cache.js';
 import { renderConfigFile, renderConfigProjects } from '../dashboard/view-config.js';
 import { renderDirectives } from '../dashboard/view-directives.js';
+import { filterLogs, mergeLogs, renderLogEntries } from '../dashboard/view-logs.js';
 import { renderProjects } from '../dashboard/view-projects.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
@@ -186,6 +187,33 @@ describe('dashboard config view', () => {
     assert.match(view.text, /cannot be parsed/);
     view.find((element) => element.tagName === 'button')!.emit('click');
     assert.equal(chosen, 'abc');
+  });
+});
+
+describe('dashboard logs view', () => {
+  const entry = (id: number, extra: Record<string, unknown> = {}) => ({ id, at: '2026-12-25T10:00:00.000Z', level: null, component: 'general', session: null, text: `entry ${id}`, truncated: false, ...extra });
+  const logs = (entries: ReturnType<typeof entry>[], extra: Record<string, unknown> = {}) => ({
+    schemaVersion: 1 as const, observedAt: '2026-12-25T10:00:00.000Z', state: 'ready' as const, path: '/tmp/mc.log', cursor: '1-2-3', reset: false, skipped: false, entries, ...extra,
+  });
+
+  test('adds new entries, replaces the grown one, and starts over when told', () => {
+    const merged = mergeLogs(logs([entry(1), entry(2)], { reset: true, skipped: true }), logs([entry(2, { text: 'grown' }), entry(3)]));
+    assert.deepEqual(merged.entries.map((item) => item.text), ['entry 1', 'grown', 'entry 3']);
+    assert.equal(merged.skipped, true);
+    assert.deepEqual(mergeLogs(merged, logs([entry(9)], { reset: true })).entries.map((item) => item.id), [9]);
+    assert.deepEqual(mergeLogs(merged, logs([])).entries.length, 3);
+    const many = mergeLogs(logs(Array.from({ length: 500 }, (_, index) => entry(index))), logs([entry(500)]));
+    assert.deepEqual([many.entries.length, many.entries[0]!.id], [500, 1]);
+  });
+
+  test('filters by text, session, and component, and shows log text as text', () => {
+    const entries = [entry(1, { session: 'ses_a', component: 'historian', text: '<img src=x> Historian ran' }), entry(2, { session: 'ses_b' })];
+    assert.deepEqual(filterLogs(entries, { search: 'HISTORIAN', session: '', component: '' }).map((item) => item.id), [1]);
+    assert.deepEqual(filterLogs(entries, { search: '', session: 'ses_b', component: '' }).map((item) => item.id), [2]);
+    assert.deepEqual(filterLogs(entries, { search: '', session: 'ses_b', component: 'historian' }), []);
+    const view = renderLogEntries(entries, 'en').map((element) => element as unknown as FakeElement);
+    assert.ok(view[0]!.find((element) => element.textContent === '<img src=x> Historian ran'));
+    assert.equal(view[0]!.find((element) => element.tagName === 'img'), undefined);
   });
 });
 
