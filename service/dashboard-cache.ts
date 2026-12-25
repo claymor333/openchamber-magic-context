@@ -2,10 +2,10 @@
 // The Cache view: recent OpenCode sessions and the cache health of their model requests. The rules
 // follow the Magic Context dashboard v0.20.0 (src-tauri/src/db.rs). From message rows only IDs,
 // times, and token, model and finish fields are read.
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { cardSummary } from '../dashboard-cache-model.js';
 import type { CacheEvent, CacheEvents, CacheSessions, ReadState, Severity } from '../dashboard-shared.js';
-import { hasColumns, readBoth } from './dashboard-db.js';
+import { hasColumns, readBothKept } from './dashboard-db.js';
 import { STORES, type Harness } from './dashboard-sessions.js';
 import { finiteNumber, stringValue, tableColumns, type DataPaths } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
@@ -22,6 +22,8 @@ const readableStores = (openCode: DatabaseSync): Array<Store & { sessionColumns:
   .map((store) => ({ ...store, sessionColumns: tableColumns(openCode, store.sessions), messageColumns: tableColumns(openCode, store.messages) }))
   .filter((store) => hasColumns(store.sessionColumns, 'id', 'time_updated')
     && hasColumns(store.messageColumns, 'id', 'session_id', 'time_created', 'data', ...store.harness === 'opencode2' ? ['type', 'seq'] : []));
+
+type ReadableStore = ReturnType<typeof readableStores>[number];
 
 /** Which rows of the message table are model requests with token counts. */
 const requests = (store: Store): string => store.harness === 'opencode2'
@@ -75,29 +77,82 @@ const decisionCause = (decision: Decision | undefined): string | null => {
   return decision.decision === 'execute' ? 'execute' : null;
 };
 
-/** The newest `window` requests of a session, oldest first, each graded against the one before it. */
-const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, store: Store, sessionId: string, window: number): { events: CacheEvent[]; complete: boolean } => {
+/** What one message row tells about one model request. */
+type Request = Pick<CacheEvent, 'id' | 'time' | 'input' | 'read' | 'write' | 'provider' | 'model'> & { finish: string | null; parent: string | null };
+
+const requestColumns = (store: Store): string => {
   const v2 = store.harness === 'opencode2';
-  const rows = openCode.prepare(`
-    SELECT id, time_created AS time,
-      CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
-      CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
-      CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
-      ${v2 ? 'NULL' : "CAST(json_extract(data, '$.finish') AS TEXT)"} AS finish,
-      ${v2 ? 'NULL' : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
-      CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
-      CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model
-    FROM ${store.messages} WHERE session_id = ? AND ${requests(store)}
-    ORDER BY time_created DESC LIMIT ?
-  `).all(sessionId, window).reverse();
+  return `id, time_created AS time,
+    CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
+    CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
+    CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
+    ${v2 ? 'NULL' : "CAST(json_extract(data, '$.finish') AS TEXT)"} AS finish,
+    ${v2 ? 'NULL' : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
+    CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
+    CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model`;
+};
+
+const toRequest = (row: Record<string, SQLOutputValue>): Request => ({
+  id: stringValue(row.id) ?? '',
+  time: finiteNumber(row.time) ?? 0,
+  input: finiteNumber(row.input) ?? 0,
+  read: finiteNumber(row.read) ?? 0,
+  write: finiteNumber(row.write) ?? 0,
+  finish: stringValue(row.finish),
+  parent: stringValue(row.parent),
+  provider: stringValue(row.provider),
+  model: stringValue(row.model),
+});
+
+/** A message as last read. `request` is null while the message is no model request. */
+type KeptRow = { updated: number | null; request: Request | null };
+
+// The messages of the windows read last, so that a read parses only the rows that changed.
+const keptRows = new Map<string, Map<SQLOutputValue, KeptRow>>();
+const WINDOWS_KEPT = 32;
+
+/** The newest `window` model requests of a session, oldest first. */
+const newestRequests = (openCode: DatabaseSync, path: string, store: ReadableStore, sessionId: string, window: number): Request[] => {
+  if (!store.messageColumns.has('time_updated')) {
+    return openCode.prepare(`SELECT ${requestColumns(store)} FROM ${store.messages} WHERE session_id = ? AND ${requests(store)} ORDER BY time_created DESC LIMIT ?`)
+      .all(sessionId, window).map(toRequest).reverse();
+  }
+  const key = JSON.stringify([path, store.harness, sessionId, window]);
+  let kept = keptRows.get(key);
+  // Which messages there are, without reading their data.
+  const newest = openCode.prepare(`SELECT id, time_updated AS updated FROM ${store.messages} WHERE session_id = ?${
+    store.harness === 'opencode2' ? " AND type = 'assistant'" : ''} ORDER BY time_created DESC LIMIT ?`);
+  const fetch = openCode.prepare(`SELECT ${requestColumns(store)} FROM ${store.messages} WHERE id IN (SELECT value FROM json_each(?)) AND ${requests(store)}`);
+  // Some messages are no requests, so ask for more of them than the window holds.
+  for (let asked = window + 64; ; asked *= 2) {
+    const messages = newest.all(sessionId, asked);
+    const changed = messages.filter((message) => {
+      const before = kept?.get(message.id!);
+      return !before || before.updated === null || before.updated !== finiteNumber(message.updated);
+    }).map((message) => message.id!);
+    const fetched = new Map(changed.length ? fetch.all(JSON.stringify(changed)).map((row) => [row.id!, toRequest(row)]) : []);
+    const reread = new Set(changed);
+    kept = new Map(messages.map((message) => [message.id!, reread.has(message.id!)
+      ? { updated: finiteNumber(message.updated), request: fetched.get(message.id!) ?? null }
+      : kept!.get(message.id!)!]));
+    const found = [...kept.values()].flatMap(({ request }) => request ? [request] : []);
+    if (found.length >= window || messages.length < asked) {
+      keptRows.delete(key);
+      keptRows.set(key, kept);
+      // A map keeps its insertion order, so the first key was read longest ago.
+      if (keptRows.size > WINDOWS_KEPT) keptRows.delete(keptRows.keys().next().value!);
+      return found.slice(0, window).reverse();
+    }
+  }
+};
+
+/** The newest `window` requests of a session, oldest first, each graded against the one before it. */
+const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, path: string, store: ReadableStore, sessionId: string, window: number): { events: CacheEvent[]; complete: boolean } => {
+  const rows = newestRequests(openCode, path, store, sessionId, window);
   const { decisions, limit, failed, complete } = attribution(magicContext, store.harness, sessionId);
   const first = firstRequest(openCode, store, sessionId);
-  const events: CacheEvent[] = rows.map((row) => ({
-    id: stringValue(row.id) ?? '',
-    time: finiteNumber(row.time) ?? 0,
-    input: finiteNumber(row.input) ?? 0,
-    read: finiteNumber(row.read) ?? 0,
-    write: finiteNumber(row.write) ?? 0,
+  const events: CacheEvent[] = rows.map(({ finish: _finish, parent: _parent, provider, model, ...counts }) => ({
+    ...counts,
     hit: 0,
     severity: 'stable',
     cause: null,
@@ -105,8 +160,8 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, store
     limit: 0,
     estimated: false,
     drop: false,
-    provider: stringValue(row.provider),
-    model: stringValue(row.model),
+    provider,
+    model,
   }));
   // A session without a single cache read reports no cache figures, so nothing can be graded.
   const reportsCache = events.some((event) => event.read > 0);
@@ -119,8 +174,8 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, store
     const promptTokens = event.input + event.read + event.write;
     // OpenCode 1 records the user message of each step. Without it, a step that follows a tool call
     // continues the turn. The dashboard reads neither from OpenCode 2, so each step is a turn there.
-    turn = stringValue(row.parent) ?? (continues && turn ? turn : event.id);
-    continues = ['tool-calls', 'toolUse', 'tool_use'].includes(stringValue(row.finish) ?? '');
+    turn = row.parent ?? (continues && turn ? turn : event.id);
+    continues = ['tool-calls', 'toolUse', 'tool_use'].includes(row.finish ?? '');
     event.turn = turn;
     event.limit = limit || largest;
     event.estimated = !limit && largest > 0;
@@ -154,16 +209,16 @@ const answer = <T extends object>(state: ReadState, data: T, now: () => Date) =>
   ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state, ...data });
 
 export const readCacheEvents = async (paths: CachePaths, sessionId: string, window: number, now = () => new Date()): Promise<CacheEvents> => {
-  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+  const { state, value } = await readBothKept(paths, (magicContext, openCode) => {
     const stores = readableStores(openCode);
     if (!stores.length) return null;
     const store = stores.find((candidate) => openCode.prepare(`SELECT 1 FROM ${candidate.sessions} WHERE id = ?`).get(sessionId));
-    return store ? sessionEvents(magicContext, openCode, store, sessionId, window) : { events: [], complete: true };
+    return store ? sessionEvents(magicContext, openCode, paths.openCodeDatabase, store, sessionId, window) : { events: [], complete: true };
   });
   return answer(value && !value.complete ? 'partial' : state, { session: sessionId, events: value?.events ?? [] }, now);
 };
 
-type Candidate = { store: Store; id: string; title: string; activity: number; subagent: boolean };
+type Candidate = { store: ReadableStore; id: string; title: string; activity: number; subagent: boolean };
 
 const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candidate[] | null => {
   const stores = readableStores(openCode);
@@ -212,7 +267,7 @@ const cardOf = (magicContext: DatabaseSync, openCode: DatabaseSync, paths: Cache
   const key = JSON.stringify([paths.openCodeDatabase, candidate.store.harness, candidate.id, candidate.activity, window]);
   let card = cards.get(key);
   if (!card) {
-    const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window);
+    const loaded = sessionEvents(magicContext, openCode, paths.openCodeDatabase, candidate.store, candidate.id, window);
     card = { ...cardSummary(loaded.events), complete: loaded.complete };
     cards.set(key, card);
     // A map keeps its insertion order, so the first key is the oldest.
@@ -222,7 +277,7 @@ const cardOf = (magicContext: DatabaseSync, openCode: DatabaseSync, paths: Cache
 };
 
 export const readCacheSessions = async (paths: CachePaths, subagents: boolean, window: number, harness: Harness | null = null, now = () => new Date()): Promise<CacheSessions> => {
-  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+  const { state, value } = await readBothKept(paths, (magicContext, openCode) => {
     const found = candidates(magicContext, openCode);
     if (!found) return null;
     const sessions: CacheSessions['sessions'] = [];

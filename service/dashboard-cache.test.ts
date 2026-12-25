@@ -246,6 +246,40 @@ describe('cache session list', () => {
     data.close();
   });
 
+  test('parses a message again only after it changed, and follows new and removed ones', async () => {
+    const data = await harness();
+    data.session('a');
+    const first = data.step('a', { read: 100, time: 1_000 });
+    const second = data.step('a', { read: 200, time: 2_000 });
+    const reads = async () => (await data.events('a')).events.map((event) => event.read);
+    assert.deepEqual(await reads(), [100, 200]);
+    // OpenCode sets time_updated with each change of a message. A row without a new one is not parsed again.
+    data.exec("UPDATE session_message SET data = json_set(data, '$.tokens.cache.read', 999)");
+    assert.deepEqual(await reads(), [100, 200]);
+    data.exec(`UPDATE session_message SET time_updated = 2001 WHERE id = '${second}'`);
+    assert.deepEqual(await reads(), [100, 999]);
+    data.step('a', { read: 300, time: 3_000 });
+    assert.deepEqual(await reads(), [100, 999, 300]);
+    data.exec(`DELETE FROM session_message WHERE id = '${first}'`);
+    assert.deepEqual(await reads(), [999, 300]);
+    data.close();
+  });
+
+  // A message gets its token counts after it starts, and only then is it a model request.
+  test('counts a kept message once it has tokens, and fills the window past messages without them', async () => {
+    const data = await harness();
+    data.session('a');
+    for (let index = 1; index <= 3; index += 1) data.step('a', { read: index, time: index * 1_000 });
+    for (let index = 4; index <= 303; index += 1) {
+      data.insert('openCode', 'session_message', { id: `empty-${index}`, session_id: 'a', type: 'assistant', seq: index, time_created: index * 1_000, time_updated: index * 1_000, data: '{}' });
+    }
+    const reads = async () => (await data.events('a')).events.map((event) => event.read);
+    assert.deepEqual(await reads(), [1, 2, 3]);
+    data.exec(`UPDATE session_message SET data = '{"tokens":{"input":1,"cache":{"read":7}}}', time_updated = 400000 WHERE id = 'empty-303'`);
+    assert.deepEqual(await reads(), [1, 2, 3, 7]);
+    data.close();
+  });
+
   test('shows ten sessions', async () => {
     const data = await harness();
     for (let index = 0; index < 12; index += 1) {

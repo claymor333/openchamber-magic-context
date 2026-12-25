@@ -4,7 +4,7 @@ The extension has a full-screen page with read-only views of Magic Context data.
 
 ## Views and refreshing
 
-The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again each second while the window has the focus and every 10 seconds without it, and the Logs view every 3 seconds, until **Pause**. A timed read of the Cache view lists the sessions and reads the selected session's steps only after that session moved. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
+The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again each second while the window has the focus and every 10 seconds without it, and the Logs view every 3 seconds, until **Pause**. A timed read of the Cache view lists the sessions and reads the selected session's steps only after that session moved. The two cache reads keep their read-only database connections open, and parse a message again only after OpenCode changed its `time_updated`. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
 
 A line below the tabs says when the view was read. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
 

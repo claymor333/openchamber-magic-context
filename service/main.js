@@ -3446,6 +3446,7 @@ var cardSummary = (events) => {
 };
 
 // service/dashboard-db.ts
+import { stat as stat2 } from "node:fs/promises";
 var openReadOnly = async (filePath) => {
   const sqlite = await loadSqlite();
   if (!sqlite)
@@ -3484,6 +3485,48 @@ var readBoth = async (paths, read) => {
     return await readFrom(paths.magicContextDatabase, (magicContext) => read(magicContext, openCode.database));
   } finally {
     openCode.database.close();
+  }
+};
+var connections = new Map;
+var drop = (filePath) => {
+  connections.get(filePath)?.database.close();
+  connections.delete(filePath);
+};
+var fileAt = async (filePath) => {
+  try {
+    const found = await stat2(filePath);
+    return { file: `${found.dev}:${found.ino}` };
+  } catch (error) {
+    return { state: error.code === "ENOENT" ? "missing" : "error" };
+  }
+};
+var readBothKept = async (paths, read) => {
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return { state: "unsupported", value: null };
+  const wanted = [paths.openCodeDatabase, paths.magicContextDatabase];
+  const files = await Promise.all(wanted.map(fileAt));
+  const databases = [];
+  try {
+    for (const [index, filePath] of wanted.entries()) {
+      const found = files[index];
+      if ("state" in found) {
+        drop(filePath);
+        return { state: found.state, value: null };
+      }
+      if (connections.get(filePath)?.file !== found.file) {
+        drop(filePath);
+        const database = new sqlite.DatabaseSync(filePath, { readOnly: true });
+        connections.set(filePath, { file: found.file, database });
+        database.exec("PRAGMA query_only = ON");
+      }
+      databases.push(connections.get(filePath).database);
+    }
+    const value = read(databases[1], databases[0]);
+    return value === null ? { state: "unsupported", value: null } : { state: "ready", value };
+  } catch {
+    wanted.forEach(drop);
+    return { state: "error", value: null };
   }
 };
 var hasColumns2 = (columns, ...wanted) => wanted.every((column) => columns.has(column));
@@ -3880,28 +3923,63 @@ var decisionCause = (decision) => {
     return redactSecretText(decision.reason);
   return decision.decision === "execute" ? "execute" : null;
 };
-var sessionEvents = (magicContext, openCode, store, sessionId, window2) => {
+var requestColumns = (store) => {
   const v2 = store.harness === "opencode2";
-  const rows = openCode.prepare(`
-    SELECT id, time_created AS time,
-      CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
-      CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
-      CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
-      ${v2 ? "NULL" : "CAST(json_extract(data, '$.finish') AS TEXT)"} AS finish,
-      ${v2 ? "NULL" : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
-      CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
-      CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model
-    FROM ${store.messages} WHERE session_id = ? AND ${requests(store)}
-    ORDER BY time_created DESC LIMIT ?
-  `).all(sessionId, window2).reverse();
+  return `id, time_created AS time,
+    CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
+    CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
+    CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
+    ${v2 ? "NULL" : "CAST(json_extract(data, '$.finish') AS TEXT)"} AS finish,
+    ${v2 ? "NULL" : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
+    CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
+    CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model`;
+};
+var toRequest = (row) => ({
+  id: stringValue(row.id) ?? "",
+  time: finiteNumber(row.time) ?? 0,
+  input: finiteNumber(row.input) ?? 0,
+  read: finiteNumber(row.read) ?? 0,
+  write: finiteNumber(row.write) ?? 0,
+  finish: stringValue(row.finish),
+  parent: stringValue(row.parent),
+  provider: stringValue(row.provider),
+  model: stringValue(row.model)
+});
+var keptRows = new Map;
+var WINDOWS_KEPT = 32;
+var newestRequests = (openCode, path, store, sessionId, window2) => {
+  if (!store.messageColumns.has("time_updated")) {
+    return openCode.prepare(`SELECT ${requestColumns(store)} FROM ${store.messages} WHERE session_id = ? AND ${requests(store)} ORDER BY time_created DESC LIMIT ?`).all(sessionId, window2).map(toRequest).reverse();
+  }
+  const key = JSON.stringify([path, store.harness, sessionId, window2]);
+  let kept = keptRows.get(key);
+  const newest = openCode.prepare(`SELECT id, time_updated AS updated FROM ${store.messages} WHERE session_id = ?${store.harness === "opencode2" ? " AND type = 'assistant'" : ""} ORDER BY time_created DESC LIMIT ?`);
+  const fetch2 = openCode.prepare(`SELECT ${requestColumns(store)} FROM ${store.messages} WHERE id IN (SELECT value FROM json_each(?)) AND ${requests(store)}`);
+  for (let asked = window2 + 64;; asked *= 2) {
+    const messages = newest.all(sessionId, asked);
+    const changed = messages.filter((message) => {
+      const before = kept?.get(message.id);
+      return !before || before.updated === null || before.updated !== finiteNumber(message.updated);
+    }).map((message) => message.id);
+    const fetched = new Map(changed.length ? fetch2.all(JSON.stringify(changed)).map((row) => [row.id, toRequest(row)]) : []);
+    const reread = new Set(changed);
+    kept = new Map(messages.map((message) => [message.id, reread.has(message.id) ? { updated: finiteNumber(message.updated), request: fetched.get(message.id) ?? null } : kept.get(message.id)]));
+    const found = [...kept.values()].flatMap(({ request }) => request ? [request] : []);
+    if (found.length >= window2 || messages.length < asked) {
+      keptRows.delete(key);
+      keptRows.set(key, kept);
+      if (keptRows.size > WINDOWS_KEPT)
+        keptRows.delete(keptRows.keys().next().value);
+      return found.slice(0, window2).reverse();
+    }
+  }
+};
+var sessionEvents = (magicContext, openCode, path, store, sessionId, window2) => {
+  const rows = newestRequests(openCode, path, store, sessionId, window2);
   const { decisions, limit, failed, complete } = attribution(magicContext, store.harness, sessionId);
   const first = firstRequest(openCode, store, sessionId);
-  const events = rows.map((row) => ({
-    id: stringValue(row.id) ?? "",
-    time: finiteNumber(row.time) ?? 0,
-    input: finiteNumber(row.input) ?? 0,
-    read: finiteNumber(row.read) ?? 0,
-    write: finiteNumber(row.write) ?? 0,
+  const events = rows.map(({ finish: _finish, parent: _parent, provider, model, ...counts }) => ({
+    ...counts,
     hit: 0,
     severity: "stable",
     cause: null,
@@ -3909,8 +3987,8 @@ var sessionEvents = (magicContext, openCode, store, sessionId, window2) => {
     limit: 0,
     estimated: false,
     drop: false,
-    provider: stringValue(row.provider),
-    model: stringValue(row.model)
+    provider,
+    model
   }));
   const reportsCache = events.some((event) => event.read > 0);
   const largest = events.reduce((most, event) => Math.max(most, event.input + event.read + event.write), 0);
@@ -3920,8 +3998,8 @@ var sessionEvents = (magicContext, openCode, store, sessionId, window2) => {
     const row = rows[index];
     const previous = events[index - 1];
     const promptTokens = event.input + event.read + event.write;
-    turn = stringValue(row.parent) ?? (continues && turn ? turn : event.id);
-    continues = ["tool-calls", "toolUse", "tool_use"].includes(stringValue(row.finish) ?? "");
+    turn = row.parent ?? (continues && turn ? turn : event.id);
+    continues = ["tool-calls", "toolUse", "tool_use"].includes(row.finish ?? "");
     event.turn = turn;
     event.limit = limit || largest;
     event.estimated = !limit && largest > 0;
@@ -3955,12 +4033,12 @@ var sessionEvents = (magicContext, openCode, store, sessionId, window2) => {
 };
 var answer = (state, data, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state, ...data });
 var readCacheEvents = async (paths, sessionId, window2, now = () => new Date) => {
-  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+  const { state, value } = await readBothKept(paths, (magicContext, openCode) => {
     const stores = readableStores(openCode);
     if (!stores.length)
       return null;
     const store = stores.find((candidate) => openCode.prepare(`SELECT 1 FROM ${candidate.sessions} WHERE id = ?`).get(sessionId));
-    return store ? sessionEvents(magicContext, openCode, store, sessionId, window2) : { events: [], complete: true };
+    return store ? sessionEvents(magicContext, openCode, paths.openCodeDatabase, store, sessionId, window2) : { events: [], complete: true };
   });
   return answer(value && !value.complete ? "partial" : state, { session: sessionId, events: value?.events ?? [] }, now);
 };
@@ -4004,7 +4082,7 @@ var cardOf = (magicContext, openCode, paths, candidate, window2) => {
   const key = JSON.stringify([paths.openCodeDatabase, candidate.store.harness, candidate.id, candidate.activity, window2]);
   let card = cards.get(key);
   if (!card) {
-    const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window2);
+    const loaded = sessionEvents(magicContext, openCode, paths.openCodeDatabase, candidate.store, candidate.id, window2);
     card = { ...cardSummary(loaded.events), complete: loaded.complete };
     cards.set(key, card);
     if (cards.size > CARDS_KEPT)
@@ -4013,7 +4091,7 @@ var cardOf = (magicContext, openCode, paths, candidate, window2) => {
   return card;
 };
 var readCacheSessions = async (paths, subagents, window2, harness = null, now = () => new Date) => {
-  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+  const { state, value } = await readBothKept(paths, (magicContext, openCode) => {
     const found = candidates(magicContext, openCode);
     if (!found)
       return null;
@@ -4584,7 +4662,7 @@ var readProjectConfig = async (paths, id, now = () => new Date) => {
 };
 
 // service/dashboard-directives.ts
-import { stat as stat2 } from "node:fs/promises";
+import { stat as stat3 } from "node:fs/promises";
 var MAX_ITEMS = 500;
 var MAX_ENTRY_BYTES = 7500000;
 var counted = (database, table) => tableColumns(database, table).size ? finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count) : null;
@@ -4654,7 +4732,7 @@ var readDirectives = async (databasePath, now = () => new Date) => {
     truncated
   };
 };
-var fileSize = (filePath) => stat2(filePath).then((info) => info.size, () => null);
+var fileSize = (filePath) => stat3(filePath).then((info) => info.size, () => null);
 var readDashboardStatus = async (databasePath, now = () => new Date) => {
   const { state, value } = await readFrom(databasePath, (database) => {
     const counts = {
