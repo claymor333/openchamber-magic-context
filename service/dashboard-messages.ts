@@ -24,6 +24,8 @@ const WORD_CHARACTERS = 4096;
 const CHUNK = 50;
 /** Messages whose text one statement reads. Some rows are large. */
 const TEXT_BATCH = 10;
+/** Compartment boundaries that one statement looks up. */
+const BOUNDARY_BATCH = 50;
 /** A request passes over at most this many rows without shown text. */
 const SCANNED_ROWS = 2000;
 const YIELD_MS = 10;
@@ -103,9 +105,15 @@ const compartmentRanges = async (paths: Paths, openCode: DatabaseSync, store: St
       : null);
   if (!value) return null;
   const boundaries = value.flatMap((row) => [stringValue(row.first), stringValue(row.last)]).filter((id): id is string => id !== null);
-  const positions = new Map(openCode.prepare(`SELECT id, ${positionColumn(store)} AS position FROM ${store.messages}
-      WHERE id IN (SELECT value FROM json_each(?)) AND +session_id = ?`).all(JSON.stringify(boundaries), sessionId)
-    .map((row) => [stringValue(row.id) ?? '', finiteNumber(row.position)]));
+  const lookup = openCode.prepare(`SELECT id, ${positionColumn(store)} AS position FROM ${store.messages}
+      WHERE id IN (SELECT value FROM json_each(?)) AND +session_id = ?`);
+  const positions = new Map<string, number | null>();
+  for (let from = 0; from < boundaries.length; from += BOUNDARY_BATCH) {
+    await eventLoopTurn();
+    for (const row of lookup.all(JSON.stringify(boundaries.slice(from, from + BOUNDARY_BATCH)), sessionId)) {
+      positions.set(stringValue(row.id) ?? '', finiteNumber(row.position));
+    }
+  }
   const boundary = (value: SQLOutputValue | undefined): Position | null => {
     const id = stringValue(value) ?? '';
     const position = positions.get(id) ?? null;

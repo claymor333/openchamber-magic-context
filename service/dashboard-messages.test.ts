@@ -135,6 +135,19 @@ describe('dashboard session messages', () => {
     assert.equal(watch.calls.filter((call) => call.sql.includes('AS position') && !call.sql.includes('LIMIT')).length, 1);
   });
 
+  test('lets other work run while it looks up the boundaries of many compartments', async () => {
+    const paths = await v2((openCode, context) => {
+      for (let n = 1; n <= 240; n += 1) add(openCode, 'ses_a', 'user', { text: `m${n}` }, `msg_${n}`);
+      for (let n = 0; n < 120; n += 1) context.exec(`INSERT INTO compartments VALUES (${n + 1}, 'ses_a', ${n}, 'msg_${2 * n + 1}', 'msg_${2 * n + 2}')`);
+    });
+    const watch = watchStatements();
+    const result = await readSessionMessages(paths, 'ses_a').finally(watch.stop);
+    assert.equal(result.messages!.at(-1)!.compartment, 119);
+    const lookups = watch.calls.filter((call) => call.sql.includes('AS position') && !call.sql.includes('LIMIT'));
+    assert.deepEqual(lookups.map((call) => (JSON.parse(call.values[0] as string) as string[]).length), [50, 50, 50, 50, 40]);
+    assert.ok(lookups.every((call, index) => index === 0 || call.turn > lookups[index - 1]!.turn), 'no turn between two batches');
+  });
+
   test('keeps a credential hidden at the cut position', async () => {
     const paths = await v2((openCode) => {
       // The value starts 8 characters before the cut at 500.
