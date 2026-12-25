@@ -1,7 +1,8 @@
 // The colours, fonts and controls that the views of the page share. Ported from styles.css of the
 // Magic Context dashboard v0.21.7 (MIT License, Copyright (c) 2025 Ufuk Altinok, see
 // THIRD_PARTY_NOTICES.md). The page takes dark or light from the host and has no switch of its own.
-// A view gets the controls by putting `mcs` on its element. The Cache view keeps its `mcd`.
+// A view gets the controls by putting `mcs` on its element. The Cache view keeps its `mcd`, and the
+// project page takes the rules that are the same as its own with `mcp`.
 export const sharedStyles = `
 :root {
   --mono-font: "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
@@ -24,8 +25,8 @@ export const sharedStyles = `
   --chart-neutral: #8b847a; --chart-track: #d6cfc4; --chart-window: #8b847a;
   --shadow-segment: 0 1px 3px rgba(41, 33, 25, 0.16); --shadow-tooltip: 0 4px 14px rgba(41, 33, 25, 0.14); --shadow-popover: 0 8px 24px rgba(41, 33, 25, 0.12); --shadow-help: 0 8px 30px rgba(41, 33, 25, 0.16);
 }
-:is(.mcd, .mcs) * { margin: 0; padding: 0; box-sizing: border-box; }
-:is(.mcd, .mcs) :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:is(.mcd, .mcs, .mcp) * { margin: 0; padding: 0; box-sizing: border-box; }
+:is(.mcd, .mcs, .mcp) :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 :is(.mcd, .mcs) ::-webkit-scrollbar { width: 6px; height: 6px; }
 :is(.mcd, .mcs) ::-webkit-scrollbar-track { background: transparent; }
 :is(.mcd, .mcs) ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
@@ -36,8 +37,8 @@ export const sharedStyles = `
 .mcs .section-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .mcs .filter-bar { padding: 0 20px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex-shrink: 0; }
 .mcs .search-input { flex: 1; min-width: 140px; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: var(--radius-md); padding: 6px 10px; font-size: 12px; color: var(--text-primary); font-family: var(--sans-font); outline: none; }
-.mcs .search-input:focus { border-color: var(--accent); }
-.mcs .search-input::placeholder { color: var(--text-muted); }
+:is(.mcs, .mcp) .search-input:focus { border-color: var(--accent); }
+:is(.mcs, .mcp) .search-input::placeholder { color: var(--text-muted); }
 :is(.mcd, .mcs) .fsel { position: relative; }
 :is(.mcd, .mcs) .fsel-trigger {
   display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; background: var(--bg-card); border: 1px solid var(--border-control);
@@ -60,31 +61,31 @@ export const sharedStyles = `
 .mcs .fsel.left .fsel-dropdown { left: 0; right: auto; }
 .mcs .fsel-dropdown { max-height: 300px; overflow-y: auto; }
 :is(.mcd, .mcs) .scroll-area { flex: 1; overflow-y: auto; padding: 0 20px 20px; }
-:is(.mcd, .mcs) .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; color: var(--text-muted); text-align: center; gap: 8px; }
-:is(.mcd, .mcs) .empty-state-icon { opacity: 0.5; }
-.mcs .empty-state-icon { font-size: 32px; }
+:is(.mcd, .mcs, .mcp) .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; color: var(--text-muted); text-align: center; gap: 8px; }
+:is(.mcd, .mcs, .mcp) .empty-state-icon { opacity: 0.5; }
+:is(.mcs, .mcp) .empty-state-icon { font-size: 32px; }
 .mcs .list-gap { display: flex; flex-direction: column; gap: 8px; }
-.mcs .category-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
-.mcs .category-count { color: var(--text-muted); font-weight: 400; }
+:is(.mcs, .mcp) .category-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
+:is(.mcs, .mcp) .category-count { color: var(--text-muted); font-weight: 400; }
 .mcs .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; }
-.mcs .card:hover { border-color: var(--border-light); }
+:is(.mcs, .mcp) .card:hover { border-color: var(--border-light); }
 .mcs .card-title { font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mcs .card-meta { font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+:is(.mcs, .mcp) .card-meta { font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 .mcs .muted { color: var(--text-muted); }
 .mcs .mono { font-family: var(--mono-font); font-size: 11.5px; }
 .mcs .pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 500; letter-spacing: 0.02em; }
-.mcs .pill.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
-.mcs .pill.blue { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
-.mcs .pill.gray { background: color-mix(in srgb, var(--text-secondary) 15%, transparent); color: var(--text-secondary); }
-.mcs .pill.amber { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
+:is(.mcs, .mcp) .pill.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+:is(.mcs, .mcp) .pill.blue { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+:is(.mcs, .mcp) .pill.gray { background: color-mix(in srgb, var(--text-secondary) 15%, transparent); color: var(--text-secondary); }
+:is(.mcs, .mcp) .pill.amber { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
 .mcs .btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: var(--radius-md); font-size: 12px; font-weight: 500; font-family: var(--sans-font); cursor: pointer; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-primary); }
-.mcs .btn:hover { background: var(--bg-hover); border-color: var(--border-light); }
+:is(.mcs, .mcp) .btn:hover { background: var(--bg-hover); border-color: var(--border-light); }
 .mcs .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.mcs .btn.sm { padding: 3px 8px; font-size: 11px; }
+:is(.mcs, .mcp) .btn.sm { padding: 3px 8px; font-size: 11px; }
 .mcs .tab-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 20px 12px; flex-shrink: 0; }
 .mcs .tab-pill { padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-secondary); font-family: var(--sans-font); }
-.mcs .tab-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
-.mcs .tab-pill.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+:is(.mcs, .mcp) .tab-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+:is(.mcs, .mcp) .tab-pill.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
 .mcs .note { margin: 0 20px 12px; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; color: var(--text-secondary); }
 .mcs .scroll-area .note { margin: 0 0 8px; }
 @media (max-width: 600px) {
