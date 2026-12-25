@@ -23,12 +23,15 @@ export const openReadOnly = async (filePath: string): Promise<Opened> => {
   }
 };
 
+/** Lets other requests run between two parts of a long read. */
+export const eventLoopTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 /** `read` returns null when the database has no shape that it understands. */
-export const readFrom = async <T>(filePath: string, read: (database: DatabaseSync) => T | null): Promise<{ state: ReadState; value: T | null }> => {
+export const readFrom = async <T>(filePath: string, read: (database: DatabaseSync) => T | null | Promise<T | null>): Promise<{ state: ReadState; value: T | null }> => {
   const opened = await openReadOnly(filePath);
   if (opened.state !== 'ready') return { state: opened.state, value: null };
   try {
-    const value = read(opened.database);
+    const value = await read(opened.database);
     return value === null ? { state: 'unsupported', value: null } : { state: 'ready', value };
   } catch {
     return { state: 'error', value: null };
@@ -40,7 +43,7 @@ export const readFrom = async <T>(filePath: string, read: (database: DatabaseSyn
 /** Both stores, or the state of the first one that cannot be read. */
 export const readBoth = async <T>(
   paths: { magicContextDatabase: string; openCodeDatabase: string },
-  read: (magicContext: DatabaseSync, openCode: DatabaseSync) => T | null,
+  read: (magicContext: DatabaseSync, openCode: DatabaseSync) => T | null | Promise<T | null>,
 ): Promise<{ state: ReadState; value: T | null }> => {
   const openCode = await openReadOnly(paths.openCodeDatabase);
   if (openCode.state !== 'ready') return { state: openCode.state, value: null };

@@ -56,3 +56,37 @@ export const createStores = async (): Promise<{ root: string; context: string; o
   stores.close();
   return { root, context, openCode, open };
 };
+
+/** Records every statement that reads rows, and counts how often the event loop turned until then. */
+export const watchStatements = () => {
+  const calls: { sql: string; values: unknown[]; turn: number }[] = [];
+  let turns = 0;
+  let watching = true;
+  const tick = () => {
+    turns += 1;
+    if (watching) setImmediate(tick);
+  };
+  setImmediate(tick);
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function (this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    for (const method of ['all', 'get'] as const) {
+      const run = (statement[method] as (...values: unknown[]) => unknown).bind(statement);
+      Object.defineProperty(statement, method, {
+        value: (...values: unknown[]) => {
+          calls.push({ sql, values, turn: turns });
+          return run(...values);
+        },
+      });
+    }
+    return statement;
+  };
+  return {
+    calls,
+    turns: () => turns,
+    stop: () => {
+      watching = false;
+      DatabaseSync.prototype.prepare = prepare;
+    },
+  };
+};

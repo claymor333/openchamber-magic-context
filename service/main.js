@@ -2635,7 +2635,7 @@ var readFrom = async (filePath, read) => {
   if (opened.state !== "ready")
     return { state: opened.state, value: null };
   try {
-    const value = read(opened.database);
+    const value = await read(opened.database);
     return value === null ? { state: "unsupported", value: null } : { state: "ready", value };
   } catch {
     return { state: "error", value: null };

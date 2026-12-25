@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { compartmentsSchema, sessionDetailSchema, sessionFactsSchema, sessionNotesSchema, sessionsSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { insert, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { insert, removeRoots, temporaryRoot, watchStatements } from './dashboard-fixtures.js';
 import {
   readCompartments, readSessionDetail, readSessionFacts, readSessionList, readSessionNotes, sessionRoutes,
 } from './dashboard-session-detail.js';
@@ -189,6 +189,35 @@ describe('dashboard session detail', () => {
     assert.deepEqual(found.unavailable, []);
     const body = JSON.stringify(result);
     for (const hidden of [SECRET, 'hello', 'hhhh', 'mmmm', 'did 1', 'second', 'note 1']) assert.equal(body.includes(hidden), false, hidden);
+  });
+
+  test('counts the requests of a long session in small batches and lets other work run', async () => {
+    const paths = await stores((context, openCode) => {
+      session(context, openCode, 'ses_long');
+      for (let n = 0; n < 90; n += 1) insert(openCode, 'session_message', { id: `msg_${n}`, session_id: 'ses_long',
+        type: n < 70 ? 'assistant' : 'user', seq: n, time_created: T + n, data: JSON.stringify(n % 10 === 0 ? {} : { tokens: { total: 1 } }) });
+      insert(openCode, 'session_message', { id: 'other', session_id: 'ses_other', type: 'assistant', seq: 1, time_created: T,
+        data: JSON.stringify({ tokens: {} }) });
+    });
+    const watch = watchStatements();
+    const found = (await readSessionDetail(paths, 'ses_long').finally(watch.stop)).session!;
+    assert.deepEqual([found.messagesCount, found.cacheEventsCount], [90, 63]);
+    const counting = watch.calls.filter((call) => call.sql.includes('$.tokens'));
+    assert.deepEqual(counting.map((call) => JSON.parse(call.values[0] as string).length), [25, 25, 20]);
+    assert.ok(counting.every((call, index) => index === 0 || call.turn > counting[index - 1]!.turn), 'no turn between two batches');
+  });
+
+  test('counts the requests of an OpenCode 1 session', async () => {
+    const paths = await stores((context, openCode) => {
+      openCode.exec(`CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);`);
+      insert(openCode, 'session', { id: 'ses_v1', title: 'old', directory: '/srv/alpha', time_updated: T });
+      for (const [n, data] of [{ role: 'assistant', tokens: { total: 5 } }, { role: 'assistant', tokens: { total: 0 } }, { role: 'user' }].entries()) {
+        insert(openCode, 'message', { id: `msg_${n}`, session_id: 'ses_v1', time_created: T + n, data: JSON.stringify(data) });
+      }
+    });
+    const found = (await readSessionDetail(paths, 'ses_v1')).session!;
+    assert.deepEqual([found.harness, found.messagesCount, found.cacheEventsCount], ['opencode', 3, 1]);
   });
 
   test('answers an unknown session with no session', async () => {

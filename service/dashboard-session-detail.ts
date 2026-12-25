@@ -7,7 +7,7 @@ import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import type { Compartments, SessionDetail, SessionFacts, SessionNotes, Sessions } from '../dashboard-records-shared.js';
 import type { ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
-import { hasColumns, readBoth, readFrom } from './dashboard-db.js';
+import { eventLoopTurn, hasColumns, readBoth, readFrom } from './dashboard-db.js';
 import { compareText, identityOf, isProjectId, readProjectIndex, shortIdentity, storedPaths, textBudget } from './dashboard-memories.js';
 import { readSessions, STORES, type SessionRow } from './dashboard-sessions.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
@@ -23,6 +23,8 @@ const ERROR_CHARACTERS = 2_000;
 const HISTORIAN_ROWS = 200;
 /** Added by the dashboard for the heading of each compartment in its token estimate. */
 const HEADING_CHARACTERS = 24;
+/** Messages whose data one statement reads. Each is parsed, and some are large. */
+const COUNT_BATCH = 25;
 
 const answer = <T extends object>(state: ReadState, data: T, now: () => Date) =>
   ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state, ...data });
@@ -246,7 +248,24 @@ const readHistorian = (database: DatabaseSync, sessionId: string) => {
   return { historian, historianTruncated: rows.length > historian.length, overhead };
 };
 
-const detailOf = (magicContext: DatabaseSync, openCode: DatabaseSync, store: Store, session: SessionRow): Found => {
+/** Assistant messages with token figures. They are counted in batches, because each one is parsed. */
+const countRequests = async (openCode: DatabaseSync, store: Store, sessionId: string): Promise<number> => {
+  const v2 = store.harness === 'opencode2';
+  const predicate = v2
+    ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL"
+    : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
+  const ids = openCode.prepare(`SELECT id FROM ${store.messages} WHERE session_id = ?${v2 ? " AND type = 'assistant'" : ''}`)
+    .all(sessionId).map((row) => stringValue(row.id));
+  let total = 0;
+  for (let from = 0; from < ids.length; from += COUNT_BATCH) {
+    await eventLoopTurn();
+    total += count(openCode, `${store.messages} WHERE id IN (SELECT value FROM json_each(?)) AND ${predicate}`,
+      JSON.stringify(ids.slice(from, from + COUNT_BATCH)));
+  }
+  return total;
+};
+
+const detailOf = async (magicContext: DatabaseSync, openCode: DatabaseSync, store: Store, session: SessionRow): Promise<Found> => {
   const unavailable: string[] = [];
   const need = <T>(part: string, readable: boolean, read: () => T): T | null => {
     if (readable) return read();
@@ -272,12 +291,10 @@ const detailOf = (magicContext: DatabaseSync, openCode: DatabaseSync, store: Sto
   if (!invocations) unavailable.push('historian');
   const { readable: tokensReadable, tokens } = readTokens(magicContext, id);
   if (!tokensReadable) unavailable.push('tokens');
-  const requests = store.harness === 'opencode2'
-    ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL"
-    : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
   const messages = tableColumns(openCode, store.messages);
   const messagesReadable = hasColumns(messages, 'session_id', 'data', ...store.harness === 'opencode2' ? ['type'] : []);
   if (!messagesReadable) unavailable.push('messages');
+  const cacheEventsCount = messagesReadable ? await countRequests(openCode, store, id) : null;
   const directory = session.directory || session.worktree;
   return {
     id,
@@ -287,7 +304,7 @@ const detailOf = (magicContext: DatabaseSync, openCode: DatabaseSync, store: Sto
     projectName: displayName(session),
     path: directory ? redactSecretText(directory) : null,
     messagesCount: messagesReadable ? count(openCode, `${store.messages} WHERE session_id = ?`, id) : null,
-    cacheEventsCount: messagesReadable ? count(openCode, `${store.messages} WHERE session_id = ? AND ${requests}`, id) : null,
+    cacheEventsCount,
     historianRuns,
     compartmentCount,
     factCount,
@@ -303,12 +320,13 @@ const detailOf = (magicContext: DatabaseSync, openCode: DatabaseSync, store: Sto
 };
 
 export const readSessionDetail = async (paths: Paths, sessionId: string, now = () => new Date()): Promise<SessionDetail> => {
-  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+  const { state, value } = await readBoth(paths, async (magicContext, openCode) => {
     const sessions = readSessions(magicContext, openCode);
     if (!sessions) return null;
     const session = sessions.find((candidate) => candidate.id === sessionId);
     if (!session) return { session: null };
-    return { session: detailOf(magicContext, openCode, STORES.find((store) => store.harness === session.harness)!, session) };
+    await eventLoopTurn();
+    return { session: await detailOf(magicContext, openCode, STORES.find((store) => store.harness === session.harness)!, session) };
   });
   return answer(value?.session?.unavailable.length ? 'partial' : state, { session: value?.session ?? null }, now);
 };
