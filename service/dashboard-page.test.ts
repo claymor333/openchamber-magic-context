@@ -7,7 +7,7 @@ import { createResource } from '../dashboard/resource.js';
 import { renderCacheCards, renderSession, renderTimeline } from '../dashboard/view-cache.js';
 import { renderConfigFile, renderConfigProjects } from '../dashboard/view-config.js';
 import { renderDirectives } from '../dashboard/view-directives.js';
-import { filterLogs, mergeLogs, renderLogEntries } from '../dashboard/view-logs.js';
+import { filterLogs, mergeLogs, readPlace, renderLogEntries, showPlace } from '../dashboard/view-logs.js';
 import { renderProjects } from '../dashboard/view-projects.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
@@ -204,6 +204,69 @@ describe('dashboard logs view', () => {
     assert.deepEqual(mergeLogs(merged, logs([])).entries.length, 3);
     const many = mergeLogs(logs(Array.from({ length: 500 }, (_, index) => entry(index))), logs([entry(500)]));
     assert.deepEqual([many.entries.length, many.entries[0]!.id], [500, 1]);
+  });
+
+  // A list of entries 40 high each unless said otherwise, whose top edge sits at 100 on the screen.
+  const logList = () => {
+    const list = {
+      scrollTop: 0,
+      children: [] as Array<{ id: number; getAttribute: (name: string) => string | null; getBoundingClientRect: () => { top: number; bottom: number } }>,
+      getBoundingClientRect: () => ({ top: 100, bottom: 300 }),
+    };
+    const draw = (ids: number[], heights: Record<number, number> = {}) => {
+      let above = 0;
+      list.children = ids.map((id) => {
+        const start = above;
+        const height = heights[id] ?? 40;
+        above += height;
+        return {
+          id,
+          getAttribute: (name) => name === 'data-entry' ? String(id) : null,
+          getBoundingClientRect: () => ({ top: 100 + start - list.scrollTop, bottom: 100 + start + height - list.scrollTop }),
+        };
+      });
+    };
+    const onScreen = (id: number) => list.children.find((child) => child.id === id)!.getBoundingClientRect().top - 100;
+    return { element: list as unknown as HTMLElement, list, draw, onScreen };
+  };
+
+  test('keeps the entry being read in place when entries above it go or come', () => {
+    const { element, list, draw, onScreen } = logList();
+    draw([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    list.scrollTop = 210; // Entry 60 is at the top, 10 above the edge.
+    const place = readPlace(element)!;
+    assert.equal(onScreen(60), -10);
+    // The cap drops the oldest entries while new ones arrive.
+    draw([40, 50, 60, 70, 80, 90, 100, 110, 120, 130]);
+    showPlace(element, place);
+    assert.equal(onScreen(60), -10);
+    // A read that reaches back adds older entries above, one of them tall.
+    draw([5, 40, 50, 60, 70, 80], { 5: 500 });
+    showPlace(element, place);
+    assert.equal(onScreen(60), -10);
+    // The list was off screen and starts at the top again.
+    list.scrollTop = 0;
+    showPlace(element, place);
+    assert.equal(onScreen(60), -10);
+  });
+
+  test('shows the nearest entry that is left when the one being read is gone', () => {
+    const { element, list, draw, onScreen } = logList();
+    draw([10, 20, 30, 40, 50], { 20: 400 });
+    list.scrollTop = 340; // Deep inside the tall entry 20.
+    const place = readPlace(element)!;
+    draw([30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
+    showPlace(element, place);
+    assert.equal(onScreen(30), 0);
+    // Only older entries are left, for example when a filter hides the newer ones.
+    draw([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    showPlace(element, place);
+    assert.equal(onScreen(9), 0);
+  });
+
+  test('marks each drawn entry, so that it can be found again', () => {
+    const drawn = renderLogEntries([entry(7), entry(8)], 'en').map((element) => element as unknown as FakeElement);
+    assert.deepEqual(drawn.map((element) => element.getAttribute('data-entry')), ['7', '8']);
   });
 
   test('filters by text, session, and component, and shows log text as text', () => {

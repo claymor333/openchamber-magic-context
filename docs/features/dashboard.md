@@ -70,7 +70,7 @@ The view shows the global directives that Magic Context learned about the user (
 
 ## Logs
 
-The view shows the newest entries of the Magic Context log: time, level, component, session ID, and the whole message with its fields and continuation lines. A search box and session and component menus filter the entries on screen. The list follows the newest entry until you scroll up.
+The view shows the newest entries of the Magic Context log: time, level, component, session ID, and the whole message with its fields and continuation lines. A search box and session and component menus filter the entries on screen. The list follows the newest entry until you scroll up. Then the entry at the top stays where it is while entries are added or removed. When that entry itself is removed, the nearest one that is left takes the top.
 
 A line without a time belongs to the entry above it. The component follows the rules of the Magic Context dashboard. Credentials are removed before an entry is sent. An entry can still quote conversation text, because Magic Context writes it into some log lines.
 

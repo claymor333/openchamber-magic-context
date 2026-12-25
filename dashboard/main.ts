@@ -9,7 +9,7 @@ import { createResource, type Resource } from './resource.js';
 import { renderConfigFile, renderConfigProjects } from './view-config.js';
 import { renderCacheCards, renderSession, sessionTitle } from './view-cache.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
-import { filterLogs, logCaption, mergeLogs, renderLogEntries, type LogFilter } from './view-logs.js';
+import { filterLogs, logCaption, mergeLogs, readPlace, renderLogEntries, showPlace, type LogFilter, type Place } from './view-logs.js';
 import { renderProjects } from './view-projects.js';
 import type { View } from './view.js';
 
@@ -240,7 +240,7 @@ const logsView = (): View => {
   let drawn = '';
   // The list follows the newest entry until the reader scrolls up.
   let follow = true;
-  let top = 0;
+  let place: Place | null = null;
   const element = node('div', 'mc-view');
   const search = node('input', 'mc-input') as HTMLInputElement;
   search.type = 'search';
@@ -258,7 +258,7 @@ const logsView = (): View => {
   list.setAttribute('role', 'log');
   list.setAttribute('aria-live', 'off');
   list.addEventListener('scroll', () => {
-    top = list.scrollTop;
+    place = readPlace(list) ?? place;
     follow = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
   });
 
@@ -314,7 +314,11 @@ const logsView = (): View => {
       drawn = signature;
       list.replaceChildren(...renderLogEntries(shown, locale));
     }
-    list.scrollTop = follow ? list.scrollHeight : top;
+    if (follow) list.scrollTop = list.scrollHeight;
+    else if (place) {
+      showPlace(list, place);
+      place = readPlace(list) ?? place;
+    }
   };
 
   const view: View = {
