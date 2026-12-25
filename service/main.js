@@ -2664,6 +2664,39 @@ var ratio = (cacheRead, inputTokens) => {
     return null;
   return Math.max(0, Math.min(1, cacheRead / (cacheRead + inputTokens)));
 };
+var REASON_CAUSES = new Map(Object.entries({
+  threshold: ["pressure_refold", "fit_retry"],
+  cache: ["ttl_idle", "ttl_expiry"],
+  compaction: ["host_compaction"],
+  materialized: [
+    "system_hash",
+    "model_change",
+    "project_memory_epoch",
+    "explicit_flush",
+    "user_flush",
+    "user_wrapup",
+    "pending_materialization",
+    "variant_change",
+    "recomp",
+    "boundary_repair",
+    "host_history_change",
+    "thinking_hold",
+    "mutation_drift",
+    "max_mutation_id",
+    "first_render",
+    "upgrade_state",
+    "cached_m1_missing",
+    "project_change",
+    "compartment_render_epoch",
+    "m1_delta",
+    "epoch_change",
+    "coverage_fold",
+    "profile_transition",
+    "tag_identity_repair",
+    "latest_turn_thinking_removed"
+  ]
+}).flatMap(([cause, reasons]) => reasons.map((reason) => [reason, cause])));
+var reasonCause = (reason) => REASON_CAUSES.get(reason.match(/(?:^|;)materialize_reason=([a-z0-9_]+)/)?.[1] ?? reason) ?? (reason.startsWith("lkg_frozen_release") ? "materialized" : undefined);
 var safeCause = (decision, reason, emergency) => {
   if (emergency === 1)
     return "emergency";
@@ -2677,6 +2710,9 @@ var safeCause = (decision, reason, emergency) => {
   if (normalizedDecision.includes("cache"))
     return "cache";
   const combined = (reason ?? "").toLowerCase();
+  const known = reasonCause(combined);
+  if (known)
+    return known;
   if (combined.includes("threshold"))
     return "threshold";
   if (combined.includes("material"))

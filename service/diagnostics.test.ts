@@ -13,6 +13,7 @@ import {
   readDatabaseProviders,
   resolveDataPaths,
   type DataPaths,
+  safeCause,
 } from './diagnostics.js';
 import {
   parseDiagnosticsResponse,
@@ -277,6 +278,23 @@ describe('read-only database providers and normalized snapshots', () => {
     assert.equal(result.database.openCode.lastInputTokens, 120);
     assert.equal(result.database.openCode.cacheEvents[0]?.cacheRead, 880);
     assert.equal(result.database.openCode.cacheEvents[0]?.cause, 'materialized');
+  });
+
+  test('maps current materialize reasons onto the labels the panel has', () => {
+    const causes = (reasons: string[]) => reasons.map((reason) => safeCause('defer', reason, 0));
+    assert.deepEqual(causes(['pressure_refold']), ['threshold']);
+    assert.deepEqual(causes(['ttl_idle', 'ttl_expiry']), ['cache', 'cache']);
+    assert.deepEqual(causes(['host_compaction']), ['compaction']);
+    assert.deepEqual(causes(['first_render', 'system_hash', 'model_change', 'explicit_flush', 'recomp', 'm1_delta', 'latest_turn_thinking_removed']),
+      Array(7).fill('materialized'));
+    assert.deepEqual(causes([
+      'lkg_frozen_release:lkg_restart_head_changed;materialize_reason=host_compaction',
+      'lkg_frozen_release:lkg_restart_head_changed;materialize_reason=ttl_idle',
+      'lkg_frozen_release:lkg_restart_rebuild',
+    ]), ['compaction', 'cache', 'materialized']);
+    assert.equal(safeCause('defer', 'a_reason_from_a_later_version', 0), 'unknown');
+    assert.equal(safeCause('defer', null, 0), null);
+    assert.equal(safeCause('execute', 'ttl_idle', 1), 'emergency');
   });
 
   test('does not return other sessions cache events when no session is selected', async () => {

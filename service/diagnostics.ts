@@ -93,7 +93,27 @@ const ratio = (cacheRead: number | null, inputTokens: number | null): number | n
   return Math.max(0, Math.min(1, cacheRead / (cacheRead + inputTokens)));
 };
 
-const safeCause = (decision: string | null, reason: string | null, emergency: number | null): CacheCause | null => {
+// Magic Context's materialize reasons, grouped under the causes the panel has labels for.
+const REASON_CAUSES = new Map<string, CacheCause>(Object.entries({
+  threshold: ['pressure_refold', 'fit_retry'],
+  cache: ['ttl_idle', 'ttl_expiry'],
+  compaction: ['host_compaction'],
+  materialized: [
+    'system_hash', 'model_change', 'project_memory_epoch', 'explicit_flush', 'user_flush', 'user_wrapup',
+    'pending_materialization', 'variant_change', 'recomp', 'boundary_repair', 'host_history_change', 'thinking_hold',
+    'mutation_drift', 'max_mutation_id', 'first_render', 'upgrade_state', 'cached_m1_missing', 'project_change',
+    'compartment_render_epoch', 'm1_delta', 'epoch_change', 'coverage_fold', 'profile_transition',
+    'tag_identity_repair', 'latest_turn_thinking_removed',
+  ],
+} satisfies Partial<Record<CacheCause, string[]>>).flatMap(([cause, reasons]) =>
+  reasons.map((reason): [string, CacheCause] => [reason, cause as CacheCause])));
+
+// A release of a frozen replay reports `lkg_frozen_release:<why>`, with the materialize reason appended when there is one.
+const reasonCause = (reason: string): CacheCause | undefined =>
+  REASON_CAUSES.get(reason.match(/(?:^|;)materialize_reason=([a-z0-9_]+)/)?.[1] ?? reason)
+  ?? (reason.startsWith('lkg_frozen_release') ? 'materialized' : undefined);
+
+export const safeCause = (decision: string | null, reason: string | null, emergency: number | null): CacheCause | null => {
   if (emergency === 1) return 'emergency';
   const normalizedDecision = (decision ?? '').toLowerCase();
   if (normalizedDecision.includes('material')) return 'materialized';
@@ -101,6 +121,8 @@ const safeCause = (decision: string | null, reason: string | null, emergency: nu
   if (normalizedDecision.includes('compact')) return 'compaction';
   if (normalizedDecision.includes('cache')) return 'cache';
   const combined = (reason ?? '').toLowerCase();
+  const known = reasonCause(combined);
+  if (known) return known;
   if (combined.includes('threshold')) return 'threshold';
   if (combined.includes('material')) return 'materialized';
   if (combined.includes('compact')) return 'compaction';
