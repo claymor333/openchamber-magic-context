@@ -1,5 +1,5 @@
 // The Memories view: list, counts, project picker, and mural. Queries, order, limits, and names follow
-// the Magic Context dashboard v0.20.0 (src-tauri/src/db.rs). The other new readers share the helpers here.
+// the Magic Context dashboard v0.21.7 (src-tauri/src/db.rs). The other new readers share the helpers here.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
@@ -105,17 +105,19 @@ export const shortIdentity = (identity: string): string => identity.replace(/^(g
 export type MemoryScope = { project?: string; workspace?: number };
 export type MemoryQuery = MemoryScope & { status?: string; category?: string; search?: string; offset?: number };
 
-/**
- * The status condition of the list. v0.20.0: "All status" includes archived memories.
- * v0.21.7 differs: without a chosen status it leaves archived memories out.
- */
-const statusCondition = (status: string | undefined): { sql: string; values: string[] } | null =>
-  status ? { sql: 'status = ?', values: [status] } : null;
+/** `live` is the dashboard's default, "Not archived". `any` is "All status". */
+const statusCondition = (status = 'live'): { sql: string; values: string[] } | null => {
+  if (status === 'any') return null;
+  return status === 'live' ? { sql: "status != 'archived'", values: [] } : { sql: 'status = ?', values: [status] };
+};
 
-/** v0.20.0: a search is text only. v0.21.7 differs: `12` or `#12` puts the memory with that ID first. */
-const exactSearchId = (_search: string): number | null => null;
+/** `12` or `#12` is a memory ID: the dashboard puts that memory first. */
+const exactSearchId = (search: string): number | null => {
+  const digits = /^#?(\d{1,15})$/.exec(search)?.[1];
+  return digits === undefined ? null : Number(digits);
+};
 
-/** v0.20.0: one page of 200 over all categories. v0.21.7 differs: every category has its own pages of 200. */
+/** A page of 200. The dashboard asks for each category on its own and pages it. */
 const pageOf = <T>(rows: T[], offset: number): { rows: T[]; hasMore: boolean } =>
   ({ rows: rows.slice(offset, offset + PAGE_SIZE), hasMore: rows.length > offset + PAGE_SIZE });
 
@@ -135,6 +137,17 @@ const scopeCondition = (database: DatabaseSync, { project, workspace }: MemorySc
   }
   if (paths === null) return { clauses: [], values: [] };
   return paths.length ? { clauses: [`project_path IN (${placeholders(paths)})`], values: paths } : { clauses: ['0 = 1'], values: [] };
+};
+
+/** The scope with the status filter. */
+const filtered = (database: DatabaseSync, scope: MemoryScope, status: string | undefined): Condition | null => {
+  const condition = scopeCondition(database, scope);
+  const wanted = statusCondition(status);
+  if (condition && wanted) {
+    condition.clauses.push(wanted.sql);
+    condition.values.push(...wanted.values);
+  }
+  return condition;
 };
 
 const REQUIRED = ['id', 'project_path', 'category', 'content', 'status', 'updated_at'];
@@ -171,8 +184,8 @@ const rankedIds = async (database: DatabaseSync, search: string): Promise<number
   }
 };
 
-/** The matching IDs in the order of the list. */
-const searchIds = async (database: DatabaseSync, condition: Condition, search: string): Promise<number[]> => {
+/** The IDs that match the text, in the order of the list. */
+const textIds = async (database: DatabaseSync, condition: Condition, search: string): Promise<number[]> => {
   const rows = database.prepare(`SELECT id, content, category FROM memories ${where(condition)} ORDER BY updated_at DESC, id`)
     .all(...condition.values);
   // As in the dashboard, very short searches and searches without a word match look for a substring.
@@ -184,6 +197,16 @@ const searchIds = async (database: DatabaseSync, condition: Condition, search: s
   const needle = asciiLower(search);
   return rows.filter((row) => [row.content, row.category].some((field) => asciiLower(safeText(field) ?? '').includes(needle)))
     .map((row) => finiteNumber(row.id) ?? 0);
+};
+
+/** The matching IDs of a search. A memory named by its ID comes first, if the filters allow it. */
+const searchIds = async (database: DatabaseSync, condition: Condition, search: string): Promise<number[]> => {
+  const matched = await textIds(database, condition, search);
+  const exact = exactSearchId(search);
+  if (exact === null) return matched;
+  const allowed = database.prepare(`SELECT 1 FROM memories ${where({ ...condition, clauses: [...condition.clauses, 'id = ?'] })}`)
+    .get(...condition.values, exact);
+  return allowed ? [exact, ...matched.filter((id) => id !== exact)] : matched;
 };
 
 const idList = (value: unknown): number[] => {
@@ -201,13 +224,8 @@ type MemoryPage = { memories: MemoryRecord[]; hasMore: boolean; truncated: boole
 const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<MemoryPage | null> => {
   const columns = tableColumns(database, 'memories');
   if (!hasColumns(columns, ...REQUIRED)) return null;
-  const condition = scopeCondition(database, query);
+  const condition = filtered(database, query, query.status);
   if (!condition) return null;
-  const status = statusCondition(query.status);
-  if (status) {
-    condition.clauses.push(status.sql);
-    condition.values.push(...status.values);
-  }
   if (query.category) {
     condition.clauses.push('category = ?');
     condition.values.push(query.category);
@@ -221,9 +239,7 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
   let rows: Record<string, SQLOutputValue>[];
   let hasMore: boolean;
   if (search) {
-    const matched = await searchIds(database, condition, search);
-    const exact = exactSearchId(search);
-    const page = pageOf(exact === null ? matched : [exact, ...matched.filter((id) => id !== exact)], offset);
+    const page = pageOf(await searchIds(database, condition, search), offset);
     hasMore = page.hasMore;
     const byId = new Map(page.rows.length
       ? database.prepare(`SELECT ${fields} FROM memories WHERE id IN (${placeholders(page.rows)})`).all(...page.rows)
@@ -270,12 +286,12 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
 };
 
 /** `readFrom` takes a plain function. A search loads SQLite first, so this opens the file itself. */
-const readPage = async (databasePath: string, query: MemoryQuery): Promise<{ state: ReadState; value: MemoryPage | null }> => {
+const readAsync = async <T>(databasePath: string, read: (database: DatabaseSync) => Promise<T | null>): Promise<{ state: ReadState; value: T | null }> => {
   const opened = await openReadOnly(databasePath);
   if (opened.state !== 'ready') return { state: opened.state, value: null };
   try {
-    const value = await memoryPage(opened.database, query);
-    return { state: value ? 'ready' : 'unsupported', value };
+    const value = await read(opened.database);
+    return { state: value === null ? 'unsupported' : 'ready', value };
   } catch {
     return { state: 'error', value: null };
   } finally {
@@ -286,7 +302,7 @@ const readPage = async (databasePath: string, query: MemoryQuery): Promise<{ sta
 const envelope = (state: ReadState, now: () => Date) => ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state });
 
 export const readMemories = async (databasePath: string, query: MemoryQuery = {}, now = () => new Date()): Promise<Memories> => {
-  const { state, value } = await readPage(databasePath, query);
+  const { state, value } = await readAsync(databasePath, (database) => memoryPage(database, query));
   return {
     ...envelope(value && !value.complete ? 'partial' : state, now),
     memories: value?.memories ?? null,
@@ -296,16 +312,30 @@ export const readMemories = async (databasePath: string, query: MemoryQuery = {}
   };
 };
 
-export const readMemoryStats = async (databasePath: string, scope: MemoryScope = {}, now = () => new Date()): Promise<MemoryStats> => {
-  const { state, value } = await readFrom(databasePath, (database) => {
-    if (!hasColumns(tableColumns(database, 'memories'), 'id', 'project_path', 'category', 'status')) return null;
+export type MemoryStatsScope = MemoryScope & { status?: string; search?: string };
+
+/** Categories of the memories that the list can show, so that its headers count what it holds. */
+const categoryCounts = async (database: DatabaseSync, scope: MemoryStatsScope): Promise<{ category: string; count: number }[]> => {
+  const condition = filtered(database, scope, scope.status)!;
+  const search = scope.search?.trim() ?? '';
+  const matched = search ? await searchIds(database, condition, search) : null;
+  const rows = matched === null
+    ? database.prepare(`SELECT category, COUNT(*) AS count FROM memories ${where(condition)} GROUP BY category`).all(...condition.values)
+    : matched.length
+      ? database.prepare(`SELECT category, COUNT(*) AS count FROM memories WHERE id IN (${placeholders(matched)}) GROUP BY category`).all(...matched)
+      : [];
+  return rows.map((row) => ({ category: safeText(row.category) ?? '', count: finiteNumber(row.count) ?? 0 }))
+    .sort((a, b) => b.count - a.count || compareText(a.category, b.category));
+};
+
+export const readMemoryStats = async (databasePath: string, scope: MemoryStatsScope = {}, now = () => new Date()): Promise<MemoryStats> => {
+  const { state, value } = await readAsync(databasePath, async (database) => {
+    if (!hasColumns(tableColumns(database, 'memories'), 'id', 'project_path', 'category', 'content', 'status', 'updated_at')) return null;
+    // The four status counts follow the project or workspace alone.
     const condition = scopeCondition(database, scope);
     if (!condition) return null;
     const statuses = new Map(database.prepare(`SELECT status, COUNT(*) AS count FROM memories ${where(condition)} GROUP BY status`)
       .all(...condition.values).map((row) => [stringValue(row.status), finiteNumber(row.count) ?? 0]));
-    const live: Condition = { clauses: [...condition.clauses, "status != 'archived'"], values: condition.values };
-    const categories = database.prepare(`SELECT category, COUNT(*) AS count FROM memories ${where(live)} GROUP BY category ORDER BY count DESC, category`)
-      .all(...live.values).map((row) => ({ category: safeText(row.category) ?? '', count: finiteNumber(row.count) ?? 0 }));
     const withEmbeddings = hasColumns(tableColumns(database, 'memory_embeddings'), 'memory_id')
       ? finiteNumber(database.prepare(`SELECT COUNT(DISTINCT memory_id) AS count FROM memory_embeddings
           ${condition.clauses.length ? `WHERE memory_id IN (SELECT id FROM memories ${where(condition)})` : ''}`).get(...condition.values)?.count)
@@ -316,7 +346,7 @@ export const readMemoryStats = async (databasePath: string, scope: MemoryScope =
       permanent: statuses.get('permanent') ?? 0,
       archived: statuses.get('archived') ?? 0,
       withEmbeddings,
-      categories,
+      categories: await categoryCounts(database, scope),
     };
   });
   return { ...envelope(value && value.withEmbeddings === null ? 'partial' : state, now), stats: value };
@@ -416,6 +446,10 @@ export const readMural = async (databasePath: string, project: string, now = () 
 // ── Routes ──────────────────────────────────────────────────
 
 const scopeParams = { project: isProjectId, workspace: isRowId };
+const listParams = {
+  status: (value: string) => ['live', 'any', 'active', 'permanent', 'archived'].includes(value),
+  search: (value: string) => value.length <= 200,
+};
 const scopeOf = (query: Record<string, string>): MemoryScope => ({
   project: query.project,
   workspace: query.workspace === undefined ? undefined : Number(query.workspace),
@@ -426,9 +460,9 @@ export const memoryRoutes = {
   '/dashboard/memories': {
     params: {
       ...scopeParams,
-      status: (value: string) => ['active', 'permanent', 'archived'].includes(value),
+      status: listParams.status,
       category: (value: string) => /^[A-Z][A-Z0-9_]{0,63}$/.test(value),
-      search: (value: string) => value.length <= 200,
+      search: listParams.search,
       offset: (value: string) => /^\d{1,7}$/.test(value),
     },
     read: (config: ServiceConfig, query: Record<string, string>) => readMemories(config.paths.magicContextDatabase, {
@@ -436,8 +470,9 @@ export const memoryRoutes = {
     }),
   },
   '/dashboard/memories/stats': {
-    params: scopeParams,
-    read: (config: ServiceConfig, query: Record<string, string>) => readMemoryStats(config.paths.magicContextDatabase, scopeOf(query)),
+    params: { ...scopeParams, ...listParams },
+    read: (config: ServiceConfig, query: Record<string, string>) =>
+      readMemoryStats(config.paths.magicContextDatabase, { ...scopeOf(query), status: query.status, search: query.search }),
   },
   '/dashboard/memories/projects': {
     params: {},

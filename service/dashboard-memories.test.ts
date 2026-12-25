@@ -62,17 +62,19 @@ describe('dashboard memories', () => {
     const result = await readMemories(await basic());
     assert.ok(parseDto(memoriesSchema, JSON.stringify(result)));
     assert.equal(result.state, 'ready');
-    assert.deepEqual(ids(result), [5, 4, 3, 2, 1]);
+    assert.deepEqual(ids(result), [5, 4, 2, 1]);
     assert.equal(result.hasMore, false);
     assert.deepEqual(result.memories.at(-1).mergedFrom, [7, 8]);
-    assert.deepEqual([result.memories.at(-1).hasEmbedding, result.memories[3].hasEmbedding], [true, false]);
+    assert.deepEqual([result.memories.at(-1).hasEmbedding, result.memories[2].hasEmbedding], [true, false]);
     assert.equal(result.memories[1].project, directoryIdentity(RAW));
     assert.equal(JSON.stringify(result).includes(SECRET), false);
   });
 
   test('filters by project identity, status, and category', async () => {
     const file = await basic();
-    assert.deepEqual(ids(await readMemories(file, { project: GIT })), [3, 2, 1]);
+    assert.deepEqual(ids(await readMemories(file, { project: GIT })), [2, 1]);
+    assert.deepEqual(ids(await readMemories(file, { project: GIT, status: 'live' })), [2, 1]);
+    assert.deepEqual(ids(await readMemories(file, { project: GIT, status: 'any' })), [3, 2, 1]);
     assert.deepEqual(ids(await readMemories(file, { project: directoryIdentity(RAW) })), [4]);
     assert.deepEqual(ids(await readMemories(file, { status: 'archived' })), [3]);
     assert.deepEqual(ids(await readMemories(file, { project: GIT, category: 'CONSTRAINTS' })), [2]);
@@ -144,6 +146,34 @@ describe('dashboard memories', () => {
     assert.deepEqual([missing.state, missing.memories], ['missing', null]);
     const noStats = await readMemoryStats(await store(undefined, 'CREATE TABLE other (id INTEGER)'));
     assert.deepEqual([noStats.state, noStats.stats], ['unsupported', null]);
+  });
+
+  test('puts the memory with the searched ID first', async () => {
+    const file = await store((db) => {
+      memory(db, 7, { content: 'first target', updated_at: 1 });
+      memory(db, 8, { content: 'mentions 7 and #7 in text' });
+      memory(db, 9, { content: 'also 7', category: 'CONSTRAINTS' });
+      memory(db, 10, { status: 'archived', content: 'archived target' });
+    });
+    for (const search of ['7', '#7', ' #7 ']) assert.equal(ids(await readMemories(file, { search }))?.[0], 7, search);
+    assert.deepEqual(ids(await readMemories(file, { search: '7' })), [7, 9, 8]);
+    assert.deepEqual(ids(await readMemories(file, { search: '7', category: 'CONSTRAINTS' })), [9]);
+    assert.deepEqual(ids(await readMemories(file, { search: '#10' })), []);
+    assert.deepEqual(ids(await readMemories(file, { search: '#10', status: 'any' })), [10]);
+    assert.deepEqual(ids(await readMemories(file, { search: '7', offset: 1 })), [9, 8]);
+    // With a space it is text, and memory 7 does not hold the text.
+    assert.equal(ids(await readMemories(file, { search: '# 7' }))?.includes(7), false);
+  });
+
+  test('counts categories by the status and search of the list', async () => {
+    const file = await basic();
+    const categories = async (scope: object) => (await readMemoryStats(file, scope)).stats.categories;
+    assert.deepEqual(await categories({ status: 'any' }), [{ category: 'NAMING', count: 4 }, { category: 'CONSTRAINTS', count: 1 }]);
+    assert.deepEqual(await categories({ status: 'archived' }), [{ category: 'NAMING', count: 1 }]);
+    assert.deepEqual(await categories({ search: 'deploy' }), [{ category: 'CONSTRAINTS', count: 1 }, { category: 'NAMING', count: 1 }]);
+    assert.deepEqual(await categories({ search: '#4' }), [{ category: 'NAMING', count: 1 }]);
+    assert.deepEqual(await categories({ search: SECRET }), []);
+    assert.equal((await readMemoryStats(file, { search: 'deploy', status: 'archived' })).stats.total, 5);
   });
 
   test('counts statuses, embedded memories, and categories without archived ones', async () => {
@@ -226,6 +256,8 @@ describe('dashboard memory routes', () => {
     assert.ok(accepts('/dashboard/memories', 'project', GIT));
     assert.equal(accepts('/dashboard/memories', 'project', '/etc/passwd'), false);
     assert.equal(accepts('/dashboard/memories', 'status', "active' OR 1=1"), false);
+    assert.ok(accepts('/dashboard/memories', 'status', 'live') && accepts('/dashboard/memories', 'status', 'any'));
+    assert.deepEqual(Object.keys(memoryRoutes['/dashboard/memories/stats'].params), ['project', 'workspace', 'status', 'search']);
     assert.equal(accepts('/dashboard/memories', 'category', 'x;--'), false);
     assert.equal(accepts('/dashboard/memories', 'search', 'x'.repeat(201)), false);
     assert.equal(accepts('/dashboard/memories', 'offset', '-1'), false);

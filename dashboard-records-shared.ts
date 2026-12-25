@@ -47,7 +47,7 @@ export const memoryStatsSchema = z.object({
     permanent: z.number(),
     archived: z.number(),
     withEmbeddings: count,
-    // Archived memories are not counted here.
+    // These follow the status and search of the list. The other counts do not.
     categories: z.array(z.object({ category: z.string(), count: z.number() })),
   })),
 });
