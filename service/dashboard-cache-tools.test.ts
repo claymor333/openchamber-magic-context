@@ -278,4 +278,33 @@ describe('Claude Code and Codex in the Cache view', () => {
     await reread(view);
     assert.deepEqual([lists, pressed(view), names(view).length], [['', '1'], 'true', 4]);
   });
+
+  /** A selected Claude Code session, whose steps the next read answers with `steps`. Codex keeps its sessions. */
+  const afterRead = async (state: 'missing' | 'unsupported' | null) => {
+    let changed = false;
+    const view = await openView(cacheView, (ask) => {
+      if (!changed) return service()(ask);
+      if (ask.path === '/dashboard/cache/tools') {
+        return { ...envelope, sessions: TOOLS.filter((card) => card.harness === 'codex' && card.managed), unmanaged: 0, absent: ['claude_code'], pendingFiles: 0, pendingBytes: 0, truncated: false };
+      }
+      if (ask.path !== '/dashboard/cache/tools/events' || ask.query.harness !== 'claude_code') return service()(ask);
+      return state && { ...envelope, state, harness: ask.query.harness, session: ask.query.session, events: [] };
+    });
+    changed = true;
+    await reread(view);
+    return view;
+  };
+  const failures = (view: Opened) => view.view.resources().map((resource) => resource.failure);
+
+  test('selects the newest session when the session folder of the selected one is removed', async () => {
+    const view = await afterRead('missing');
+    assert.deepEqual([selectedName(view), failures(view), view.byClass('empty-state').length], ['An OpenCode title', [null, null, null], 0]);
+  });
+
+  test('keeps the selected session and its old steps when the read of its steps fails otherwise', async () => {
+    for (const [state, failure] of [['unsupported', 'unsupported'], [null, 'error']] as const) {
+      const view = await afterRead(state);
+      assert.deepEqual([selectedName(view), view.byClass('ctx-bar').length, failures(view)], ['folder-cc-one', 2, [null, null, failure]]);
+    }
+  });
 });

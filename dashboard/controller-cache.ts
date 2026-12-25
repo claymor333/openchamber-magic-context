@@ -96,7 +96,12 @@ export const cacheView: ViewFactory = (page) => {
     () => isTool(selectedHarness)
       ? page.get('/dashboard/cache/tools/events', { harness: selectedHarness, session: selected, limit: String(limit) })
       : page.get('/dashboard/cache/events', { session: selected, limit: String(limit) }),
-    (body) => isTool(selectedHarness) ? parseDto(toolEventsSchema, body) : parseDto(cacheEventsSchema, body),
+    (body) => {
+      if (!isTool(selectedHarness)) return parseDto(cacheEventsSchema, body);
+      const read = parseDto(toolEventsSchema, body);
+      // The session folder of the tool was removed. As for its list, that is no failed read.
+      return read?.state === 'missing' ? { ...read, state: 'ready' as const, events: [] } : read;
+    },
     () => onSessions(),
   );
 
