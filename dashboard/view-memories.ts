@@ -50,15 +50,40 @@ export type CategoryBlock = {
   count: number;
   /** Undefined: nothing was asked for yet. */
   list: Paged<MemoryRecord, Memories> | undefined;
+  collapsed: boolean;
+  onToggle: () => void;
 };
 
-export const renderCategory = ({ category, count, list }: CategoryBlock, locale: Locale): HTMLElement[] => {
+/** "showing X of Y" and the button for the rest, while there is more of the category. */
+const rest = (category: string, count: number, list: Paged<MemoryRecord, Memories>, locale: Locale): HTMLElement | null => {
+  const { items, next } = list.data!;
+  if (!next || items.length >= count) return null;
   const t = copy[locale];
-  const head = append(node('div', 'category-header'),
+  const number = new Intl.NumberFormat(locale);
+  const more = button('bulk-action-link', list.loading ? t.memoryLoadingMore : t.memoryLoadMore, `memory-more:${category}`, () => void list.more());
+  // A disabled button would lose the focus. The list ignores a second request while one runs.
+  more.setAttribute('aria-disabled', String(list.loading));
+  return append(node('div', 'category-page-status'),
+    node('span', 'category-count', fill(t.memoryShowing, { loaded: number.format(items.length), total: number.format(count) })),
+    more);
+};
+
+export const renderCategory = ({ category, count, list, collapsed, onToggle }: CategoryBlock, locale: Locale): HTMLElement[] => {
+  const t = copy[locale];
+  const head = button('category-header clickable', '', `memory-category:${category}`, onToggle);
+  head.setAttribute('aria-expanded', String(!collapsed));
+  const chevron = node('span', collapsed ? 'category-chevron collapsed' : 'category-chevron', '▾');
+  chevron.setAttribute('aria-hidden', 'true');
+  append(head,
     node('span', 'mcp-category-name', category),
     node('span', 'category-count', `(${new Intl.NumberFormat(locale).format(count)})`),
-    node('span', 'category-divider'));
-  if (list?.data) return [head, ...list.data.items.map((memory) => card(memory, locale))];
+    node('span', 'category-divider'),
+    chevron);
+  if (collapsed) return [head];
+  if (list?.data) {
+    const more = rest(category, count, list, locale);
+    return [head, ...list.data.items.map((memory) => card(memory, locale)), ...more ? [more] : []];
+  }
   if (list?.failure) {
     return [head, button('bulk-action-link', fill(t.memoryCategoryRetry, { category }), `memory-retry:${category}`, () => void list.reload())];
   }

@@ -163,6 +163,49 @@ describe('dashboard memories', () => {
     assert.equal(view.byFocus('memory-category')!.value, '');
   });
 
+  test('collapses one category or all of them, and reads a closed one only when it opens', async () => {
+    const view = await openMemories();
+    const head = () => view.byFocus('memory-category:CONSTRAINTS')!;
+    assert.equal(head().tagName, 'button');
+    assert.equal(head().getAttribute('aria-expanded'), 'true');
+    view.asked();
+    await view.click('memory-category:CONSTRAINTS');
+    assert.equal(head().getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(ids(view), ['#3']);
+    await view.click('memory-collapse-all');
+    assert.deepEqual(ids(view), []);
+    assert.deepEqual(named(view), ['CONSTRAINTS', 'NAMING']);
+    await view.click('memory-expand-all');
+    assert.deepEqual(ids(view), ['#2', '#1', '#3']);
+    assert.deepEqual(reads(view), [], 'what was read stays while the tab is open');
+    await view.click('memory-collapse-all');
+    await view.click('project-tab:sessions');
+    view.asked();
+    await view.click('project-tab:memories');
+    assert.deepEqual(reads(view), ['/stats status=live'], 'closed categories stay closed, and are not read');
+    await view.click('memory-category:NAMING');
+    assert.deepEqual(reads(view), [' category=NAMING status=live offset=0']);
+    assert.deepEqual(ids(view), ['#3']);
+  });
+
+  test('says how many of a category it shows, and loads more on request', async () => {
+    const view = await openMemories({
+      '/dashboard/memories/stats': () => statsOf({ CONSTRAINTS: 1_203 }),
+      '/dashboard/memories': (query) => pageOf(query.offset === '0' ? [memory(9), memory(8)] : [memory(7)], { hasMore: query.offset === '0' }),
+    });
+    assert.match(view.text(), /showing 2 of 1,203 Load more/);
+    view.asked();
+    view.hold();
+    await view.click('memory-more:CONSTRAINTS');
+    assert.equal(view.byFocus('memory-more:CONSTRAINTS')!.textContent, 'Loading…');
+    assert.equal(view.byFocus('memory-more:CONSTRAINTS')!.getAttribute('aria-disabled'), 'true');
+    await view.release();
+    assert.deepEqual(reads(view), [' category=CONSTRAINTS status=live offset=2']);
+    assert.deepEqual(ids(view), ['#9', '#8', '#7']);
+    assert.equal(view.byFocus('memory-more:CONSTRAINTS'), undefined);
+    assert.doesNotMatch(view.text(), /showing/);
+  });
+
   for (const [name, leave] of [
     ['another tab is opened', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('project-tab:sessions')],
     ['the project is left', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('project-back')],

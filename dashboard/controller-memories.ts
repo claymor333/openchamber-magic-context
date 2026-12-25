@@ -4,12 +4,13 @@
 import { memoriesSchema, memoryStatsSchema, type Memories, type MemoryRecord, type MemoryStats } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { node, replaceKeepingFocus } from './dom.js';
+import { append, button, node, replaceKeepingFocus } from './dom.js';
 import { createPaged, type Paged } from './paged.js';
 import type { ProjectTabFactory } from './project-tab.js';
 import { createResource } from './resource.js';
 import { emptyState } from './session-part.js';
 import { memoryStyles } from './styles-memories.js';
+import type { Page } from './view.js';
 import { renderCategory } from './view-memories.js';
 
 /** "Not archived", which is what the dashboard's list shows first. */
@@ -22,7 +23,12 @@ const SEARCH_DELAY_MS = 300;
 /** The routes refuse a longer search. */
 const SEARCH_MOST = 200;
 
+/** As in the dashboard, a closed category stays closed in every project, here until the page is left. */
+const closed = new WeakMap<Page, Set<string>>();
+
 export const memoriesTab: ProjectTabFactory = (page, project) => {
+  const collapsed = closed.get(page) ?? new Set<string>();
+  closed.set(page, collapsed);
   const element = node('div', 'mcp-tab');
   let status: string = LIVE;
   /** Empty: every category. */
@@ -78,7 +84,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     truncated: (body) => body.truncated,
   }, () => page.render());
 
-  /** Reads the categories that came to the screen and forgets those that left it. */
+  /** Reads the open categories that came to the screen and forgets those that left it. */
   const ensure = (): void => {
     const shown = new Set(categories().map((entry) => entry.category));
     for (const [category, list] of lists) {
@@ -87,7 +93,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       lists.delete(category);
     }
     for (const category of shown) {
-      if (lists.has(category)) continue;
+      if (lists.has(category) || collapsed.has(category)) continue;
       const list = listOf(category);
       lists.set(category, list);
       void list.reload();
@@ -148,13 +154,27 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     categorySelect.value = chosen;
   };
 
+  /** Opens or closes categories, and reads those that have no list yet. */
+  const set = (change: () => void): void => {
+    change();
+    ensure();
+    page.render();
+  };
+
   const content = (): HTMLElement[] => {
     const locale = page.locale();
     const t = copy[locale];
     if (stats.data?.stats) {
       const shown = categories();
       if (!shown.length) return [emptyState('🧠', t.memoriesNone)];
-      return shown.flatMap(({ category, count }) => renderCategory({ category, count, list: lists.get(category) }, locale));
+      const controls = append(node('div', 'memory-controls'),
+        button('bulk-action-link', t.memoryExpandAll, 'memory-expand-all', () => set(() => collapsed.clear())),
+        node('span', 'mcp-dot', '·'),
+        button('bulk-action-link', t.memoryCollapseAll, 'memory-collapse-all', () => set(() => shown.forEach(({ category }) => collapsed.add(category)))));
+      return [controls, ...shown.flatMap(({ category, count }) => renderCategory({
+        category, count, list: lists.get(category), collapsed: collapsed.has(category),
+        onToggle: () => set(() => { if (!collapsed.delete(category)) collapsed.add(category); }),
+      }, locale))];
     }
     if (stats.data || stats.failure) return [emptyState('🧠', t.memoryCountsFailed)];
     return [node('div', 'empty-state', t.memoriesLoading)];
