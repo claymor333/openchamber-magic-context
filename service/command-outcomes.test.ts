@@ -35,7 +35,7 @@ const SCHEMA = `
   );
   CREATE TABLE session_projects (session_id TEXT, harness TEXT, project_path TEXT);
   CREATE TABLE pending_ops (id INTEGER PRIMARY KEY, session_id TEXT, operation TEXT);
-  CREATE TABLE compartments (id INTEGER PRIMARY KEY, session_id TEXT);
+  CREATE TABLE compartments (id INTEGER PRIMARY KEY, session_id TEXT, created_at INTEGER);
   CREATE TABLE compartment_chunk_embeddings (id INTEGER PRIMARY KEY, compartment_id INTEGER, session_id TEXT);
   INSERT INTO session_meta VALUES ('ses_one', 'opencode2', 0);
   INSERT INTO session_projects VALUES ('ses_one', 'opencode2', 'git:one');
@@ -45,6 +45,8 @@ const run = (session: string, kind: string, status: string, from: number, to: nu
   `INSERT INTO historian_runs (session_id, harness, run_kind, status, failure_reason, chunk_start_ordinal, chunk_end_ordinal, compartments_produced, created_at)
    VALUES ('${session}', 'opencode2', '${kind}', '${status}', 'SECRET-REASON', ${from}, ${to}, ${sections}, ${at});`;
 
+const section = (at: number): string => `INSERT INTO compartments (session_id, created_at) VALUES ('ses_one', ${at});`;
+
 describe('Magic Context command outcomes', () => {
   test('reports the latest rebuild of one session across its passes and ignores other sessions', async () => {
     const filePath = await temporaryDatabase(SCHEMA
@@ -52,7 +54,8 @@ describe('Magic Context command outcomes', () => {
       + run('ses_one', 'recomp', 'success', 1, 40, 2, 1_790_000_100_000)
       + run('ses_one', 'recomp', 'success', 41, 95, 3, 1_790_000_200_000)
       + run('ses_one', 'incremental', 'noop', 96, 99, 0, 1_790_000_300_000)
-      + run('ses_two', 'recomp', 'failed', 1, 5, 0, 1_790_000_400_000));
+      + run('ses_two', 'recomp', 'failed', 1, 5, 0, 1_790_000_400_000)
+      + section(1_790_000_250_000));
     const outcomes = await readCommandOutcomes({ sessionId: 'ses_one', databasePath: filePath });
     assert.deepEqual(outcomes.recomp, {
       latest: { status: 'success', sections: 5, fromMessage: 1, toMessage: 95, at: new Date(1_790_000_200_000).toISOString() },
@@ -66,8 +69,33 @@ describe('Magic Context command outcomes', () => {
       UPDATE session_meta SET compartment_in_progress = 1;`);
     const outcomes = await readCommandOutcomes({ sessionId: 'ses_one', databasePath: filePath, now: 1_790_000_160_000 });
     assert.equal(outcomes.recomp?.latest?.status, 'running');
+    const database = new DatabaseSync(filePath);
+    database.exec(section(1_790_000_150_000));
+    database.close();
     const stale = await readCommandOutcomes({ sessionId: 'ses_one', databasePath: filePath, now: 1_790_009_000_000 });
     assert.equal(stale.recomp?.latest?.status, 'success');
+  });
+
+  test('keeps a published rebuild finished when an ordinary history run compacts the session again', async () => {
+    const filePath = await temporaryDatabase(SCHEMA
+      + run('ses_one', 'recomp', 'success', 1, 40, 2, 1_790_000_100_000)
+      + section(1_790_000_110_000)
+      + 'UPDATE session_meta SET compartment_in_progress = 1;');
+    const outcomes = await readCommandOutcomes({ sessionId: 'ses_one', databasePath: filePath, now: 1_790_000_160_000 });
+    assert.equal(outcomes.recomp?.latest?.status, 'success');
+  });
+
+  test('says neither finished nor failed when publication cannot be read, and still reports a failed pass', async () => {
+    const withoutCreationTime = SCHEMA.replace('session_id TEXT, created_at INTEGER);', 'session_id TEXT);');
+    assert.notEqual(withoutCreationTime, SCHEMA);
+    for (const compacting of [0, 1]) {
+      const filePath = await temporaryDatabase(`${withoutCreationTime}${run('ses_one', 'recomp', 'success', 1, 40, 2, 1_790_000_100_000)}
+        UPDATE session_meta SET compartment_in_progress = ${compacting};`);
+      const outcomes = await readCommandOutcomes({ sessionId: 'ses_one', databasePath: filePath, now: 1_790_000_160_000 });
+      assert.equal(outcomes.recomp, null, `compacting ${compacting}`);
+    }
+    const failed = await temporaryDatabase(withoutCreationTime + run('ses_one', 'recomp', 'failed', 1, 40, 0, 1_790_000_100_000));
+    assert.equal((await readCommandOutcomes({ sessionId: 'ses_one', databasePath: failed })).recomp?.latest?.status, 'failed');
   });
 
   test('takes the Dreamer run of the session project and keeps only task names and counts', async () => {

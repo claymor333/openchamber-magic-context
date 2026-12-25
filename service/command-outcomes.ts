@@ -43,9 +43,9 @@ const isCompacting = (database: DatabaseSyncType, sessionId: string): boolean =>
 };
 
 // A published rebuild replaces every section of the session, so all of them are newer than its last pass.
-// Passes that succeeded but were never published leave the old sections in place.
-const isPublished = (database: DatabaseSyncType, sessionId: string, lastPassAt: number): boolean => {
-  if (!hasColumns(database, 'compartments', ['session_id', 'created_at'])) return true;
+// Passes that succeeded but were never published leave the old sections in place. Null: the schema cannot say.
+const isPublished = (database: DatabaseSyncType, sessionId: string, lastPassAt: number): boolean | null => {
+  if (!hasColumns(database, 'compartments', ['session_id', 'created_at'])) return null;
   const row = database.prepare('SELECT MIN(created_at) AS created_at FROM compartments WHERE session_id = ?').get(sessionId);
   const oldest = finiteNumber(row?.created_at);
   return oldest !== null && oldest >= lastPassAt;
@@ -71,8 +71,11 @@ export const rebuildOutcome = (database: DatabaseSyncType, sessionId: string, no
     first = earlier;
     sections += finiteNumber(earlier.compartments_produced) ?? 0;
   }
-  const running = status === 'success' && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
-  const published = status !== 'success' || running || isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0);
+  // An ordinary history run also marks the session as compacting, so only an unpublished rebuild can be running.
+  const published = status === 'success' ? isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0) : true;
+  // Without the publication state there is no honest answer: not finished, not failed, not running.
+  if (published === null) return null;
+  const running = !published && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
   return {
     latest: {
       status: running ? 'running' : published ? status : 'failed',

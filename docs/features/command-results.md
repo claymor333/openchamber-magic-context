@@ -19,7 +19,7 @@ A failed read keeps the last good result of the session and says so. The text fo
 | Drops that wait for the next pass | `pending_ops` | `/ctx-flush` |
 | Sections with a stored embedding | `compartments`, `compartment_chunk_embeddings` | `/ctx-embed` |
 
-One rebuild writes one row for each pass. The service joins the passes of the latest rebuild: each earlier pass starts lower, ends where the next one begins, and is at most 30 minutes older. A rebuild is shown as running while its latest pass is under 30 minutes old and the session is still compacting.
+One rebuild writes one row for each pass. The service joins the passes of the latest rebuild: each earlier pass starts lower, ends where the next one begins, and is at most 30 minutes older. A rebuild is shown as running while it is not yet published, its latest pass is under 30 minutes old, and the session is compacting; an ordinary history run that compacts the session later does not make a published rebuild run again. If the database cannot say whether a successful pass was published (no `compartments.created_at`), the rebuild is shown as unavailable and sends no notification; a failed pass is still shown as failed.
 
 ## Command requests
 
@@ -31,7 +31,7 @@ The extension sends a notification when a history rebuild (run kind `recomp`) en
 
 This is the one exception to the rule that data refreshes only while the panel needs it. The service sets `keepRunning`, so it starts with OpenChamber and reads the Magic Context database every 15 seconds with no panel open. Each read is read-only and returns at most 200 rows of each kind.
 
-- A rebuild has ended when its latest pass failed, or when the session stops compacting (or the latest pass is 30 minutes old). It succeeded only if every history section of the session is newer than that pass; passes that were never published count as failed. A rebuild that stops before its first pass leaves no row and sends nothing.
+- A rebuild has ended when its latest pass failed, when it is published, or when the session stops compacting (or the latest pass is 30 minutes old). It succeeded only if every history section of the session is newer than that pass; passes that were never published count as failed. A rebuild that stops before its first pass leaves no row and sends nothing.
 - **Bursts:** at most one notification of each kind per minute. Runs that end in between are grouped into one with the counts of successful and failed runs.
 - **Restart:** a run that ended before the service started is never reported, so a run that ends while OpenChamber is down is lost. A run is not reported twice.
 - **Locked or missing database, missing table or column:** that read is skipped and tried again 15 seconds later.

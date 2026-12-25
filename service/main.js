@@ -3178,7 +3178,7 @@ var isCompacting = (database, sessionId) => {
 };
 var isPublished = (database, sessionId, lastPassAt) => {
   if (!hasColumns(database, "compartments", ["session_id", "created_at"]))
-    return true;
+    return null;
   const row = database.prepare("SELECT MIN(created_at) AS created_at FROM compartments WHERE session_id = ?").get(sessionId);
   const oldest = finiteNumber(row?.created_at);
   return oldest !== null && oldest >= lastPassAt;
@@ -3206,8 +3206,10 @@ var rebuildOutcome = (database, sessionId, now) => {
     first = earlier;
     sections += finiteNumber(earlier.compartments_produced) ?? 0;
   }
-  const running = status === "success" && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
-  const published = status !== "success" || running || isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0);
+  const published = status === "success" ? isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0) : true;
+  if (published === null)
+    return null;
+  const running = !published && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
   return {
     latest: {
       status: running ? "running" : published ? status : "failed",
