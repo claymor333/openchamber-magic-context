@@ -269,6 +269,27 @@ describe('dashboard Dreamer tab', () => {
     assert.match(view.byClass('dreamer-detail')[0]!.text, /No detail available\./);
   });
 
+  test('keeps the focus on the button of the run while Retry reads its changes, and after', async () => {
+    for (const fails of [false, true]) {
+      let fail = true;
+      const view = await openTab({
+        runs: () => runs([run(7, { memoryChanges: { written: 1, deleted: 0, archived: 0, merged: 0 } })]),
+        changes: () => fail ? null : changes({ changes: { written: [change(1, 'written memory')], archived: [], merged: [] } }),
+      });
+      await press(rows(view)[0]!);
+      const focused = () => (document.activeElement as unknown as FakeElement | null)?.getAttribute('data-focus');
+      view.byFocus('run-retry:7')!.focus();
+      fail = fails;
+      view.hold();
+      await view.click('run-retry:7');
+      assert.equal(focused(), 'run:7', 'while it reads');
+      assert.equal(document.activeElement, view.byFocus('run:7') as unknown, 'the button on screen');
+      await view.release();
+      assert.match(view.text(), fails ? /Failed to load memory changes/ : /written memory/);
+      assert.equal(document.activeElement, view.byFocus('run:7') as unknown, 'after the read');
+    }
+  });
+
   test('says that the history loads and that there is none, as the dashboard does', async () => {
     const view = await open();
     view.hold();

@@ -43,6 +43,12 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
   const idle = node('div');
   element.append(top, notice, history, scroll, idle);
 
+  const retry = (): void => {
+    // The Retry button goes while the changes are read, so the focus moves to the button of the run.
+    scroll.querySelector?.<HTMLElement>(`[data-focus="run:${opened}"]`)?.focus({ preventScroll: true });
+    void detailOf(opened!).reload();
+  };
+
   /** Why there is nothing to show of a list, or nothing while it is not read. */
   const unavailable = (resource: Resource<{ state: string }>): string => {
     const t = copy[page.locale()];
@@ -81,7 +87,7 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
     history.hidden = !list?.length;
     scroll.hidden = history.hidden;
     history.replaceChildren(...list?.length ? [node('span', '', t.dreamerHistory), node('span', 'category-count', `(${list.length})`)] : []);
-    const detail = opened === null ? null : { id: opened, detail: detailOf(opened), retry: () => { void detailOf(opened!).reload(); } };
+    const detail = opened === null ? null : { id: opened, detail: detailOf(opened), retry };
     replaceKeepingFocus(scroll, ...list?.length ? [runTable(list, detail, page.locale(), toggle)] : []);
   };
 
