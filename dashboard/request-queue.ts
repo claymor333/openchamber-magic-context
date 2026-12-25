@@ -5,6 +5,12 @@ export type Reply = { status: number; body: string };
 const MOST_OPEN = 4;
 /** These go ahead of the reads that wait: the status line, and the Cache view, which is timed. */
 const FIRST = /^\/dashboard\/(status$|cache\/)/;
+/**
+ * A read of the session folders of other tools can be slow. Two are open at most, the list and the steps
+ * of one session, so that the other reads keep places.
+ */
+const SLOW = /^\/dashboard\/cache\/tools(\/|$)/;
+const MOST_SLOW = 2;
 /** The status line is on screen in every view. */
 const EVERY_VIEW = '/dashboard/status';
 
@@ -45,21 +51,27 @@ type Waiting = {
 
 export const createRequestQueue = (send: (path: string, query: Record<string, string>) => Promise<Reply>) => {
   let open = 0;
+  let slow = 0;
   let waiting: Waiting[] = [];
 
   const next = (): void => {
-    while (open < MOST_OPEN && waiting.length) {
-      const entry = waiting.shift()!;
+    while (open < MOST_OPEN) {
+      const index = waiting.findIndex((other) => slow < MOST_SLOW || !SLOW.test(other.path));
+      if (index < 0) return;
+      const entry = waiting.splice(index, 1)[0]!;
       if (!entry.wanted()) {
         entry.resolve(DROPPED);
         continue;
       }
+      const isSlow = SLOW.test(entry.path);
       open += 1;
+      if (isSlow) slow += 1;
       // A start that throws is a read that failed, and gives its place back like one.
       const reply = new Promise<Reply>((resolve) => resolve(send(entry.path, entry.query)));
       entry.resolve(reply);
       const free = (): void => {
         open -= 1;
+        if (isSlow) slow -= 1;
         next();
       };
       reply.then(free, free);

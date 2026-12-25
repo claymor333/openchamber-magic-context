@@ -353,6 +353,21 @@ describe('the Cache view’s reads of the other tools’ session folders', () =>
 
   const LIST = '/dashboard/cache/tools';
 
+  test('do not block the other pages while the first one is slow', async () => {
+    const page = await openPage();
+    page.held.add(LIST);
+    await page.start();
+    await page.open('cache');
+    // Each change of a filter asks for the list again, while the reads before it are still open.
+    for (let turn = 0; turn < 4; turn += 1) await page.click('cache-unmanaged');
+    page.asked();
+    await page.open('logs');
+    assert.deepEqual(page.asked(), ['/dashboard/logs']);
+    await page.open('projects');
+    assert.deepEqual(page.asked(), ['/dashboard/projects']);
+    assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
+  });
+
   test('are not sent for a view that was left while the kept choice was read', async () => {
     const page = await openPage();
     page.held.add('storage');

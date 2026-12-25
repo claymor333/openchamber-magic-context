@@ -50,4 +50,30 @@ describe('the request queue', () => {
     assert.deepEqual(sent, paths(6));
     assert.equal(outcomes['/read/5'], 'no host');
   });
+
+  const LIST = '/dashboard/cache/tools';
+  const STEPS = '/dashboard/cache/tools/events';
+
+  test('sends the reads of the Cache view before the memory reads that wait', async () => {
+    const { sent, open, ask } = queueOf();
+    const reads = ['/dashboard/memories', '/dashboard/memories/stats', '/dashboard/cache/sessions', LIST, STEPS, '/dashboard/cache/events'];
+    [...paths(4), ...reads].forEach(ask);
+    for (let index = 0; index < 6; index += 1) {
+      open[index]!.resolve({ status: 200, body: '{}' });
+      await settle();
+    }
+    assert.deepEqual(sent.slice(4), [...reads.slice(2), ...reads.slice(0, 2)]);
+  });
+
+  test('keeps two reads of the tool session folders open at most, and sends the others past them', async () => {
+    const { sent, open, ask } = queueOf();
+    [LIST, STEPS, LIST, STEPS, '/read/1', '/read/2', '/read/3'].forEach((path) => ask(path));
+    assert.deepEqual(sent, [LIST, STEPS, '/read/1', '/read/2']);
+    open[2]!.resolve({ status: 200, body: '{}' });
+    await settle();
+    assert.deepEqual(sent.slice(4), ['/read/3'], 'a free place goes to a read that is not held back');
+    open[0]!.resolve({ status: 200, body: '{}' });
+    await settle();
+    assert.deepEqual(sent.slice(5), [LIST], 'the next one of the folders follows the one that ended');
+  });
 });
