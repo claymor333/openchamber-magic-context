@@ -60,9 +60,13 @@ export const openPage = async () => {
     CSS: { escape: (value: string) => value },
     dashboardHost: {
       onReady: (listener: (context: object) => void) => { ready = listener; },
-      serviceRequest: ({ path }: { path: string }) => new Promise((resolve) => {
+      serviceRequest: ({ path, query = {} }: { path: string; query?: Record<string, string> }) => new Promise((resolve) => {
         asked.push(path);
-        const reply = () => resolve(failing.has(path) ? { status: 500, body: '{}' } : { status: 200, body: JSON.stringify(answers[path]) });
+        // A test gives a function for a route whose answer depends on what was asked for.
+        const reply = () => {
+          const answer = answers[path] as object | ((query: Record<string, string>) => object);
+          resolve(failing.has(path) ? { status: 500, body: '{}' } : { status: 200, body: JSON.stringify(typeof answer === 'function' ? answer(query) : answer) });
+        };
         if (held.has(path)) waiting.push(reply);
         else reply();
       }),

@@ -58,6 +58,71 @@ describe('dashboard project page', () => {
     }
   });
 
+  test('keeps the pages of the session list and of the messages when the user returns', async () => {
+    const page = await openPage();
+    // The end of the list is always on screen, so the list reads its next page at once.
+    Object.assign(globalThis, {
+      IntersectionObserver: class {
+        constructor(private report: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+        observe(): void { queueMicrotask(() => this.report([{ isIntersecting: true }])); }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    });
+    const session = (id: string) => ({ id, harness: 'opencode2', title: `Title of ${id}`, project: 'git:abc1234', projectName: 'alpha', lastActivity: null, subagent: false });
+    const message = (id: string) => ({ id, time: null, role: 'user', text: `Text of ${id}`, cut: false, compartment: null });
+    const offsets: string[] = [];
+    const befores: string[] = [];
+    try {
+      page.answers['/dashboard/projects'] = { ...envelope, cards: [card], truncated: false };
+      page.answers['/dashboard/sessions'] = (query: Record<string, string>) => {
+        offsets.push(query.offset!);
+        const first = query.offset === '0';
+        return { ...envelope, sessions: [session(first ? 'ses_one' : 'ses_two')], total: 2, offset: Number(query.offset), hasMore: first, projects: [], truncated: false };
+      };
+      page.answers['/dashboard/sessions/detail'] = { ...envelope, session: null };
+      page.answers['/dashboard/sessions/compartments'] = { ...envelope, offset: 0, hasMore: false, truncated: false, compartments: [] };
+      page.answers['/dashboard/sessions/messages'] = (query: Record<string, string>) => {
+        befores.push(query.before ?? '');
+        return { ...envelope, session: 'ses_one', messages: [message(query.before ? 'msg_old' : 'msg_new')], older: query.before ? null : 'msg_new' };
+      };
+      const away = async () => { await page.visible(false); await page.visible(true); };
+      await page.start();
+      await page.click('project:git:abc1234');
+      assert.deepEqual(offsets.splice(0), ['0', '1']);
+      await away();
+      assert.deepEqual(offsets.splice(0), []);
+      assert.match(page.text(), /Title of ses_one.*Title of ses_two/);
+      await page.click('refresh');
+      assert.equal(offsets.splice(0)[0], '0');
+
+      // The session is found from here on.
+      page.answers['/dashboard/sessions/detail'] = {
+        ...envelope,
+        session: {
+          id: 'ses_one', harness: 'opencode2', title: 'Title of ses_one', project: 'git:abc1234', projectName: 'alpha', path: null,
+          messagesCount: 2, cacheEventsCount: 0, historianRuns: 0, compartmentCount: 0, factCount: 0, noteCount: 0, smartNoteCount: 0,
+          meta: null, tokens: null, historian: [], historianTruncated: false, overhead: [], unavailable: [],
+        },
+      };
+      await page.click('session:ses_one');
+      await page.click('part:messages');
+      await page.click('messages-older');
+      assert.deepEqual(befores.splice(0), ['', 'msg_new']);
+      page.asked();
+      await away();
+      assert.deepEqual(befores.splice(0), []);
+      assert.match(page.text(), /Text of msg_old.*Text of msg_new/);
+      assert.deepEqual(page.asked(), ['/dashboard/sessions/detail'], 'what is not a paged list is read again');
+      await page.click('refresh');
+      assert.deepEqual(befores.splice(0), ['']);
+      assert.doesNotMatch(page.text(), /Text of msg_old/);
+    } finally {
+      Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+      page.close();
+    }
+  });
+
   // Two files with one key would overwrite each other's text without a type error.
   test('gives every text its own key', () => {
     const files = [sharedCopy, projectsCopy, sessionsCopy, cacheCopy, directivesCopy, configCopy, logsCopy];

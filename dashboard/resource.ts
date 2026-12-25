@@ -9,6 +9,8 @@ export type Resource<T> = {
   readonly readAt: Date | null;
   readonly failure: Failure | null;
   readonly loading: boolean;
+  /** A list in pages, of which another read would give the first only. */
+  readonly paged?: true;
   reload: () => Promise<void>;
   /** Forgets the data, for example when another session is selected. */
   reset: () => void;

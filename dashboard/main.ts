@@ -81,11 +81,11 @@ const renderActive = (): void => {
   active.render();
 };
 
-/** `returning` is for a user who comes back to the view: a paused one then keeps what it shows. */
+/** `returning` is for a user who comes back to the view: a list in pages, and a paused view, keep what they show. */
 const loadView = async (view: View, returning = false): Promise<void> => {
   loadedAt = Date.now();
   const keep = returning && view.paused?.();
-  await Promise.all(view.resources().filter((resource) => !keep || !resource.data).map((resource) => resource.reload()));
+  await Promise.all(view.resources().filter((resource) => !resource.data || !(keep || (returning && resource.paged))).map((resource) => resource.reload()));
 };
 
 const load = async (returning = false): Promise<void> => {

@@ -88,6 +88,7 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
   };
 
   return {
+    paged: true,
     get data() { return data; },
     get readAt() { return readAt; },
     get failure() { return failure; },
