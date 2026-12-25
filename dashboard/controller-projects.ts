@@ -17,7 +17,9 @@ export const projectsView: ViewFactory = (page) => {
     search.placeholder = copy[page.locale()].searchProjects;
     search.setAttribute('aria-label', copy[page.locale()].searchProjects);
     search.hidden = !resource.data;
-    if (resource.data) renderProjects(results, resource.data as Projects, search.value, page.locale());
+    if (resource.data) return renderProjects(results, resource.data as Projects, search.value, page.locale());
+    // Only the first read says so. A later read keeps the cards on screen.
+    results.replaceChildren(...resource.loading ? [node('div', 'mc-empty', copy[page.locale()].loadingProjects)] : []);
   };
   search.addEventListener('input', render);
   element.append(search, results);

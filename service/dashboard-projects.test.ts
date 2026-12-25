@@ -65,6 +65,26 @@ describe('dashboard projects', () => {
     assert.ok(parseDto(projectsSchema, JSON.stringify(result)));
   });
 
+  test('takes no card name and no card from an archived session', async () => {
+    const stores = await createStores();
+    const main = path.join(stores.root, 'main-checkout');
+    const worktree = path.join(stores.root, 'wt');
+    await fs.mkdir(path.join(main, '.git'), { recursive: true });
+    await fs.mkdir(worktree);
+    const db = stores.open();
+    const session = (id: string, identity: string, directory: string, archived: number | null) => {
+      insert(db.openCode, 'session_v2', { id, project_id: 'p', parent_id: null, title: id, directory, time_updated: 1_000, time_archived: archived });
+      insert(db.context, 'session_projects', { session_id: id, harness: 'opencode2', project_path: identity });
+    };
+    session('live', 'git:abc', worktree, null);
+    session('old', 'git:abc', main, 1);
+    session('only-old', 'git:archived', main, 1);
+    insert(db.context, 'memories', { id: 1, project_path: 'git:archived', status: 'active' });
+    db.close();
+    const { cards } = await readProjects({ magicContextDatabase: stores.context, openCodeDatabase: stores.openCode });
+    assert.deepEqual(cards.map((card) => [card.identity, card.name, card.path]), [['git:abc', 'wt', worktree]]);
+  });
+
   test('reads an OpenCode 1 session table and lets the newer table own a migrated session', async () => {
     const stores = await createStores();
     const db = stores.open();

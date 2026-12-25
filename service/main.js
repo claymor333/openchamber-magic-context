@@ -4476,10 +4476,10 @@ var cardsFrom = (magicContext, openCode) => {
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!session.identity)
       continue;
-    if (session.directory)
-      directories.set(session.identity, (directories.get(session.identity) ?? new Set).add(session.directory));
     if (session.archived)
       continue;
+    if (session.directory)
+      directories.set(session.identity, (directories.get(session.identity) ?? new Set).add(session.directory));
     let group = groups.get(session.identity);
     if (!group)
       groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: "", harnesses: new Set, directories: new Set });

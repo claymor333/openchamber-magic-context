@@ -14,14 +14,16 @@ All stored text is inserted as text, so markup in it stays visible and does noth
 
 ## Projects
 
-One card per project identity that has a session, newest activity first, with a search over name, directory, identity, and workspace name. A card shows the project name, its OpenCode store badges (`OC`, `OC2`), its Magic Context workspace, the number of sessions and memories, and the time of the last activity. The directory is the card's tooltip.
+One card per project identity that has a session, newest activity first, with a search over name, directory, identity, and workspace name. A card shows the project name, its OpenCode store badges (`OC`, `OC2`), its Magic Context workspace, the number of sessions and memories, and the time of the last activity. The directory is the card's tooltip. The first read shows **Loading projects…**; a later read keeps the cards on screen until the new ones arrive.
 
-The counting rules are those of the Magic Context dashboard v0.20.0:
+The dashboard's menu that moves a project into a workspace is not here, because this page does not edit.
+
+The counting rules are those of the Magic Context dashboard v0.21.7:
 
 - Sessions are the live primary OpenCode sessions. Archived sessions do not count, and neither do sessions that Magic Context flagged as subagents. A child session without that flag counts here, as in the Magic Context dashboard; the Cache list also treats a session with a parent ID as a subagent. A session that both OpenCode stores hold counts once, in the newer store.
 - A session belongs to the project that Magic Context recorded for it (`session_projects`). A session without that record is not listed.
 - Memories are the `active` and `permanent` rows of `memories` for the identity, including older rows that stored the directory.
-- The name comes from the project's directory. A main checkout wins over a worktree, then the shorter path. Archived sessions can provide the directory.
+- The name comes from the project's directory. A main checkout wins over a worktree, then the shorter path. Archived sessions make no card and give no name or directory to one.
 - A project without memories is left out when it has only subagent sessions or its directory no longer exists.
 
 Only OpenCode sessions are read. Claude Code, Codex, and Pi sessions are not.

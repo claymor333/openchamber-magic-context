@@ -74,9 +74,9 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
   const directories = new Map<string, Set<string>>();
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!session.identity) continue;
-    // Archived sessions still tell where a project lives.
-    if (session.directory) directories.set(session.identity, (directories.get(session.identity) ?? new Set()).add(session.directory));
+    // An archived session makes no card and gives no name to one.
     if (session.archived) continue;
+    if (session.directory) directories.set(session.identity, (directories.get(session.identity) ?? new Set()).add(session.directory));
     let group = groups.get(session.identity);
     if (!group) groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: '', harnesses: new Set(), directories: new Set() });
     group.harnesses.add(session.harness);
