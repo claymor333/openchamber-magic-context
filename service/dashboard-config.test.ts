@@ -114,6 +114,36 @@ describe('config view', () => {
     assert.equal((await readProjectConfig(paths, 'ffffffffffffffff')).file.state, 'absent');
   });
 
+  test('reads magic-context.json where there is no magic-context.jsonc', async () => {
+    const { paths, userFile } = await seed();
+    const json = userFile.replace(/c$/, '');
+    await fs.writeFile(json, '{ "language": "fr" }');
+    const user = async () => {
+      const { user: file } = await readUserConfig(paths);
+      return [file.state, path.basename(file.path), rowsByKey(file.rows).get('language')?.value];
+    };
+    assert.deepEqual(await user(), ['ready', 'magic-context.jsonc', 'de']);
+    await fs.rm(userFile);
+    assert.deepEqual(await user(), ['ready', 'magic-context.json', 'fr']);
+    await fs.rm(json);
+    assert.deepEqual(await user(), ['absent', 'magic-context.jsonc', undefined]);
+
+    const root = path.dirname(path.dirname(userFile));
+    const own = path.join(root, 'without-config', '.cortexkit', 'magic-context.json');
+    await fs.writeFile(own, '{ "language": "es" }');
+    // A link to a file elsewhere is refused under this name too.
+    await fs.writeFile(userFile, '{ "language": "de" }');
+    const linked = path.join(root, 'linked-file', '.cortexkit');
+    await fs.rm(path.join(linked, 'magic-context.jsonc'));
+    await fs.symlink(userFile, path.join(linked, 'magic-context.json'));
+    const { projects } = await readUserConfig(paths);
+    const read = async (name: string) => (await readProjectConfig(paths, projects.find((project) => project.name === name)!.id)).file;
+    const file = await read('without-config');
+    assert.deepEqual([file.state, file.path, file.rows.map((row) => [row.key, row.value])], ['ready', own, [['language', 'es']]]);
+    const refused = await read('linked-file');
+    assert.deepEqual([refused.state, refused.rows], ['refused', []]);
+  });
+
   test('reads a hostile file near the size limit without blocking the service', async () => {
     const { paths, userFile } = await seed();
     for (const [name, content, state] of [

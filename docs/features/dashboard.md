@@ -49,6 +49,8 @@ A turn that began before the loaded steps shows only its loaded steps. Dashboard
 
 **User** shows the user's `~/.config/cortexkit/magic-context.jsonc`. **Projects** lists the project directories that have `.cortexkit/magic-context.jsonc` and shows what each file sets. It is a key and value list under the eight headings of the Magic Context dashboard. A row's description opens when the row is selected. Descriptions come from Magic Context and are in English.
 
+As Magic Context does, both read `magic-context.json` when there is no `magic-context.jsonc`, and the user file is looked for under `XDG_CONFIG_HOME` when that is an absolute path. The older config places that Magic Context still reads before it moves them are not read here.
+
 The User list has every setting of the Magic Context 0.49.167 schema: the value from the file, or **default** with the built-in default, or **not set**. A project list has only what its file sets. The page has no form and no raw file view.
 
 The service parses each file and sends only settings:

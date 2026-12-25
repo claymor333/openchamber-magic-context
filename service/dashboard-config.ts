@@ -202,24 +202,35 @@ const loadFile = async (filePath: string, flags: number): Promise<{ state: Confi
   }
 };
 
-const view = async (filePath: string, flags: number, defaults: boolean): Promise<ConfigFileView> => {
-  const { state, config } = await loadFile(filePath, flags);
-  return { state, path: redactSecretText(filePath), ...config ? rowsOf(config, defaults) : { rows: [], truncated: false } };
+type LoadedFile = { state: ConfigFileState; config: Record<string, unknown> | null; path: string };
+
+/** Magic Context reads `magic-context.json` when there is no `magic-context.jsonc`. */
+const loadEitherName = async (jsonc: string, load: (filePath: string) => Promise<Omit<LoadedFile, 'path'>>): Promise<LoadedFile> => {
+  const first = await load(jsonc);
+  if (first.state === 'absent' && jsonc.endsWith('.jsonc')) {
+    const json = jsonc.slice(0, -1);
+    const second = await load(json);
+    if (second.state !== 'absent') return { ...second, path: json };
+  }
+  return { ...first, path: jsonc };
 };
 
-const projectFile = (directory: string): string => path.join(directory, '.cortexkit', 'magic-context.jsonc');
+const view = ({ state, config, path: filePath }: LoadedFile, defaults: boolean): ConfigFileView =>
+  ({ state, path: redactSecretText(filePath), ...config ? rowsOf(config, defaults) : { rows: [], truncated: false } });
 
 /** A repository must not be able to point its config file at another file through a link. */
-const loadProjectFile = async (directory: string): Promise<{ state: ConfigFileState; config: Record<string, unknown> | null }> => {
-  const file = projectFile(directory);
-  try {
-    await fs.lstat(file);
-    if (await fs.realpath(file) !== projectFile(await fs.realpath(directory))) return { state: 'refused', config: null };
-  } catch (error) {
-    return { state: errorState(error), config: null };
-  }
-  return loadFile(file, constants.O_NOFOLLOW);
-};
+const loadProjectFile = (directory: string): Promise<LoadedFile> => loadEitherName(
+  path.join(directory, '.cortexkit', 'magic-context.jsonc'),
+  async (file) => {
+    try {
+      await fs.lstat(file);
+      if (await fs.realpath(file) !== path.join(await fs.realpath(directory), '.cortexkit', path.basename(file))) return { state: 'refused', config: null };
+    } catch (error) {
+      return { state: errorState(error), config: null };
+    }
+    return loadFile(file, constants.O_NOFOLLOW);
+  },
+);
 
 /** The directories of the known projects that still exist. */
 const projectDirectories = async (paths: ConfigPaths): Promise<string[] | null> => {
@@ -249,7 +260,7 @@ const envelope = (state: 'ready' | 'partial', now: () => Date) => ({ schemaVersi
 
 export const readUserConfig = async (paths: ConfigPaths, now = () => new Date()): Promise<ConfigOverview> => {
   // A user may link their own file, so links are followed here.
-  const user = await view(paths.magicContextUserConfig ?? '', 0, true);
+  const user = view(await loadEitherName(paths.magicContextUserConfig ?? '', (file) => loadFile(file, 0)), true);
   const directories = await projectDirectories(paths);
   const projects: ConfigOverview['projects'] = [];
   for (const directory of directories ?? []) {
@@ -272,9 +283,8 @@ export const readProjectConfig = async (paths: ConfigPaths, id: string, now = ()
   const directory = directories?.find((candidate) => projectId(candidate) === id);
   let file: ConfigFileView = { state: 'absent', path: '', rows: [], truncated: false };
   if (directory) {
-    const { state, config } = await loadProjectFile(directory);
     // Only what the project sets. Unset settings come from the user file or the defaults.
-    file = { state, path: redactSecretText(projectFile(directory)), ...config ? rowsOf(config, false) : { rows: [], truncated: false } };
+    file = view(await loadProjectFile(directory), false);
   }
   return { ...envelope(directories ? 'ready' : 'partial', now), project: id, file };
 };

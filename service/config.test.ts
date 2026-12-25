@@ -6,6 +6,8 @@ import path from 'node:path';
 import { configFilePath, defaultDataPaths, resolveServiceConfig } from './config.js';
 
 const roots: string[] = [];
+// The cases below expect the home folder unless they set this themselves.
+delete process.env.XDG_CONFIG_HOME;
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
@@ -36,6 +38,30 @@ describe('extension service configuration', () => {
       ],
       magicContextUserConfig: path.join(home, '.config', 'cortexkit', 'magic-context.jsonc'),
     });
+  });
+
+  test('looks for the user file of Magic Context under an absolute XDG_CONFIG_HOME', async () => {
+    const home = await temporaryHome();
+    const temp = path.join(home, 'tmp');
+    const filePath = path.join(home, 'extension-config.json');
+    const userFile = async () => (await resolveServiceConfig({ home, temp, filePath })).paths.magicContextUserConfig;
+    const inHome = path.join(home, '.config', 'cortexkit', 'magic-context.jsonc');
+    const xdg = path.join(home, 'xdg');
+    try {
+      // With and without a config file of the extension.
+      for (const content of [null, JSON.stringify({ magicContextLogPath: path.join(home, 'mc.log') })]) {
+        if (content) await fs.writeFile(filePath, content);
+        process.env.XDG_CONFIG_HOME = xdg;
+        assert.equal(await userFile(), path.join(xdg, 'cortexkit', 'magic-context.jsonc'));
+        // Magic Context ignores a relative value.
+        process.env.XDG_CONFIG_HOME = 'relative/xdg';
+        assert.equal(await userFile(), inHome);
+        process.env.XDG_CONFIG_HOME = '';
+        assert.equal(await userFile(), inHome);
+      }
+    } finally {
+      delete process.env.XDG_CONFIG_HOME;
+    }
   });
 
   test('moves the storage log fallbacks with a configured storage folder and drops them for a configured log', async () => {

@@ -55,7 +55,7 @@ By default the service reads these paths on the OpenChamber server:
 - Magic Context storage: `~/.local/share/cortexkit/magic-context` (`context.db` and project RPC discovery files below it)
 - OpenCode database: `~/.local/share/opencode/opencode.db` (`message` for OpenCode 1, `session_message` for OpenCode 2)
 - Magic Context log: the newest of `${TMPDIR}/opencode2/magic-context/magic-context.log`, `${TMPDIR}/opencode/magic-context/magic-context.log`, and the fallback files `<storage>/logs/opencode2/magic-context.log` and `<storage>/logs/opencode/magic-context.log`, where `<storage>` is the Magic Context storage folder. Only files that the service account owns count. A configured `magicContextLogPath` replaces this list.
-- Magic Context configuration, for the Config view: `~/.config/cortexkit/magic-context.jsonc` and `.cortexkit/magic-context.jsonc` in each project directory that OpenCode knows
+- Magic Context configuration, for the Config view: `~/.config/cortexkit/magic-context.jsonc` and `.cortexkit/magic-context.jsonc` in each project directory that OpenCode knows. `magic-context.json` is read where there is no `.jsonc` file, and an absolute `XDG_CONFIG_HOME` replaces `~/.config` for the user file.
 
 For non-default locations, create this server-side file:
 

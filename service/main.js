@@ -2099,7 +2099,10 @@ var logFallbacks = (storageDir, temp) => [
   path.join(storageDir, "logs", "opencode2", "magic-context.log"),
   path.join(storageDir, "logs", "opencode", "magic-context.log")
 ];
-var userConfigIn = (home) => path.join(home, ".config", "cortexkit", "magic-context.jsonc");
+var userConfigIn = (home) => {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home, ".config"), "cortexkit", "magic-context.jsonc");
+};
 var defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()) => {
   const magicContextStorageDir = path.join(home, ".local", "share", "cortexkit", "magic-context");
   return {
@@ -4462,22 +4465,27 @@ var loadFile = async (filePath, flags) => {
     });
   }
 };
-var view = async (filePath, flags, defaults) => {
-  const { state, config } = await loadFile(filePath, flags);
-  return { state, path: redactSecretText(filePath), ...config ? rowsOf(config, defaults) : { rows: [], truncated: false } };
+var loadEitherName = async (jsonc, load) => {
+  const first = await load(jsonc);
+  if (first.state === "absent" && jsonc.endsWith(".jsonc")) {
+    const json = jsonc.slice(0, -1);
+    const second = await load(json);
+    if (second.state !== "absent")
+      return { ...second, path: json };
+  }
+  return { ...first, path: jsonc };
 };
-var projectFile = (directory) => path4.join(directory, ".cortexkit", "magic-context.jsonc");
-var loadProjectFile = async (directory) => {
-  const file = projectFile(directory);
+var view = ({ state, config, path: filePath }, defaults) => ({ state, path: redactSecretText(filePath), ...config ? rowsOf(config, defaults) : { rows: [], truncated: false } });
+var loadProjectFile = (directory) => loadEitherName(path4.join(directory, ".cortexkit", "magic-context.jsonc"), async (file) => {
   try {
     await fs3.lstat(file);
-    if (await fs3.realpath(file) !== projectFile(await fs3.realpath(directory)))
+    if (await fs3.realpath(file) !== path4.join(await fs3.realpath(directory), ".cortexkit", path4.basename(file)))
       return { state: "refused", config: null };
   } catch (error) {
     return { state: errorState(error), config: null };
   }
   return loadFile(file, constants.O_NOFOLLOW);
-};
+});
 var projectDirectories = async (paths) => {
   const { value } = await readBoth(paths, (magicContext, openCode) => {
     const found = new Set;
@@ -4506,7 +4514,7 @@ var projectDirectories = async (paths) => {
 var projectId = (directory) => createHash3("sha256").update(directory).digest("hex").slice(0, 16);
 var envelope = (state, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state });
 var readUserConfig = async (paths, now = () => new Date) => {
-  const user = await view(paths.magicContextUserConfig ?? "", 0, true);
+  const user = view(await loadEitherName(paths.magicContextUserConfig ?? "", (file) => loadFile(file, 0)), true);
   const directories = await projectDirectories(paths);
   const projects = [];
   for (const directory of directories ?? []) {
@@ -4529,8 +4537,7 @@ var readProjectConfig = async (paths, id, now = () => new Date) => {
   const directory = directories?.find((candidate) => projectId(candidate) === id);
   let file = { state: "absent", path: "", rows: [], truncated: false };
   if (directory) {
-    const { state, config } = await loadProjectFile(directory);
-    file = { state, path: redactSecretText(projectFile(directory)), ...config ? rowsOf(config, false) : { rows: [], truncated: false } };
+    file = view(await loadProjectFile(directory), false);
   }
   return { ...envelope(directories ? "ready" : "partial", now), project: id, file };
 };

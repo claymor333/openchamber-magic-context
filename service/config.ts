@@ -38,7 +38,11 @@ const logFallbacks = (storageDir: string, temp: string): string[] => [
   path.join(storageDir, 'logs', 'opencode', 'magic-context.log'),
 ];
 
-const userConfigIn = (home: string): string => path.join(home, '.config', 'cortexkit', 'magic-context.jsonc');
+/** Where Magic Context looks: XDG_CONFIG_HOME when it is absolute, else `.config` in the home folder. */
+const userConfigIn = (home: string): string => {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home, '.config'), 'cortexkit', 'magic-context.jsonc');
+};
 
 export const defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()): DataPaths => {
   const magicContextStorageDir = path.join(home, '.local', 'share', 'cortexkit', 'magic-context');
