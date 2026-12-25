@@ -30,4 +30,9 @@ export const memoryStyles = `
 .mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: top; }
 .mcp .kv-table td:first-child { color: var(--text-secondary); padding-right: 12px; white-space: nowrap; width: 1%; }
 .mcp .mcp-memory-full { background: var(--bg-base); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; font-family: var(--mono-font); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
+.mcp .memory-mural-section { padding: 0 20px 12px; }
+.mcp .mcp-mural { margin-top: 6px; padding: 12px; }
+.mcp .mcp-mural-image { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: var(--radius-sm); }
+.mcp .mcp-mural .card-meta { margin-top: 8px; }
+@media (max-width: 540px) { .mcp .memory-mural-section { padding-left: 10px; padding-right: 10px; } }
 `;

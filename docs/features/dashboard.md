@@ -71,6 +71,8 @@ The search box takes text or a memory's number, such as **#42**, which then come
 
 Selecting a memory opens a panel with all of its text, its category, status, source, importance, scope, and project, how often it was seen and retrieved, when it was first and last seen, created, and changed, whether it has an embedding, and which memories were merged into it. **✕ Close**, a click beside the panel, or Escape closes it. The panel reads nothing of its own.
 
+When the project has a memory mural, it is above the search box with the time it was made and its token estimate, and its heading closes and opens it. The picture is not shown when a memory on it has a hidden credential, when it cannot be checked against the current memories, or when it is too large; the section then says which. The dashboard shows it in each of these cases.
+
 Memory text is read only while the tab is open. Selecting another tab or leaving the project or the page removes it. This tab does not edit: the dashboard's checkboxes, bulk actions, and the panel's edit, archive, and delete controls are not here.
 
 ## Cache

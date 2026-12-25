@@ -7,6 +7,7 @@ import { copy } from './copy.js';
 import { append, button, node, replaceKeepingFocus } from './dom.js';
 import { createPaged, type Paged } from './paged.js';
 import { memoryPanel } from './memory-detail.js';
+import { createMural } from './memory-mural.js';
 import type { ProjectTabFactory } from './project-tab.js';
 import { createResource } from './resource.js';
 import { emptyState } from './session-part.js';
@@ -62,7 +63,8 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   const overlay = node('div');
   let opened: MemoryRecord | null = null;
   let drawn = '';
-  element.append(filters, results, overlay);
+  const mural = createMural(page, project.identity);
+  element.append(mural.element, filters, results, overlay);
   const query = (): Record<string, string> => ({ project: project.identity, status, ...search ? { search } : {} });
   /** One list for each category on screen, each read on its own. */
   const lists = new Map<string, Paged<MemoryRecord, Memories>>();
@@ -211,14 +213,16 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     element,
     styles: memoryStyles,
     // The read time line takes the first one, so the one that was read longest ago goes first.
-    resources: () => [stats, ...lists.values()].sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
+    resources: () => [stats, mural.resource, ...lists.values()].sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
     render: () => {
+      mural.render();
       renderFilters();
       replaceKeepingFocus(results, ...content());
       renderPanel();
     },
     leave: () => {
       clearTimeout(timer);
+      mural.leave();
       stats.reset();
       forget();
       // As in the dashboard, the next visit starts without filters.

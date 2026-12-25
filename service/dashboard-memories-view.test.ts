@@ -28,6 +28,7 @@ export const openMemories = async (answers: Answers = {}, before: (view: Awaited
     if (answers[path]) return answers[path]!(query);
     if (path === '/dashboard/projects') return { ...envelope, cards: [project], truncated: false };
     if (path === '/dashboard/sessions') return sessions;
+    if (path === '/dashboard/memories/mural') return { ...envelope, mural: null };
     if (path === '/dashboard/memories/stats') return statsOf({ NAMING: 1, CONSTRAINTS: 2, ARCHITECTURE: 0 });
     if (path === '/dashboard/memories') {
       return pageOf(query.category === 'NAMING' ? [memory(3, { category: 'NAMING' })] : [memory(2), memory(1)]);
@@ -265,6 +266,49 @@ describe('dashboard memories', () => {
     await view.click('project-tab:sessions');
     await view.click('project-tab:memories');
     assert.equal(view.byClass('slide-panel').length, 0);
+  });
+
+  const muralOf = (over: object | null = {}) => ({
+    ...envelope,
+    mural: over && { renderedAt: hoursAgo(5), tokenEstimate: 1521, width: 1024, height: 768, byteLength: 8, png: 'iVBORw0KGgo=', withheld: null, ...over },
+  });
+  const images = (view: Awaited<ReturnType<typeof openMemories>>) => view.byTag('img');
+
+  test('shows the project\'s mural above the list, with when it was made and its size in tokens', async () => {
+    const view = await openMemories({ '/dashboard/memories/mural': (query) => (assert.equal(query.project, 'git:abc1234'), muralOf()) });
+    const [image] = images(view);
+    assert.equal((image as unknown as { src: string }).src, 'data:image/png;base64,iVBORw0KGgo=');
+    assert.equal((image as unknown as { alt: string }).alt, 'Memory mural');
+    assert.match(view.text(), /^.*Memory mural ▾ Rendered .+ · 1,521 token estimate/);
+    assert.equal(view.byFocus('memory-mural')!.getAttribute('aria-expanded'), 'true');
+    await view.click('memory-mural');
+    assert.equal(images(view).length, 0);
+    assert.equal(view.byFocus('memory-mural')!.getAttribute('aria-expanded'), 'false');
+    await view.click('memory-mural');
+    assert.equal(images(view).length, 1);
+    await view.click('project-tab:sessions');
+    assert.equal(images(view).length, 0);
+    assert.equal(view.view.resources().every((resource) => !JSON.stringify(resource.data ?? null).includes('iVBOR')), true);
+  });
+
+  for (const [withheld, reason] of [
+    ['hidden_secret', 'It is held back because a memory on it has a hidden credential.'],
+    ['unchecked', 'It is held back because it cannot be checked against the current memories.'],
+    ['too_large', 'It is too large to show.'],
+    ['not_png', ''],
+  ]) {
+    test(`shows no picture when the reader withholds it as ${withheld}`, async () => {
+      const view = await openMemories({ '/dashboard/memories/mural': () => muralOf({ png: null, withheld }) });
+      assert.equal(images(view).length, 0);
+      assert.ok(view.text().includes(`Mural image is unavailable.${reason ? ` ${reason}` : ''} Rendered`), view.text());
+    });
+  }
+
+  test('shows no mural section for a project without one, and says so when it cannot be read', async () => {
+    const none = await openMemories({ '/dashboard/memories/mural': () => muralOf(null) });
+    assert.doesNotMatch(none.text(), /Memory mural/);
+    const failed = await openMemories({ '/dashboard/memories/mural': () => null });
+    assert.match(failed.text(), /Memory mural ▾ Mural image is unavailable\./);
   });
 
   for (const [name, leave] of [
