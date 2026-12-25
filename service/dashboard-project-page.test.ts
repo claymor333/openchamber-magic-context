@@ -11,6 +11,7 @@ import { primersCopy } from '../dashboard/copy-primers.js';
 import { projectsCopy } from '../dashboard/copy-projects.js';
 import { sessionsCopy } from '../dashboard/copy-sessions.js';
 import { sharedCopy } from '../dashboard/copy-shared.js';
+import { workspacesCopy } from '../dashboard/copy-workspaces.js';
 import { openPage } from './dashboard-page-harness.js';
 import { card as found, compartmentPage, detail, sessions } from './dashboard-session-harness.js';
 import { envelope, openView, type Ask } from './dashboard-view-harness.js';
@@ -164,7 +165,7 @@ describe('dashboard project page', () => {
 
   // Two files with one key would overwrite each other's text without a type error.
   test('gives every text its own key', () => {
-    const files = [sharedCopy, projectsCopy, sessionsCopy, cacheCopy, directivesCopy, configCopy, logsCopy, memoriesCopy, dreamerCopy, primersCopy];
+    const files = [sharedCopy, projectsCopy, sessionsCopy, cacheCopy, directivesCopy, configCopy, logsCopy, memoriesCopy, dreamerCopy, primersCopy, workspacesCopy];
     const keys = files.flatMap((file) => Object.keys(file.en));
     assert.deepEqual(keys.filter((key, index) => keys.indexOf(key) !== index), []);
   });
