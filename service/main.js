@@ -255,6 +255,7 @@ var cardSummary = (events) => {
 };
 
 // service/dashboard-db.ts
+import { statSync } from "node:fs";
 import { stat as stat2 } from "node:fs/promises";
 
 // service/diagnostics.ts
@@ -2652,46 +2653,70 @@ var readBoth = async (paths, read) => {
     openCode.database.close();
   }
 };
+var IDLE_CLOSE_MS = 15000;
+var PARTS = ["", "-wal", "-shm"];
 var connections = new Map;
+var idle;
 var drop = (filePath) => {
   connections.get(filePath)?.database.close();
   connections.delete(filePath);
 };
-var fileAt = async (filePath) => {
+var closeWhenIdle = () => {
+  clearTimeout(idle);
+  idle = setTimeout(() => [...connections.keys()].forEach(drop), IDLE_CLOSE_MS);
+  idle.unref?.();
+};
+var identity = (found) => `${found.dev}:${found.ino}`;
+var filesAt = async (filePath) => {
   try {
-    const found = await stat2(filePath);
-    return { file: `${found.dev}:${found.ino}` };
-  } catch (error) {
-    return { state: error.code === "ENOENT" ? "missing" : "error" };
+    const files = await Promise.all(PARTS.map((part) => stat2(filePath + part).then(identity, (error) => {
+      if (error.code === "ENOENT")
+        return null;
+      throw error;
+    })));
+    return files[0] ? { files } : { state: "missing" };
+  } catch {
+    return { state: "error" };
   }
 };
+var replaced = (kept, files) => kept.files.some((known, part) => known !== null && known !== files[part]);
 var readBothKept = async (paths, read) => {
   const sqlite = await loadSqlite();
   if (!sqlite)
     return { state: "unsupported", value: null };
   const wanted = [paths.openCodeDatabase, paths.magicContextDatabase];
-  const files = await Promise.all(wanted.map(fileAt));
+  const found = await Promise.all(wanted.map(filesAt));
   const databases = [];
   try {
     for (const [index, filePath] of wanted.entries()) {
-      const found = files[index];
-      if ("state" in found) {
+      const now = found[index];
+      if ("state" in now) {
         drop(filePath);
-        return { state: found.state, value: null };
+        return { state: now.state, value: null };
       }
-      if (connections.get(filePath)?.file !== found.file) {
+      let kept = connections.get(filePath);
+      if (!kept || replaced(kept, now.files)) {
         drop(filePath);
-        const database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-        connections.set(filePath, { file: found.file, database });
-        database.exec("PRAGMA query_only = ON");
+        kept = { database: new sqlite.DatabaseSync(filePath, { readOnly: true }), files: now.files };
+        connections.set(filePath, kept);
+        kept.database.exec("PRAGMA query_only = ON");
       }
-      databases.push(connections.get(filePath).database);
+      databases.push(kept.database);
     }
     const value = read(databases[1], databases[0]);
+    for (const filePath of wanted) {
+      const kept = connections.get(filePath);
+      kept.files = kept.files.map((known, part) => {
+        const created = known === null ? statSync(filePath + PARTS[part], { throwIfNoEntry: false }) : undefined;
+        return created ? identity(created) : known;
+      });
+    }
     return value === null ? { state: "unsupported", value: null } : { state: "ready", value };
   } catch {
     wanted.forEach(drop);
     return { state: "error", value: null };
+  } finally {
+    closeWhenIdle();
   }
 };
 var hasColumns = (columns, ...wanted) => wanted.every((column) => columns.has(column));
@@ -4372,7 +4397,7 @@ var CONFIG_GROUPS = new Set(["mural", "historian", "historian.permission", "hist
 
 // service/dashboard-projects.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync as statSync2 } from "node:fs";
 import path3 from "node:path";
 var MAX_CARDS = 200;
 var identityOfStored = (value) => /^(git|dir):/.test(value) ? value : `dir:${createHash2("md5").update(path3.resolve(value)).digest("hex").slice(0, 12)}`;
@@ -4401,7 +4426,7 @@ var workspaceNames = (magicContext) => {
 };
 var isMainCheckout = (directory) => {
   try {
-    return statSync(path3.join(directory, ".git")).isDirectory();
+    return statSync2(path3.join(directory, ".git")).isDirectory();
   } catch {
     return false;
   }
