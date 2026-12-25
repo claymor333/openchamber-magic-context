@@ -125,6 +125,19 @@ export const databaseDiagnosticsSchema = z.object({
 });
 export type DatabaseDiagnostics = z.infer<typeof databaseDiagnosticsSchema>;
 
+// Values that Magic Context saved in its database, used when live RPC is unavailable.
+export const savedSidebarSchema = z.object({
+  source: z.literal('magic-context-db'),
+  savedAt: z.nullable(z.string()),
+  systemPromptTokens: z.nullable(z.number()),
+  conversationTokens: z.nullable(z.number()),
+  toolCallTokens: z.nullable(z.number()),
+  compartmentInProgress: z.nullable(z.boolean()),
+  cacheTtl: z.nullable(z.string()),
+  lastDreamerRunAt: z.nullable(z.string()),
+});
+export type SavedSidebar = z.infer<typeof savedSidebarSchema>;
+
 export const snapshotDtoSchema = z.object({
   schemaVersion: z.literal(2),
   observedAt: z.string(),
@@ -136,6 +149,7 @@ export const snapshotDtoSchema = z.object({
     logTail: providerStatusSchema,
   }),
   liveSidebar: z.nullable(liveSidebarSchema),
+  savedSidebar: z.nullable(savedSidebarSchema),
   database: databaseDiagnosticsSchema,
 });
 export type SnapshotDto = z.infer<typeof snapshotDtoSchema>;

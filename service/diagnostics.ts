@@ -9,6 +9,7 @@ import type {
   DatabaseDiagnostics,
   DiagnosticsResponse,
   ProviderStatus,
+  SavedSidebar,
   SourceId,
   SourceState,
 } from '../shared.js';
@@ -34,6 +35,7 @@ type ContextDatabaseResult = {
   context: DatabaseDiagnostics['magicContext']['context'];
   causes: Map<string, CacheCause>;
   transformDecisionsCapability: ProviderStatus['capabilities'][number]['state'];
+  saved?: SavedSidebar | null;
 };
 
 const sqliteNumberSchema = z.union([
@@ -168,6 +170,50 @@ const usageFromContextDb = (database: DatabaseSyncType, sessionId: string | null
   };
 };
 
+// The project a session belongs to, as Magic Context recorded it.
+const projectIdentity = (database: DatabaseSyncType, sessionId: string): string | null => {
+  const columns = tableColumns(database, 'session_projects');
+  if (!columns.has('session_id') || !columns.has('project_path')) return null;
+  const row = database.prepare('SELECT project_path FROM session_projects WHERE session_id = ? LIMIT 1').get(sessionId);
+  return stringValue(row?.project_path);
+};
+
+const savedSessionColumns = [
+  'last_response_time', 'system_prompt_tokens', 'conversation_tokens', 'tool_call_tokens', 'compartment_in_progress', 'cache_ttl',
+] as const;
+
+// Only the named columns are read; the cached history and memory blocks are never selected.
+const savedFromContextDb = (database: DatabaseSyncType, sessionId: string | null): SavedSidebar | null => {
+  if (!sessionId) return null;
+  const columns = tableColumns(database, 'session_meta');
+  const selected = savedSessionColumns.filter((column) => columns.has(column));
+  const harnessFilter = columns.has('harness') ? ` AND harness IN (${OPENCODE_HARNESSES.map(() => '?').join(', ')})` : '';
+  const row = columns.has('session_id') && selected.length
+    ? database.prepare(`SELECT ${selected.map(quoteIdentifier).join(', ')} FROM session_meta WHERE session_id = ?${harnessFilter} LIMIT 1`)
+      .get(sessionId, ...(harnessFilter ? OPENCODE_HARNESSES : []))
+    : undefined;
+  // Zero means that no response has been recorded, so the token columns hold no measurement.
+  const savedAt = (finiteNumber(row?.last_response_time) ?? 0) > 0 ? timestamp(row?.last_response_time) : null;
+  const tokens = (value: SQLOutputValue | undefined): number | null => savedAt ? finiteNumber(value) : null;
+  const inProgress = finiteNumber(row?.compartment_in_progress);
+  const cacheTtl = stringValue(row?.cache_ttl);
+  const project = projectIdentity(database, sessionId);
+  const taskColumns = tableColumns(database, 'task_schedule_state');
+  const lastRun = project && taskColumns.has('project_path') && taskColumns.has('last_run_at')
+    ? finiteNumber(database.prepare('SELECT MAX(last_run_at) AS last_run_at FROM task_schedule_state WHERE project_path = ?').get(project)?.last_run_at)
+    : null;
+  return {
+    source: 'magic-context-db',
+    savedAt,
+    systemPromptTokens: tokens(row?.system_prompt_tokens),
+    conversationTokens: tokens(row?.conversation_tokens),
+    toolCallTokens: tokens(row?.tool_call_tokens),
+    compartmentInProgress: inProgress === null ? null : inProgress !== 0,
+    cacheTtl: cacheTtl && /^(never|\d{1,6}\s*(ms|s|m|h|d))$/i.test(cacheTtl) ? cacheTtl : null,
+    lastDreamerRunAt: lastRun ? timestamp(lastRun) : null,
+  };
+};
+
 const contextDatabase = async (filePath: string, sessionId: string | null, messageIds: string[], sqlite: SqliteModule | null): Promise<ContextDatabaseResult> => {
   if (!sqlite) return { state: 'unsupported', counts: null, context: null, causes: new Map(), transformDecisionsCapability: 'unsupported' };
   const pathState = await fileState(filePath);
@@ -184,6 +230,7 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
       sessionNotes: tables.has('notes') ? countRows(database, 'notes', sessionId) : null,
     };
     const context = usageFromContextDb(database, sessionId);
+    const saved = savedFromContextDb(database, sessionId);
     const causes = readDecisionCauses(database, sessionId, messageIds);
     const anyTable = COUNT_TABLES.some((table) => tables.has(table)) || tables.has('session_meta');
     let transformDecisionsCapability: ProviderStatus['capabilities'][number]['state'] = 'unsupported';
@@ -199,6 +246,7 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
       counts,
       context,
       causes,
+      saved,
       transformDecisionsCapability,
     };
   } catch {
@@ -347,6 +395,7 @@ export const readDatabaseProviders = async ({
   now?: () => Date;
 }): Promise<{
   database: DatabaseDiagnostics;
+  saved: SavedSidebar | null;
   magicContextStatus: ProviderStatus;
   openCodeStatus: ProviderStatus;
 }> => {
@@ -375,6 +424,7 @@ export const readDatabaseProviders = async ({
     { id: 'db.assistant-usage', state: openCode.state === 'ready' ? 'available' : openCode.state === 'partial' ? 'partial' : openCode.state === 'unsupported' ? 'unsupported' : 'unavailable' },
   ]);
   return {
+    saved: contextWithCauses.saved ?? null,
     database: {
       magicContext: {
         counts: contextWithCauses.counts,
@@ -428,6 +478,7 @@ export const buildSnapshot = async ({
         logTail: logStatus,
       },
       liveSidebar: null,
+      savedSidebar: null,
       database: emptyDatabaseDiagnostics(),
     };
   }
@@ -449,6 +500,7 @@ export const buildSnapshot = async ({
       logTail: logStatus,
     },
     liveSidebar: live.sidebar,
+    savedSidebar: live.sidebar ? null : databases.saved,
     database: databases.database,
   };
 };

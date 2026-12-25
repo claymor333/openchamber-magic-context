@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { projectHash } from './magic-context-rpc.js';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -149,6 +152,86 @@ describe('read-only database providers and normalized snapshots', () => {
     const result = await readDatabaseProviders({ sessionId: 'ses_fixture', paths: fixtureDataPaths(root, databases) });
     assert.equal(result.database.magicContext.context?.inputTokens, 210_000);
     assert.equal(result.database.openCode.cacheEvents[0]?.cause, 'materialized');
+  });
+
+  const addSavedValues = (databasePath: string): void => {
+    const db = new DatabaseSync(databasePath);
+    db.exec(`
+      ALTER TABLE session_meta ADD COLUMN system_prompt_tokens INTEGER;
+      ALTER TABLE session_meta ADD COLUMN conversation_tokens INTEGER;
+      ALTER TABLE session_meta ADD COLUMN tool_call_tokens INTEGER;
+      ALTER TABLE session_meta ADD COLUMN compartment_in_progress INTEGER;
+      ALTER TABLE session_meta ADD COLUMN cache_ttl TEXT;
+      ALTER TABLE session_meta ADD COLUMN last_response_time INTEGER;
+      ALTER TABLE session_meta ADD COLUMN cached_m0_bytes BLOB;
+      ALTER TABLE session_meta ADD COLUMN cached_m1_bytes BLOB;
+      CREATE TABLE session_projects (session_id TEXT, harness TEXT, project_path TEXT);
+      CREATE TABLE task_schedule_state (project_path TEXT, task TEXT, last_run_at INTEGER);
+      UPDATE session_meta SET system_prompt_tokens = 9000, conversation_tokens = 23000, tool_call_tokens = 95000,
+        compartment_in_progress = 1, cache_ttl = '5m', last_response_time = 1790000000000,
+        cached_m0_bytes = 'SECRET-BLOCK', cached_m1_bytes = 'SECRET-BLOCK';
+      INSERT INTO session_projects VALUES ('ses_fixture', 'opencode', 'git:fixture');
+      INSERT INTO task_schedule_state VALUES ('git:fixture', 'verify', 1790000100000), ('git:fixture', 'curate', 1790000050000), ('git:other', 'curate', 1799999999999);
+    `);
+    db.close();
+  };
+
+  const snapshotFor = (root: string, databases: FixtureDatabasePaths, directory: string | null = null) => buildSnapshot({
+    sessionId: 'ses_fixture', directory, paths: fixtureDataPaths(root, databases), logStatus: sourceStatus('magic-context-log'),
+  });
+
+  test('reads the saved sidebar values when live RPC is unavailable and never reads the cached blocks', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    addSavedValues(databases.magicContext);
+    const snapshot = await snapshotFor(root, databases);
+    assert.deepEqual(snapshot.savedSidebar, {
+      source: 'magic-context-db',
+      savedAt: new Date(1790000000000).toISOString(),
+      systemPromptTokens: 9000,
+      conversationTokens: 23000,
+      toolCallTokens: 95000,
+      compartmentInProgress: true,
+      cacheTtl: '5m',
+      lastDreamerRunAt: new Date(1790000100000).toISOString(),
+    });
+    assert.equal(JSON.stringify(snapshot).includes('SECRET-BLOCK'), false);
+    assert.deepEqual(parseDiagnosticsResponse(JSON.stringify(snapshot))?.savedSidebar, snapshot.savedSidebar);
+  });
+
+  test('leaves saved sidebar values unavailable instead of zero when the schema lacks them', async () => {
+    const root = await temporaryRoot();
+    const snapshot = await snapshotFor(root, createDatabases(root));
+    assert.deepEqual(snapshot.savedSidebar, {
+      source: 'magic-context-db', savedAt: null, systemPromptTokens: null, conversationTokens: null,
+      toolCallTokens: null, compartmentInProgress: null, cacheTtl: null, lastDreamerRunAt: null,
+    });
+  });
+
+  test('uses live RPC data instead of saved values when it is available', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    addSavedValues(databases.magicContext);
+    const directory = path.join(root, 'project');
+    await fs.mkdir(directory);
+    const rpc = http.createServer((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(request.url === '/health' ? { ok: true, pid: 4242 } : { sessionId: 'ses_fixture', inputTokens: 5 }));
+    });
+    await new Promise<void>((resolve) => rpc.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const discovery = path.join(root, 'rpc', projectHash(directory));
+      await fs.mkdir(discovery, { recursive: true });
+      await fs.writeFile(path.join(discovery, 'port-4242.json'), JSON.stringify({
+        port: (rpc.address() as AddressInfo).port, pid: 4242, started_at: 1, token: 'a'.repeat(64),
+      }));
+      const snapshot = await snapshotFor(root, databases, directory);
+      assert.equal(snapshot.liveSidebar?.usage.inputTokens, 5);
+      assert.equal(snapshot.savedSidebar, null);
+    } finally {
+      rpc.closeAllConnections();
+      await new Promise<void>((resolve) => rpc.close(() => resolve()));
+    }
   });
 
   test('does not return other sessions cache events when no session is selected', async () => {

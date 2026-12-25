@@ -25,7 +25,8 @@ type CopyKey =
   | 'noCacheEvents' | 'noStreamEvents' | 'databaseMissing' | 'schemaPartial' | 'sqliteUnsupported' | 'logMissing'
   | 'readFailure' | 'dataSourceNote' | 'remoteNote' | 'updatedAt' | 'level' | 'input' | 'total' | 'lastKnown'
   | 'emergency' | 'threshold' | 'materialized' | 'compaction' | 'cacheCause' | 'unknownCause' | 'cacheCategory'
-  | 'streamCategory' | 'historianCategory' | 'dreamerCategory' | 'transformCategory' | 'progress' | 'running' | 'idle' | 'transformError';
+  | 'streamCategory' | 'historianCategory' | 'dreamerCategory' | 'transformCategory' | 'progress' | 'running' | 'idle' | 'transformError'
+  | 'savedValue' | 'savedNote' | 'conversationSaved' | 'cacheTtl';
 
 type Locale = 'en' | 'es' | 'fr' | 'de' | 'ja' | 'ko' | 'pl' | 'pt-BR' | 'tr' | 'uk' | 'zh-CN' | 'zh-TW';
 type Copy = Record<CopyKey, string>;
@@ -56,6 +57,8 @@ const messages = {
     emergency: 'Emergency', threshold: 'Threshold', materialized: 'Materialized', compaction: 'Compaction',
     cacheCause: 'Cache decision', unknownCause: 'Other decision', cacheCategory: 'Cache', streamCategory: 'Stream event',
     historianCategory: 'Historian', dreamerCategory: 'Dreamer', transformCategory: 'Transform', progress: 'Progress', transformError: 'Error detected',
+    savedValue: 'saved', savedNote: 'Values marked saved come from the Magic Context database (magic-context-db). They date from the last response of this session.',
+    conversationSaved: 'Conversation, with the history and memory text that Magic Context adds', cacheTtl: 'Cache TTL',
   },
   es: {
     subtitle: 'Contexto de OpenCode', sidebar: 'Barra lateral', diagnostics: 'Diagnósticos', refresh: 'Actualizar', refreshing: 'Actualizando',
@@ -80,6 +83,8 @@ const messages = {
     emergency: 'Emergencia', threshold: 'Umbral', materialized: 'Materializado', compaction: 'Compactación',
     cacheCause: 'Decisión de caché', unknownCause: 'Otra decisión', cacheCategory: 'Caché', streamCategory: 'Evento del flujo',
     historianCategory: 'Historial', dreamerCategory: 'Dreamer', transformCategory: 'Transformación', progress: 'Progreso', transformError: 'Error detectado',
+    savedValue: 'guardado', savedNote: 'Los valores marcados como guardados proceden de la base de datos de Magic Context (magic-context-db). Son de la última respuesta de esta sesión.',
+    conversationSaved: 'Conversación, con el texto de historial y memoria que añade Magic Context', cacheTtl: 'TTL de caché',
   },
   fr: {
     subtitle: 'Contexte OpenCode', sidebar: 'Volet latéral', diagnostics: 'Diagnostics', refresh: 'Actualiser', refreshing: 'Actualisation',
@@ -104,6 +109,8 @@ const messages = {
     emergency: 'Urgence', threshold: 'Seuil', materialized: 'Matérialisé', compaction: 'Compaction',
     cacheCause: 'Décision du cache', unknownCause: 'Autre décision', cacheCategory: 'Cache', streamCategory: 'Événement du flux',
     historianCategory: 'Historique', dreamerCategory: 'Dreamer', transformCategory: 'Transformation', progress: 'Progression', transformError: 'Erreur détectée',
+    savedValue: 'enregistré', savedNote: 'Les valeurs marquées « enregistré » viennent de la base Magic Context (magic-context-db). Elles datent de la dernière réponse de cette session.',
+    conversationSaved: 'Conversation, avec le texte d’historique et de mémoire ajouté par Magic Context', cacheTtl: 'TTL du cache',
   },
   de: {
     subtitle: 'OpenCode-Kontext', sidebar: 'Seitenleiste', diagnostics: 'Diagnose', refresh: 'Aktualisieren', refreshing: 'Wird aktualisiert',
@@ -128,6 +135,8 @@ const messages = {
     emergency: 'Notfall', threshold: 'Schwellenwert', materialized: 'Materialisiert', compaction: 'Komprimierung',
     cacheCause: 'Cache-Entscheidung', unknownCause: 'Andere Entscheidung', cacheCategory: 'Cache', streamCategory: 'Stream-Ereignis',
     historianCategory: 'Historie', dreamerCategory: 'Dreamer', transformCategory: 'Transformation', progress: 'Fortschritt', transformError: 'Fehler erkannt',
+    savedValue: 'gespeichert', savedNote: 'Als gespeichert markierte Werte stammen aus der Magic-Context-Datenbank (magic-context-db). Sie entsprechen dem Stand der letzten Antwort dieser Sitzung.',
+    conversationSaved: 'Unterhaltung, mit dem von Magic Context ergänzten Verlaufs- und Erinnerungstext', cacheTtl: 'Cache-TTL',
   },
   ja: {
     subtitle: 'OpenCode コンテキスト', sidebar: 'サイドバー', diagnostics: '診断', refresh: '更新', refreshing: '更新中',
@@ -152,6 +161,8 @@ const messages = {
     emergency: '緊急', threshold: 'しきい値', materialized: '具体化', compaction: '圧縮',
     cacheCause: 'キャッシュ判定', unknownCause: 'その他の判定', cacheCategory: 'キャッシュ', streamCategory: 'ストリームイベント',
     historianCategory: '履歴管理', dreamerCategory: 'Dreamer', transformCategory: '変換', progress: '進行状況', transformError: 'エラーを検出',
+    savedValue: '保存値', savedNote: '保存値と表示された値は Magic Context データベース（magic-context-db）のもので、このセッションの直近の応答時点の値です。',
+    conversationSaved: '会話（Magic Context が追加する履歴とメモリの文章を含む）', cacheTtl: 'キャッシュ TTL',
   },
   ko: {
     subtitle: 'OpenCode 컨텍스트', sidebar: '사이드바', diagnostics: '진단', refresh: '새로고침', refreshing: '새로고침 중',
@@ -176,6 +187,8 @@ const messages = {
     emergency: '긴급', threshold: '임계값', materialized: '구체화됨', compaction: '압축',
     cacheCause: '캐시 결정', unknownCause: '기타 결정', cacheCategory: '캐시', streamCategory: '스트림 이벤트',
     historianCategory: '히스토리언', dreamerCategory: 'Dreamer', transformCategory: '변환', progress: '진행 상황', transformError: '오류 감지됨',
+    savedValue: '저장됨', savedNote: '저장됨으로 표시된 값은 Magic Context 데이터베이스(magic-context-db)에서 가져오며 이 세션의 마지막 응답 시점 값입니다.',
+    conversationSaved: '대화(Magic Context가 추가하는 기록 및 메모리 텍스트 포함)', cacheTtl: '캐시 TTL',
   },
   pl: {
     subtitle: 'Kontekst OpenCode', sidebar: 'Panel boczny', diagnostics: 'Diagnostyka', refresh: 'Odśwież', refreshing: 'Odświeżanie',
@@ -200,6 +213,8 @@ const messages = {
     emergency: 'Awaryjne', threshold: 'Próg', materialized: 'Zmaterializowane', compaction: 'Kompaktowanie',
     cacheCause: 'Decyzja pamięci podręcznej', unknownCause: 'Inna decyzja', cacheCategory: 'Pamięć podręczna', streamCategory: 'Zdarzenie strumienia',
     historianCategory: 'Historian', dreamerCategory: 'Dreamer', transformCategory: 'Transformacja', progress: 'Postęp', transformError: 'Wykryto błąd',
+    savedValue: 'zapisane', savedNote: 'Wartości oznaczone jako zapisane pochodzą z bazy Magic Context (magic-context-db). Są z ostatniej odpowiedzi w tej sesji.',
+    conversationSaved: 'Rozmowa wraz z tekstem historii i pamięci dodawanym przez Magic Context', cacheTtl: 'TTL pamięci podręcznej',
   },
   'pt-BR': {
     subtitle: 'Contexto do OpenCode', sidebar: 'Barra lateral', diagnostics: 'Diagnósticos', refresh: 'Atualizar', refreshing: 'Atualizando',
@@ -224,6 +239,8 @@ const messages = {
     emergency: 'Emergência', threshold: 'Limite', materialized: 'Materializado', compaction: 'Compactação',
     cacheCause: 'Decisão do cache', unknownCause: 'Outra decisão', cacheCategory: 'Cache', streamCategory: 'Evento do fluxo',
     historianCategory: 'Histórico', dreamerCategory: 'Dreamer', transformCategory: 'Transformação', progress: 'Progresso', transformError: 'Erro detectado',
+    savedValue: 'salvo', savedNote: 'Os valores marcados como salvos vêm do banco do Magic Context (magic-context-db). Eles são da última resposta desta sessão.',
+    conversationSaved: 'Conversa, com o texto de histórico e memória que o Magic Context adiciona', cacheTtl: 'TTL do cache',
   },
   tr: {
     subtitle: 'OpenCode bağlamı', sidebar: 'Kenar çubuğu', diagnostics: 'Tanılama', refresh: 'Yenile', refreshing: 'Yenileniyor',
@@ -248,6 +265,8 @@ const messages = {
     emergency: 'Acil', threshold: 'Eşik', materialized: 'Gerçekleştirildi', compaction: 'Sıkıştırma',
     cacheCause: 'Önbellek kararı', unknownCause: 'Diğer karar', cacheCategory: 'Önbellek', streamCategory: 'Akış olayı',
     historianCategory: 'Geçmiş', dreamerCategory: 'Dreamer', transformCategory: 'Dönüştürme', progress: 'İlerleme', transformError: 'Hata algılandı',
+    savedValue: 'kayıtlı', savedNote: 'Kayıtlı olarak işaretlenen değerler Magic Context veritabanından (magic-context-db) gelir ve bu oturumun son yanıtına aittir.',
+    conversationSaved: 'Konuşma, Magic Context’in eklediği geçmiş ve bellek metniyle birlikte', cacheTtl: 'Önbellek TTL',
   },
   uk: {
     subtitle: 'Контекст OpenCode', sidebar: 'Бічна панель', diagnostics: 'Діагностика', refresh: 'Оновити', refreshing: 'Оновлення',
@@ -272,6 +291,8 @@ const messages = {
     emergency: 'Аварійне', threshold: 'Поріг', materialized: 'Матеріалізовано', compaction: 'Стиснення',
     cacheCause: 'Рішення кешу', unknownCause: 'Інше рішення', cacheCategory: 'Кеш', streamCategory: 'Подія потоку',
     historianCategory: 'Історія', dreamerCategory: 'Dreamer', transformCategory: 'Перетворення', progress: 'Прогрес', transformError: 'Виявлено помилку',
+    savedValue: 'збережено', savedNote: 'Значення з позначкою «збережено» взяті з бази Magic Context (magic-context-db) і відповідають останній відповіді цього сеансу.',
+    conversationSaved: 'Розмова разом із текстом історії та пам’яті, який додає Magic Context', cacheTtl: 'TTL кешу',
   },
   'zh-CN': {
     subtitle: 'OpenCode 上下文', sidebar: '侧边栏', diagnostics: '诊断', refresh: '刷新', refreshing: '正在刷新',
@@ -296,6 +317,8 @@ const messages = {
     emergency: '紧急', threshold: '阈值', materialized: '已物化', compaction: '压缩',
     cacheCause: '缓存决策', unknownCause: '其他决策', cacheCategory: '缓存', streamCategory: '流事件',
     historianCategory: '历史记录', dreamerCategory: 'Dreamer', transformCategory: '转换', progress: '进度', transformError: '检测到错误',
+    savedValue: '已保存', savedNote: '标记为已保存的值来自 Magic Context 数据库（magic-context-db），为本会话最后一次回复时的值。',
+    conversationSaved: '对话（含 Magic Context 添加的历史与记忆文本）', cacheTtl: '缓存 TTL',
   },
   'zh-TW': {
     subtitle: 'OpenCode 脈絡', sidebar: '側邊欄', diagnostics: '診斷', refresh: '重新整理', refreshing: '正在重新整理',
@@ -320,6 +343,8 @@ const messages = {
     emergency: '緊急', threshold: '閾值', materialized: '已具體化', compaction: '壓縮',
     cacheCause: '快取判斷', unknownCause: '其他判斷', cacheCategory: '快取', streamCategory: '串流事件',
     historianCategory: '歷史記錄', dreamerCategory: 'Dreamer', transformCategory: '轉換', progress: '進度', transformError: '偵測到錯誤',
+    savedValue: '已儲存', savedNote: '標示為已儲存的值來自 Magic Context 資料庫（magic-context-db），為本工作階段最後一次回覆時的值。',
+    conversationSaved: '對話（含 Magic Context 加入的歷史與記憶文字）', cacheTtl: '快取 TTL',
   },
 } satisfies Record<Locale, Copy>;
 
@@ -381,6 +406,22 @@ const dateText = (value: string | null | undefined): string => {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date);
+};
+
+const savedTimeText = (value: string | null | undefined): string => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const day: Intl.DateTimeFormatOptions = date.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' };
+  return ` ${new Intl.DateTimeFormat(locale, { ...day, hour: '2-digit', minute: '2-digit' }).format(date)}`;
+};
+
+const ttlText = (milliseconds: number): string => {
+  if (milliseconds < 0) return 'never';
+  for (const [unit, size] of [['d', 86_400_000], ['h', 3_600_000], ['m', 60_000], ['s', 1_000]] as const) {
+    if (milliseconds >= size && milliseconds % size === 0) return `${milliseconds / size}${unit}`;
+  }
+  return `${milliseconds}ms`;
 };
 
 const node = (tag: keyof HTMLElementTagNameMap, className = '', text = ''): HTMLElement => {
@@ -485,20 +526,25 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
   appendRow(usage, t('cacheRead'), numberText(latest?.cacheRead));
   appendRow(usage, t('cacheWrite'), numberText(latest?.cacheWrite));
   const composition = live?.composition;
-  appendRow(usage, t('system'), numberText(composition?.systemPromptTokens));
-  appendRow(usage, t('conversation'), numberText(composition?.conversationTokens));
+  const saved = live ? null : data?.savedSidebar;
+  const savedMark = saved ? ` · ${t('savedValue')}${savedTimeText(saved.savedAt)}` : '';
+  const savedTokens = (value: number | null | undefined): string => value === null || value === undefined ? '—' : `${numberText(value)}${savedMark}`;
+  appendRow(usage, t('system'), saved ? savedTokens(saved.systemPromptTokens) : numberText(composition?.systemPromptTokens));
+  appendRow(usage, saved ? t('conversationSaved') : t('conversation'), saved ? savedTokens(saved.conversationTokens) : numberText(composition?.conversationTokens));
   appendRow(usage, t('memories'), numberText(composition?.memoryTokens));
-  appendRow(usage, t('toolCalls'), numberText(composition?.toolCallTokens));
+  appendRow(usage, t('toolCalls'), saved ? savedTokens(saved.toolCallTokens) : numberText(composition?.toolCallTokens));
   appendRow(usage, t('toolDefinitions'), numberText(composition?.toolDefinitionTokens));
+  if (saved) usage.append(node('div', 'mc-muted', t('savedNote')));
   if (!live || data?.sources.liveRpc.state === 'partial' || data?.sources.liveRpc.state === 'unsupported') {
     usage.append(node('div', 'mc-panel-note', t('liveBreakdownUnavailable')));
   }
 
   const historian = appendSection(container, t('historian'));
   appendRow(historian, t('compartments'), numberText(live?.counts.compartments ?? metadata?.counts?.compartments));
-  appendRow(historian, t('historian'), live?.activity.historianRunning === null || !live
+  const historianRunning = live ? live.activity.historianRunning : saved?.compartmentInProgress ?? null;
+  appendRow(historian, t('historian'), historianRunning === null
     ? t('unavailable')
-    : live.activity.historianRunning ? t('running') : t('idle'));
+    : `${historianRunning ? t('running') : t('idle')}${savedMark}`);
 
   const memory = appendSection(container, t('memorySection'));
   appendProviderStatus(memory, data?.sources.magicContextDatabase);
@@ -513,15 +559,20 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
   appendRow(dreamer, t('dreamer'), live?.activity.dreamerRunning === null || !live
     ? t('unavailable')
     : live.activity.dreamerRunning ? t('running') : t('idle'));
-  appendRow(dreamer, t('updatedAt'), live?.activity.lastDreamerRunAt === null || !live
-    ? '—'
-    : dateText(new Date(live.activity.lastDreamerRunAt).toISOString()));
+  const liveDreamerRun = live?.activity.lastDreamerRunAt;
+  appendRow(dreamer, t('updatedAt'), liveDreamerRun !== null && liveDreamerRun !== undefined
+    ? dateText(new Date(liveDreamerRun).toISOString())
+    : saved?.lastDreamerRunAt ? `${savedTimeText(saved.lastDreamerRunAt).trim()} · ${t('savedValue')}` : '—');
 
   const stats = appendSection(container, t('stats'));
   appendRow(stats, t('lastInputTokens'), numberText(inputTokens));
   appendRow(stats, t('threshold'), live?.cache.thresholdPercent === null || !live
     ? t('unavailable')
     : `${numberText(live.cache.thresholdPercent)}%`);
+  const liveTtl = live?.cache.ttlMs;
+  appendRow(stats, t('cacheTtl'), liveTtl !== null && liveTtl !== undefined
+    ? ttlText(liveTtl)
+    : saved?.cacheTtl ? `${saved.cacheTtl}${savedMark}` : '—');
 
   const transform = appendSection(container, t('transformCategory'));
   const transformStatus = live?.transform.hasLastError === null || !live
@@ -698,6 +749,9 @@ const mergeSnapshot = (previous: DiagnosticsResponse | null, next: DiagnosticsRe
       || hasPreservedValue(current.cache, old.cache)
       || (current.transform.recomp === null && old.transform.recomp !== null && capabilityIsPartial(next.sources.liveRpc, 'rpc.transform-status'));
     merged.liveSidebar = { usage, composition, counts, activity, transform, cache } as LiveSidebar;
+  }
+  if (!next.savedSidebar && !merged.liveSidebar && ['error', 'missing', 'unsupported'].includes(next.sources.magicContextDatabase.state)) {
+    merged.savedSidebar = previous.savedSidebar;
   }
   if (liveUsedPrevious) merged.sources.liveRpc = staleStatus(next.sources.liveRpc, previous.sources.liveRpc);
 
