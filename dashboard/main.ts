@@ -2,10 +2,11 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
 import { localeFor, type Locale } from '../command-view.js';
-import { cacheEventsSchema, cacheSessionsSchema, directivesSchema, parseDto, projectsSchema, statusSchema, type CacheEvent, type CacheEvents, type CacheSessions, type Directives, type Projects } from '../dashboard-shared.js';
+import { cacheEventsSchema, cacheSessionsSchema, configSchema, projectConfigSchema, type ConfigOverview, type ProjectConfig, directivesSchema, parseDto, projectsSchema, statusSchema, type CacheEvent, type CacheEvents, type CacheSessions, type Directives, type Projects } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus } from './dom.js';
 import { createResource, type Resource } from './resource.js';
+import { renderConfigFile, renderConfigProjects } from './view-config.js';
 import { renderCacheCards, renderSession, sessionTitle } from './view-cache.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
 import { renderProjects } from './view-projects.js';
@@ -162,6 +163,62 @@ const cacheView = (): View => {
   return view;
 };
 
+const configView = (): View => {
+  let target: 'user' | 'projects' = 'user';
+  let selected = '';
+  let drawn = '';
+  const element = node('div', 'mc-view');
+  const content = node('div', 'mc-view');
+  const overview = createResource(() => get('/dashboard/config'), (body) => parseDto(configSchema, body), () => renderActive());
+  const project = createResource(
+    () => get('/dashboard/config/project', { id: selected }),
+    (body) => parseDto(projectConfigSchema, body),
+    () => renderActive(),
+  );
+
+  const choose = (next: 'user' | 'projects') => {
+    target = next;
+    renderActive();
+  };
+  const userChoice = button('mc-choice', '', 'config-user', () => choose('user'));
+  const projectsChoice = button('mc-choice', '', 'config-projects', () => choose('projects'));
+  element.append(append(node('div', 'mc-choices'), userChoice, projectsChoice), content);
+
+  const select = (id: string): void => {
+    if (id === selected) return;
+    selected = id;
+    project.reset();
+    renderActive();
+    void project.reload();
+  };
+
+  const render = (): void => {
+    const t = copy[locale];
+    userChoice.textContent = t.configUser;
+    projectsChoice.textContent = t.configProjects;
+    userChoice.setAttribute('aria-pressed', String(target === 'user'));
+    projectsChoice.setAttribute('aria-pressed', String(target === 'projects'));
+    const data = overview.data as ConfigOverview | null;
+    const file = (project.data as ProjectConfig | null)?.file;
+    // Redrawn only on a change, so that an open description stays open.
+    const signature = JSON.stringify([locale, target, selected, data && { ...data, observedAt: '' }, file ?? null]);
+    if (signature === drawn) return;
+    drawn = signature;
+    if (!data) return replaceKeepingFocus(content);
+    if (target === 'user') return replaceKeepingFocus(content, renderConfigFile(data.user, locale));
+    replaceKeepingFocus(content, renderConfigProjects(data, selected, locale, select), ...selected && file ? [renderConfigFile(file, locale)] : []);
+  };
+
+  return {
+    id: 'config',
+    label: () => copy[locale].tabConfig,
+    element,
+    resources: () => target === 'projects' && selected ? [overview, project] : [overview],
+    refreshMs: null,
+    render,
+  };
+};
+
 const directivesView = (): View => {
   let filter: DirectiveFilter = 'all';
   const element = node('div', 'mc-view');
@@ -176,7 +233,7 @@ const directivesView = (): View => {
   return { id: 'directives', label: () => copy[locale].tabDirectives, element, resources: () => [resource], refreshMs: null, render };
 };
 
-const views: View[] = [projectsView(), cacheView(), directivesView()];
+const views: View[] = [projectsView(), cacheView(), directivesView(), configView()];
 let active = views[0]!;
 let loadedAt = 0;
 let timer = 0;

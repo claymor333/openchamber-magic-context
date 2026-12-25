@@ -45,6 +45,25 @@ The rules are those of the Magic Context dashboard v0.20.0:
 
 A turn that began before the loaded steps shows only its loaded steps.
 
+## Config
+
+**User** shows the user's `~/.config/cortexkit/magic-context.jsonc`. **Projects** lists the project directories that have `.cortexkit/magic-context.jsonc` and shows what each file sets. It is a key and value list under the eight headings of the Magic Context dashboard. A row's description opens when the row is selected. Descriptions come from Magic Context and are in English.
+
+The User list has every setting of the Magic Context 0.49.167 schema: the value from the file, or **default** with the built-in default, or **not set**. A project list has only what its file sets. The page has no form and no raw file view.
+
+The service parses each file and sends only settings:
+
+- Comments never leave.
+- A setting that the schema does not have shows its name, and its value is hidden. Below an unknown object, nothing is listed.
+- A key named like a secret, such as `api_key` or `token`, shows only **set, hidden**.
+- `{env:NAME}` and `{file:path}` references show as written. They are never resolved.
+- An `endpoint` or `url` shows its origin, and its path only when that is `/v1`.
+- Other text goes through credential redaction.
+
+A file that cannot be parsed, or is larger than 256 KiB, shows that and nothing else. A project file is not read when it or its `.cortexkit` folder is a symbolic link. The user's own file may be a link.
+
+The settings table is `service/config-settings.ts`. After a Magic Context upgrade, generate it again with `node scripts/generate-config-settings.mjs <magic-context.schema.json> <version>`. Until then, a new setting shows as unknown.
+
 ## User directives
 
 The view shows the global directives that Magic Context learned about the user (`user_memories`): full text, status, promotion time, source candidate IDs, and creation time, newest first, with an All / Active / Dismissed filter. Below them are the candidates (`user_memory_candidates`) with their session and compartment range.
@@ -58,6 +77,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
+| Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |
 | Directives, candidates | newest 500 of each, and at most 5,000,000 characters of text. The counts stay exact, and the page says when the list is cut. |
 
 ## Credential redaction

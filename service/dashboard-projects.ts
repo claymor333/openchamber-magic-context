@@ -48,7 +48,7 @@ const isMainCheckout = (directory: string): boolean => {
 };
 
 /** The directory that names a project: a main checkout first, then the shortest path. */
-const representative = (directories: Set<string>): string => {
+export const representative = (directories: Set<string>): string => {
   let best = '';
   let bestIsMain = false;
   for (const directory of directories) {

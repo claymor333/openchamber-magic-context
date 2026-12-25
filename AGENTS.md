@@ -21,6 +21,7 @@
 - Keep credentials in the service. Bind local integrations to loopback, validate the discovered Magic Context instance before use, and allowlist read-only operations. Never expose tokens to the panel or accept arbitrary RPC methods, paths, or URLs from it.
 - Keep the Sidebar, Diagnostics, and command-result views metadata-only: parse and allowlist fields before display, and never forward raw logs, conversation text, or memory contents to them.
 - Dashboard views may show memory contents, user directives and their candidates, and raw log text, because the user approved this. Load that text only for the view that the user opens. Never put it in notifications, the extension's own logs, or model input.
+- Config views show a parsed copy with secrets hidden, never the raw file. Session titles are metadata. From message rows, read only IDs, times, and token, model, agent and finish fields.
 - Never read conversation text from session storage for display. Log lines can contain fragments of it. Hide credentials and config secrets in every view.
 - Keep all reads bounded and read-only.
 - Make event collection incremental and bounded. Define cursor, deduplication, restart, rotation, and gap behavior; do not create an unbounded duplicate history. Refresh only while the panel needs the data.

@@ -1,5 +1,6 @@
 // The fixed read-only routes of the dashboard page. No route accepts a path.
 import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
+import { readProjectConfig, readUserConfig } from './dashboard-config.js';
 import { readDashboardStatus, readDirectives } from './dashboard-directives.js';
 import { readProjects } from './dashboard-projects.js';
 import type { ServiceConfig } from './config.js';
@@ -26,6 +27,12 @@ const routes: Record<string, Route> = {
     },
     required: ['session'],
     read: (config, query) => readCacheEvents(config.paths, query.session!, Number(query.limit ?? CACHE_WINDOWS[0])),
+  },
+  '/dashboard/config': { params: {}, read: (config) => readUserConfig(config.paths) },
+  '/dashboard/config/project': {
+    params: { id: (value) => /^[a-f0-9]{16}$/.test(value) },
+    required: ['id'],
+    read: (config, query) => readProjectConfig(config.paths, query.id!),
   },
   '/dashboard/directives': { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) },
 };

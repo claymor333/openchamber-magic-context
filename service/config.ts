@@ -13,6 +13,8 @@ export type DataPaths = {
   magicContextLog: string;
   /** Other default log places. Absent when a log path is configured. */
   magicContextLogFallbacks?: string[];
+  /** The user's magic-context.jsonc. */
+  magicContextUserConfig?: string;
 };
 
 export type ServiceConfig = {
@@ -36,6 +38,8 @@ const logFallbacks = (storageDir: string, temp: string): string[] => [
   path.join(storageDir, 'logs', 'opencode', 'magic-context.log'),
 ];
 
+const userConfigIn = (home: string): string => path.join(home, '.config', 'cortexkit', 'magic-context.jsonc');
+
 export const defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()): DataPaths => {
   const magicContextStorageDir = path.join(home, '.local', 'share', 'cortexkit', 'magic-context');
   return {
@@ -44,6 +48,7 @@ export const defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()): DataP
     openCodeDatabase: path.join(home, '.local', 'share', 'opencode', 'opencode.db'),
     magicContextLog: logIn(path.join(temp, 'opencode')),
     magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp),
+    magicContextUserConfig: userConfigIn(home),
   };
 };
 
@@ -126,6 +131,7 @@ export const resolveServiceConfig = async ({
       openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
       magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
       ...(overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) }),
+      magicContextUserConfig: userConfigIn(home),
     },
     state: Object.keys(decoded as Record<string, unknown>).length ? 'configured' : 'default',
   };

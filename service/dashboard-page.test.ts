@@ -5,6 +5,7 @@ import { supportedLocales } from '../command-view.js';
 import { copy } from '../dashboard/copy.js';
 import { createResource } from '../dashboard/resource.js';
 import { renderCacheCards, renderSession, renderTimeline } from '../dashboard/view-cache.js';
+import { renderConfigFile, renderConfigProjects } from '../dashboard/view-config.js';
 import { renderDirectives } from '../dashboard/view-directives.js';
 import { renderProjects } from '../dashboard/view-projects.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
@@ -158,6 +159,33 @@ describe('dashboard cache view', () => {
     assert.match(bars[2]!.getAttribute('aria-label')!, /Context reclaimed/);
     bars[1]!.emit('click');
     assert.equal(shown, 'm2');
+  });
+});
+
+describe('dashboard config view', () => {
+  const fake = (element: HTMLElement) => element as unknown as FakeElement;
+
+  test('lists settings under their headings, with hidden and default values marked', () => {
+    const row = (key: string, extra: Record<string, unknown>) => ({ key, group: 'memory' as const, show: 'value' as const, value: null, about: null, ...extra });
+    const view = fake(renderConfigFile({
+      state: 'ready', path: '/home/x/.config/cortexkit/magic-context.jsonc', truncated: false,
+      rows: [row('embedding.model', { value: '<b>m</b>' }), row('embedding.api_key', { show: 'set' }), row('memory.enabled', { show: 'default', value: 'true', group: 'memory' })],
+    }, 'en'));
+    assert.ok(view.find((element) => element.textContent === 'Memory & search'));
+    assert.ok(view.find((element) => element.textContent === '<b>m</b>'));
+    assert.match(view.text, /embedding\.api_key set, hidden/);
+    assert.match(view.text, /memory\.enabled true default/);
+    assert.equal(view.find((element) => element.textContent === 'General'), undefined);
+    assert.match(fake(renderConfigFile({ state: 'refused', path: '', rows: [], truncated: false }, 'en')).text, /symbolic link/);
+  });
+
+  test('opens a project and says how many have a file', () => {
+    let chosen = '';
+    const view = fake(renderConfigProjects({ projects: [{ id: 'abc', name: 'one', path: '/p/one', state: 'cannot_parse' }], projectCount: 5, truncated: false }, '', 'en', (id) => { chosen = id; }));
+    assert.match(view.text, /1 of 5/);
+    assert.match(view.text, /cannot be parsed/);
+    view.find((element) => element.tagName === 'button')!.emit('click');
+    assert.equal(chosen, 'abc');
   });
 });
 

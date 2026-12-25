@@ -34,6 +34,7 @@ describe('extension service configuration', () => {
         path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', 'opencode2', 'magic-context.log'),
         path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', 'opencode', 'magic-context.log'),
       ],
+      magicContextUserConfig: path.join(home, '.config', 'cortexkit', 'magic-context.jsonc'),
     });
   });
 
