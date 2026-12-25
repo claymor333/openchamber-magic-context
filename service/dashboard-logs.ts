@@ -16,19 +16,30 @@ const PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERRO
 
 type Header = { at: string; level: string | null; session: string | null; message: string };
 
-const sessionId = (value: string | undefined): string | null => /(ses_[A-Za-z0-9_-]{1,80})$/.exec(value ?? '')?.[1] ?? null;
+// The ID of a session of any harness: `ses_…` of OpenCode, a UUID of Pi and Oh My Pi.
+const SESSION_ID = /^[A-Za-z0-9_.-]{1,128}$/;
+
+/** The session that a value names. `keep`: the value is not an ID, so it stays in the message. */
+const sessionOf = (value: string): { session: string | null; keep: boolean } => {
+  if (!value || value === 'global') return { session: null, keep: false };
+  return SESSION_ID.test(value) ? { session: value, keep: false } : { session: null, keep: true };
+};
 
 const header = (line: string): Header | null => {
   const plain = PLAIN.exec(line);
   if (plain) {
     const rest = plain[3]!.replace(/^magic-context +/, '');
-    const bound = /^session=(\S+) +(.*)$/.exec(rest);
-    return { at: plain[1]!, level: plain[2]!.toLowerCase(), session: sessionId(bound?.[1]), message: bound ? bound[2]! : rest };
+    const bound = /^session=(\S*)(?: +(.*))?$/.exec(rest);
+    // The value is `<issuer>:<id>`.
+    const { session, keep } = sessionOf(bound ? bound[1]!.slice(bound[1]!.indexOf(':') + 1) : '');
+    return { at: plain[1]!, level: plain[2]!.toLowerCase(), session, message: bound && !keep ? bound[2] ?? '' : rest };
   }
   const bracket = BRACKET.exec(line);
   if (!bracket) return null;
-  const bound = /^\[magic-context\](?:\[([^\]]{0,90})\])? ?(.*)$/.exec(bracket[2]!);
-  return { at: bracket[1]!, level: null, session: sessionId(bound?.[1]), message: bound ? bound[2]! : bracket[2]! };
+  const bound = /^\[magic-context\](?:\[([^\]]*)\])? ?(.*)$/.exec(bracket[2]!);
+  const { session, keep } = sessionOf(bound?.[1]?.trim() ?? '');
+  const message = !bound ? bracket[2]! : keep ? bracket[2]!.slice('[magic-context]'.length) : bound[2]!;
+  return { at: bracket[1]!, level: null, session, message };
 };
 
 /** The rules of the Magic Context dashboard v0.20.0. */
@@ -76,13 +87,15 @@ type Found = { raw: Raw; identity: string; key: string };
 const finish = ({ raw, key }: Found): LogEntry => {
   // Redaction first, so that the cut cannot leave half of a credential that no rule knows.
   const text = redactSecretText(raw.lines.join('\n').replace(/\n+$/, ''));
+  // An ID with the form of a credential is shown nowhere.
+  const id = raw.header?.session ?? null;
   return {
     id: raw.offset,
     key,
     at: raw.header?.at ?? null,
     level: raw.header?.level ?? null,
     component: component(raw.header?.message ?? ''),
-    session: raw.header?.session ?? null,
+    session: id !== null && redactSecretText(id) === id ? id : null,
     text: text.slice(0, MAX_ENTRY_CHARS),
     truncated: text.length > MAX_ENTRY_CHARS,
   };

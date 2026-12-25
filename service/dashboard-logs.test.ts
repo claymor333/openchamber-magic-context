@@ -136,3 +136,40 @@ describe('log view', () => {
     }
   });
 });
+
+const UUID = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+// Made up, with the form of a GitHub token.
+const KEY = `ghp_${'Ab1'.repeat(12)}`;
+const shown = async (content: string) => {
+  const logs = await readLogs((await logFile(content)).paths, null);
+  parseDto(logsSchema, JSON.stringify(logs));
+  return { entries: logs.entries.map((entry) => [entry.session, entry.text]), json: JSON.stringify(logs) };
+};
+
+describe('the session of a log entry', () => {
+  test('is every ID that dashboard v0.21.7 keeps, not only one of OpenCode', async () => {
+    const legacy = (session: string, message: string) => `[${at(1)}] [magic-context][${session}] ${message}\n`;
+    const old = (session: string, message: string) => `${at(2)} INFO magic-context session=${session} ${message}\n`;
+    const { entries, json } = await shown(
+      legacy(UUID, 'from Pi') + legacy('global', 'global entry') + legacy('', 'empty value')
+      + legacy('odd id<b>', 'unusual') + legacy('x'.repeat(129), 'too long') + legacy(KEY, 'looks like a credential')
+      + old(`pi:${UUID}`, 'from Pi') + old('global', 'global entry') + old('', 'empty value')
+      + old('pi:odd<id', 'unusual') + old(`pi:${KEY}`, 'looks like a credential'),
+    );
+    assert.deepEqual(entries, [
+      [UUID, 'from Pi'],
+      [null, 'global entry'],
+      [null, 'empty value'],
+      // What is not an ID stays in the message, so that nothing is lost.
+      [null, '[odd id<b>] unusual'],
+      [null, `[${'x'.repeat(129)}] too long`],
+      [null, 'looks like a credential'],
+      [UUID, 'from Pi'],
+      [null, 'global entry'],
+      [null, 'empty value'],
+      [null, 'session=pi:odd<id unusual'],
+      [null, 'looks like a credential'],
+    ]);
+    assert.equal(json.includes(KEY), false);
+  });
+});

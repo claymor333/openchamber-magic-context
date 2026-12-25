@@ -5702,19 +5702,27 @@ var FIRST_ENTRIES = 200;
 var MAX_ENTRIES = 500;
 var BRACKET = /^\[(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?)\] ?(.*)$/;
 var PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERROR) +(.*)$/;
-var sessionId = (value) => /(ses_[A-Za-z0-9_-]{1,80})$/.exec(value ?? "")?.[1] ?? null;
+var SESSION_ID = /^[A-Za-z0-9_.-]{1,128}$/;
+var sessionOf = (value) => {
+  if (!value || value === "global")
+    return { session: null, keep: false };
+  return SESSION_ID.test(value) ? { session: value, keep: false } : { session: null, keep: true };
+};
 var header = (line) => {
   const plain = PLAIN.exec(line);
   if (plain) {
     const rest = plain[3].replace(/^magic-context +/, "");
-    const bound = /^session=(\S+) +(.*)$/.exec(rest);
-    return { at: plain[1], level: plain[2].toLowerCase(), session: sessionId(bound?.[1]), message: bound ? bound[2] : rest };
+    const bound = /^session=(\S*)(?: +(.*))?$/.exec(rest);
+    const { session, keep } = sessionOf(bound ? bound[1].slice(bound[1].indexOf(":") + 1) : "");
+    return { at: plain[1], level: plain[2].toLowerCase(), session, message: bound && !keep ? bound[2] ?? "" : rest };
   }
   const bracket = BRACKET.exec(line);
   if (!bracket)
     return null;
-  const bound = /^\[magic-context\](?:\[([^\]]{0,90})\])? ?(.*)$/.exec(bracket[2]);
-  return { at: bracket[1], level: null, session: sessionId(bound?.[1]), message: bound ? bound[2] : bracket[2] };
+  const bound = /^\[magic-context\](?:\[([^\]]*)\])? ?(.*)$/.exec(bracket[2]);
+  const { session, keep } = sessionOf(bound?.[1]?.trim() ?? "");
+  const message = !bound ? bracket[2] : keep ? bracket[2].slice("[magic-context]".length) : bound[2];
+  return { at: bracket[1], level: null, session, message };
 };
 var component = (message) => {
   if (message.startsWith("event "))
@@ -5757,13 +5765,14 @@ var group = (buffer, start, cut) => {
 var finish = ({ raw, key }) => {
   const text = redactSecretText(raw.lines.join(`
 `).replace(/\n+$/, ""));
+  const id = raw.header?.session ?? null;
   return {
     id: raw.offset,
     key,
     at: raw.header?.at ?? null,
     level: raw.header?.level ?? null,
     component: component(raw.header?.message ?? ""),
-    session: raw.header?.session ?? null,
+    session: id !== null && redactSecretText(id) === id ? id : null,
     text: text.slice(0, MAX_ENTRY_CHARS),
     truncated: text.length > MAX_ENTRY_CHARS
   };
