@@ -5,7 +5,7 @@ import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import type { SessionMessages } from '../dashboard-records-shared.js';
 import type { ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
-import { hasColumns, openReadOnly, readFrom } from './dashboard-db.js';
+import { eventLoopTurn, hasColumns, openReadOnly, readFrom } from './dashboard-db.js';
 import { STORES } from './dashboard-sessions.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
@@ -22,6 +22,8 @@ const ROW_BYTES = 64 * 1024;
 /** A longer word at the row limit starts far before the shown characters, so it may stay. */
 const WORD_CHARACTERS = 4096;
 const CHUNK = 50;
+/** Messages whose text one statement reads. Some rows are large. */
+const TEXT_BATCH = 10;
 /** A request passes over at most this many rows without shown text. */
 const SCANNED_ROWS = 2000;
 const YIELD_MS = 10;
@@ -39,7 +41,17 @@ const DATA_TEXT = `CASE
   WHEN json_type(m.data, '$.parts') IS NOT NULL THEN ${listText('$.parts')}
   ELSE '' END`;
 
-const query = (store: Store, older: boolean): string => {
+/** The IDs and places of the next rows from the newest, without any of their data. */
+const rowsQuery = (store: Store, older: boolean): string => {
+  const rows = store.harness === 'opencode2'
+    ? `m.session_id = ? AND m.type NOT IN ('idle', 'agent-switched', 'model-switched', 'location-switched') ${older ? 'AND m.seq < ?' : ''}
+      ORDER BY m.seq DESC`
+    : `m.session_id = ? ${older ? 'AND (m.time_created, m.id) < (?, ?)' : ''} ORDER BY m.time_created DESC, m.id DESC`;
+  return `SELECT m.id AS id, m.${store.harness === 'opencode2' ? 'seq' : 'time_created'} AS position FROM ${store.messages} m WHERE ${rows} LIMIT ${CHUNK}`;
+};
+
+/** Role and text of the given messages of one session. */
+const textQuery = (store: Store): string => {
   const v2 = store.harness === 'opencode2';
   const text = v2
     ? `CASE WHEN m.type = 'user' AND json_type(m.data, '$.content') IS NULL AND json_type(m.data, '$.parts') IS NULL
@@ -49,14 +61,10 @@ const query = (store: Store, older: boolean): string => {
   const role = v2
     ? "CASE WHEN m.type = 'assistant' THEN 'assistant' ELSE 'user' END"
     : "COALESCE(CAST(json_extract(m.data, '$.role') AS TEXT), '')";
-  const rows = v2
-    ? `m.session_id = ? AND m.type NOT IN ('idle', 'agent-switched', 'model-switched', 'location-switched') ${older ? 'AND m.seq < ?' : ''}
-      ORDER BY m.seq DESC`
-    : `m.session_id = ? ${older ? 'AND (m.time_created, m.id) < (?, ?)' : ''} ORDER BY m.time_created DESC, m.id DESC`;
-  return `SELECT id, time, position, role, substr(raw, 1, ${ROW_BYTES}) AS head, length(raw) > ${ROW_BYTES} AS capped FROM (
-    SELECT m.id AS id, m.time_created AS time, ${v2 ? 'm.seq' : 'm.time_created'} AS position, ${role} AS role,
-      CAST(COALESCE(${text}, '') AS BLOB) AS raw
-    FROM ${store.messages} m WHERE ${rows} LIMIT ${CHUNK})`;
+  // `+` keeps SQLite on the ID index, so that no other row of the session is read.
+  return `SELECT id, time, role, substr(raw, 1, ${ROW_BYTES}) AS head, length(raw) > ${ROW_BYTES} AS capped FROM (
+    SELECT m.id AS id, m.time_created AS time, ${role} AS role, CAST(COALESCE(${text}, '') AS BLOB) AS raw
+    FROM ${store.messages} m WHERE m.id IN (SELECT value FROM json_each(?)) AND +m.session_id = ?)`;
 };
 
 const withoutCutWord = (text: string): string => {
@@ -75,9 +83,10 @@ const preview = (head: SQLOutputValue | undefined, capped: boolean): { text: str
   return { text: points.slice(0, CHARACTERS).join(''), cut: capped || points.length > CHARACTERS };
 };
 
+const positionColumn = (store: Store): string => store.harness === 'opencode2' ? 'seq' : 'time_created';
+
 const positionOf = (openCode: DatabaseSync, store: Store, sessionId: string, id: string): Position | null => {
-  const column = store.harness === 'opencode2' ? 'seq' : 'time_created';
-  const row = openCode.prepare(`SELECT ${column} AS position FROM ${store.messages} WHERE id = ? AND session_id = ?`).get(id, sessionId);
+  const row = openCode.prepare(`SELECT ${positionColumn(store)} AS position FROM ${store.messages} WHERE id = ? AND session_id = ?`).get(id, sessionId);
   const position = finiteNumber(row?.position);
   return position === null ? null : [position, id];
 };
@@ -92,9 +101,19 @@ const compartmentRanges = async (paths: Paths, openCode: DatabaseSync, store: St
     hasColumns(tableColumns(magicContext, 'compartments'), 'session_id', 'sequence', 'start_message_id', 'end_message_id')
       ? magicContext.prepare('SELECT sequence, start_message_id AS first, end_message_id AS last FROM compartments WHERE session_id = ? ORDER BY sequence').all(sessionId)
       : null);
-  return value && value.flatMap((row) => {
-    const start = positionOf(openCode, store, sessionId, stringValue(row.first) ?? '');
-    const end = positionOf(openCode, store, sessionId, stringValue(row.last) ?? '');
+  if (!value) return null;
+  const boundaries = value.flatMap((row) => [stringValue(row.first), stringValue(row.last)]).filter((id): id is string => id !== null);
+  const positions = new Map(openCode.prepare(`SELECT id, ${positionColumn(store)} AS position FROM ${store.messages}
+      WHERE id IN (SELECT value FROM json_each(?)) AND +session_id = ?`).all(JSON.stringify(boundaries), sessionId)
+    .map((row) => [stringValue(row.id) ?? '', finiteNumber(row.position)]));
+  const boundary = (value: SQLOutputValue | undefined): Position | null => {
+    const id = stringValue(value) ?? '';
+    const position = positions.get(id) ?? null;
+    return position === null ? null : [position, id];
+  };
+  return value.flatMap((row) => {
+    const start = boundary(row.first);
+    const end = boundary(row.last);
     return start && end ? [{ sequence: finiteNumber(row.sequence) ?? 0, start, end }] : [];
   });
 };
@@ -116,12 +135,22 @@ const readPage = async (openCode: DatabaseSync, store: Store, sessionId: string,
   for (;;) {
     const values: SQLInputValue[] = [sessionId];
     if (from) values.push(...store.harness === 'opencode2' ? [from[0]] : from);
-    const rows = openCode.prepare(query(store, from !== null)).all(...values);
-    for (const [index, row] of rows.entries()) {
-      const id = stringValue(row.id) ?? '';
-      const position: Position = [finiteNumber(row.position) ?? 0, id];
+    const rows = openCode.prepare(rowsQuery(store, from !== null)).all(...values);
+    let texts = new Map<string, Record<string, SQLOutputValue>>();
+    for (const [index, place] of rows.entries()) {
+      if (index % TEXT_BATCH === 0) {
+        await eventLoopTurn();
+        yielded = performance.now();
+        const ids = rows.slice(index, index + TEXT_BATCH).map((next) => stringValue(next.id) ?? '');
+        texts = new Map(openCode.prepare(textQuery(store)).all(JSON.stringify(ids), sessionId).map((row) => [stringValue(row.id) ?? '', row]));
+      }
+      const id = stringValue(place.id) ?? '';
+      const position: Position = [finiteNumber(place.position) ?? 0, id];
       from = position;
       scanned += 1;
+      // Gone: deleted between the two statements.
+      const row = texts.get(id);
+      if (!row) continue;
       const role = stringValue(row.role) ?? '';
       const { text, cut } = preview(row.head, Boolean(row.capped));
       // The dashboard leaves out assistant rows without text, for example bare tool calls.
@@ -140,7 +169,7 @@ const readPage = async (openCode: DatabaseSync, store: Store, sessionId: string,
         return { messages: messages.reverse(), older: more ? id : null };
       }
       if (performance.now() - yielded > YIELD_MS) {
-        await new Promise((resolve) => setImmediate(resolve));
+        await eventLoopTurn();
         yielded = performance.now();
       }
     }

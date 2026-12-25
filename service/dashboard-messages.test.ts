@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sessionMessagesSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { insert, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { insert, removeRoots, temporaryRoot, watchStatements } from './dashboard-fixtures.js';
 import { messageRoutes, readSessionMessages } from './dashboard-messages.js';
 
 afterEach(removeRoots);
@@ -110,6 +110,29 @@ describe('dashboard session messages', () => {
     assert.deepEqual([first.messages.length, first.messages[0].text, first.messages.at(-1).text], [50, 'm11', 'm60']);
     const second = await readSessionMessages(paths, 'ses_a', first.older);
     assert.deepEqual([second.messages.length, second.messages[0].text, second.messages.at(-1).text, second.older], [10, 'm1', 'm10', null]);
+  });
+
+  test('reads the text of at most 10 messages in one statement and lets other work run between them', async () => {
+    const paths = await v2((openCode) => {
+      for (let n = 1; n <= 80; n += 1) add(openCode, 'ses_a', 'user', { text: `m${n}` }, `msg_${n}`);
+    });
+    const watch = watchStatements();
+    const result = await readSessionMessages(paths, 'ses_a').finally(watch.stop);
+    assert.deepEqual([result.messages!.length, result.messages![0]!.text, result.older], [50, 'm31', 'msg_31']);
+    const reads = watch.calls.filter((call) => call.sql.includes('AS head'));
+    assert.deepEqual(reads.map((call) => (JSON.parse(call.values[0] as string) as string[]).length), [10, 10, 10, 10, 10]);
+    assert.ok(reads.every((call, index) => index === 0 || call.turn > reads[index - 1]!.turn), 'no turn between two batches');
+  });
+
+  test('finds the compartment boundaries with one statement', async () => {
+    const paths = await v2((openCode, context) => {
+      for (let n = 1; n <= 40; n += 1) add(openCode, 'ses_a', 'user', { text: `m${n}` }, `msg_${n}`);
+      for (let n = 0; n < 20; n += 1) context.exec(`INSERT INTO compartments VALUES (${n + 1}, 'ses_a', ${n}, 'msg_${2 * n + 1}', 'msg_${2 * n + 2}')`);
+    });
+    const watch = watchStatements();
+    const result = await readSessionMessages(paths, 'ses_a').finally(watch.stop);
+    assert.deepEqual(result.messages!.map((entry) => entry.compartment), Array.from({ length: 40 }, (_, index) => Math.floor(index / 2)));
+    assert.equal(watch.calls.filter((call) => call.sql.includes('AS position') && !call.sql.includes('LIMIT')).length, 1);
   });
 
   test('keeps a credential hidden at the cut position', async () => {
