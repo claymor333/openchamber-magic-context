@@ -287,7 +287,7 @@ describe('dashboard memories', () => {
     const [image] = images(view);
     assert.equal((image as unknown as { src: string }).src, 'data:image/png;base64,iVBORw0KGgo=');
     assert.equal((image as unknown as { alt: string }).alt, 'Memory mural');
-    assert.match(view.text(), /^.*Memory mural ▾ Rendered .+ · 1,521 token estimate/);
+    assert.match(view.text(), /^.*Memory mural ▾ Rendered [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2} · 1,521 token estimate/);
     assert.equal(view.byFocus('memory-mural')!.getAttribute('aria-expanded'), 'true');
     await view.click('memory-mural');
     assert.equal(images(view).length, 0);

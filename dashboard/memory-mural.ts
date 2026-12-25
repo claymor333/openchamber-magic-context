@@ -2,6 +2,7 @@
 // withholds the picture when its cue text may not be shown.
 import { muralSchema, type Mural } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
+import { formatDateTime } from './cache-format.js';
 import { copy } from './copy.js';
 import { append, button, fill, node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
@@ -58,7 +59,7 @@ export const createMural = (page: Page, project: string) => {
     chevron.setAttribute('aria-hidden', 'true');
     append(head, node('span', 'mcp-category-name', t.muralTitle), node('span', 'category-divider'), chevron);
     const card = collapsed ? null : append(node('div', 'card mcp-mural'), picture(), mural ? append(node('div', 'card-meta'),
-      node('span', '', fill(t.muralRendered, { time: mural.renderedAt ? new Date(mural.renderedAt).toLocaleString(locale) : '—' })),
+      node('span', '', fill(t.muralRendered, { time: mural.renderedAt ? formatDateTime(Date.parse(mural.renderedAt), locale) : '—' })),
       node('span', '', '·'),
       node('span', '', fill(t.muralTokens, { count: new Intl.NumberFormat(locale).format(mural.tokenEstimate) }))) : null);
     replaceKeepingFocus(element, head, ...card ? [card] : []);
