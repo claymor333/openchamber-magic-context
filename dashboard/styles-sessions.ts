@@ -76,6 +76,14 @@ export const sessionStyles = `
 .mcp .mcp-legend-row .num { display: flex; gap: 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .mcp .mcp-legend-row.total { border-top: 1px solid var(--border); padding-top: 8px; margin-bottom: 0; font-weight: 600; }
 .mcp .mcp-muted { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.mcp .mcp-message-head { margin-bottom: 6px; flex-wrap: wrap; }
+.mcp .mcp-time { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.mcp .mcp-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; color: var(--text-primary); }
+.mcp .mcp-message-text.other { color: var(--text-secondary); font-style: italic; }
+.mcp .mcp-group { border-left: 3px solid var(--accent); }
+.mcp .mcp-group .mcp-session-title { font-weight: 500; }
+.mcp .mcp-group-hint { display: block; margin-top: 4px; font-size: 11px; font-style: italic; color: var(--text-secondary); }
+.mcp .mcp-older { align-self: center; }
 @media (max-width: 600px) {
   .mcp .filter-bar, .mcp .mcp-tab > .list-gap, .mcp .section-header, .mcp .tab-pills, .mcp .mcp-part, .mcp .mcp-timeline { padding-left: 10px; padding-right: 10px; }
   .mcp .mcp-summary { margin-left: 10px; margin-right: 10px; }

@@ -6,14 +6,24 @@ import type { Locale } from '../command-view.js';
 import { formatDateTime } from './cache-format.js';
 import { copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
-import { createPaged } from './paged.js';
+import { createPaged, type Paged } from './paged.js';
 import { emptyState, waiting, type SessionPartFactory } from './session-part.js';
 import { truncate } from './view-sessions.js';
+import type { Page } from './view.js';
 
 export type Compartment = NonNullable<Compartments['compartments']>[number];
 
 /** Pages of 100. Far more than the longest session of a live store. */
 const PAGES = 20;
+
+export const compartmentList = (page: Page, session: string): Paged<Compartment, Compartments> => createPaged<Compartment, Compartments>({
+  request: (offset) => page.get('/dashboard/sessions/compartments', { session, offset: offset ?? '0' }),
+  parse: (body) => parseDto(compartmentsSchema, body),
+  items: (body) => body.compartments,
+  next: (body, loaded) => body.hasMore ? String(loaded) : null,
+  truncated: (body) => body.truncated,
+  pages: PAGES,
+}, () => page.render());
 const TIERS = ['p1', 'p2', 'p3', 'p4'] as const;
 type Tier = (typeof TIERS)[number];
 
@@ -41,18 +51,9 @@ const dateSpan = (entry: Compartment, locale: Locale): string | null => {
   return created ? fill(copy[locale].compartmentCreated, { date: created }) : null;
 };
 
-export const compartmentsPart: SessionPartFactory = ({ page, session, detail }) => {
+export const compartmentsPart: SessionPartFactory = ({ page, detail, compartments: list }) => {
   let open: number | null = null;
   const tiers = new Map<number, Tier>();
-  const list = createPaged<Compartment, Compartments>({
-    request: (offset) => page.get('/dashboard/sessions/compartments', { session, offset: offset ?? '0' }),
-    parse: (body) => parseDto(compartmentsSchema, body),
-    items: (body) => body.compartments,
-    next: (body, loaded) => body.hasMore ? String(loaded) : null,
-    truncated: (body) => body.truncated,
-    pages: PAGES,
-  }, () => page.render());
-
   const toggle = (id: number): void => {
     open = open === id ? null : id;
     page.render();
@@ -142,7 +143,6 @@ export const compartmentsPart: SessionPartFactory = ({ page, session, detail }) 
     leave: () => {
       open = null;
       tiers.clear();
-      list.reset();
     },
   };
 };

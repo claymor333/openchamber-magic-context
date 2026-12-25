@@ -21,8 +21,8 @@
 - Keep credentials in the service. Bind local integrations to loopback, validate the discovered Magic Context instance before use, and allowlist read-only operations. Never expose tokens to the panel or accept arbitrary RPC methods, paths, or URLs from it.
 - Keep the Sidebar, Diagnostics, and command-result views metadata-only: parse and allowlist fields before display, and never forward raw logs, conversation text, or memory contents to them.
 - Dashboard views may show memory contents, user directives and their candidates, raw log text, compartment summaries, session facts, notes, primers and their candidates, and Dreamer and Historian run output, because the user approved this. Load that text only for the view that the user opens. Never put it in notifications, the extension's own logs, or model input.
-- Config views show a parsed copy with secrets hidden, never the raw file. Session titles are metadata. From message rows, read only IDs, times, and token, model, agent and finish fields.
-- Never read conversation text from session storage for display. Log lines can contain fragments of it. Hide credentials and config secrets in every view.
+- Config views show a parsed copy with secrets hidden, never the raw file. Session titles are metadata; never build a title from message text. From message rows, read only IDs, times, and token, model, agent and finish fields, except as the next rule allows.
+- Read conversation text only for the one session that the user opens in the dashboard's Messages view. Read it in bounded pages, hide credentials in the service before truncation, and keep no copy, cache, or index of it. Never show it in metadata-only views. Log lines can contain fragments of it. Hide credentials and config secrets in every view.
 - Keep all reads bounded and read-only.
 - Make event collection incremental and bounded. Define cursor, deduplication, restart, rotation, and gap behavior; do not create an unbounded duplicate history. Refresh only while the panel needs the data.
 - Represent source, freshness, and availability explicitly. A failed read must not erase the last good result or masquerade as authoritative empty data.

@@ -40,6 +40,8 @@ The controls are a search over title, project name, and ID, which starts 300 ms 
 
 Selecting a session opens it on the whole page, with a back button, the title, a tab for each part, and a card with the harness, project name, and session ID. The part that opens first is **Compartments**: a strip with one bar per compartment, as wide as its share of the messages and colored by its importance, and below it one card per compartment, newest first, with its message range, importance, episode types, and dates. Selecting a card or a bar opens the compartment, where **P1** to **P4** choose the stored text tier. An empty tier shows the next denser one. Each text is cut after 16,000 characters, and the card says so. All compartments are read, up to 2,000.
 
+**Messages** is the only place in the extension that shows conversation text, and only of the session that you opened. It reads the newest 50 messages when you open the tab, and **Load older messages** reads 50 more. Each message has its role, time, ID, and at most 500 characters of text, with credentials hidden before the text is cut. A run of messages that a compartment covers is closed under the compartment's number and title, with the number of messages that were read, and opens on request. Selecting another tab, leaving the session, or leaving the page removes the text, and the next visit reads it again. Nothing keeps it between requests. Unlike dashboard v0.21.7, the text of your own OpenCode 2 messages is shown.
+
 **Facts** lists the session's facts under their categories. **Notes** lists the session's active notes, and then the project's smart notes that are not dismissed, each with its trigger, status, and ready reason. The dashboard's Edit, Delete, and Dismiss buttons are not here.
 
 **Historian** is a table of the session's Historian, editor, and recomp runs, newest first: start, subagent (with **↳** for a child run and a **fallback** badge), provider and model, status, duration, tokens in and out (all four counts in the tooltip), and error. The dashboard shows an error in a card on hover. Here the **!** button opens it in a row below the run, so that touch and keyboard can read it too.
@@ -129,6 +131,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | --- | --- |
 | Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |
 | Session list | every session row of both OpenCode stores; 50 per page. |
+| Messages | pages of 50, 500 characters each. |
 | Compartments, facts, notes | pages of 100, at most 2,000 of each; 16,000 characters per text. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |

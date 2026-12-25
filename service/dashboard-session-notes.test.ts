@@ -24,7 +24,7 @@ const reads = (asked: Ask[]) => asked.map((ask) => `${ask.path.replace('/dashboa
 describe('dashboard session facts and notes', () => {
   test('reads facts and notes only when their tab is selected', async () => {
     const view = await openSession(answers);
-    assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Facts (3)', 'Notes (3)', 'Historian (0)', 'Meta']);
+    assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Messages (7)', 'Facts (3)', 'Notes (3)', 'Historian (0)', 'Meta']);
     view.asked();
     await view.click('part:facts');
     assert.deepEqual(reads(view.asked()), ['facts']);
@@ -59,7 +59,7 @@ describe('dashboard session facts and notes', () => {
       '/dashboard/sessions/facts': () => page('facts', []),
       '/dashboard/sessions/notes': () => page('notes', null, { state: 'unsupported' }),
     });
-    assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Facts (0)', 'Notes (—)', 'Historian (0)', 'Meta']);
+    assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Messages (7)', 'Facts (0)', 'Notes (—)', 'Historian (0)', 'Meta']);
     await view.click('part:facts');
     assert.match(view.text(), /📝 No facts/);
     await view.click('part:notes');

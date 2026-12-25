@@ -21,7 +21,7 @@ describe('dashboard session historian and meta', () => {
   test('shows the parts in the order of the dashboard and reads nothing more for them', async () => {
     const view = await withDetail({ historian: [run(1), run(2)] });
     assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent),
-      ['Compartments (2)', 'Facts (0)', 'Notes (2)', 'Historian (2)', 'Meta']);
+      ['Compartments (2)', 'Messages (7)', 'Facts (0)', 'Notes (2)', 'Historian (2)', 'Meta']);
     view.asked();
     await view.click('part:historian');
     await view.click('part:meta');
@@ -72,7 +72,7 @@ describe('dashboard session historian and meta', () => {
     assert.doesNotMatch(none.text(), /Session ID|overhead/);
 
     const unreadable = await withDetail({ historian: null, overhead: null, unavailable: ['historian', 'meta', 'tokens'] });
-    assert.equal(unreadable.byClass('tab-pill')[3]!.textContent, 'Historian (—)');
+    assert.equal(unreadable.byClass('tab-pill')[4]!.textContent, 'Historian (—)');
     await unreadable.click('part:historian');
     assert.match(unreadable.text(), /Unavailable: this page cannot read the form/);
     assert.doesNotMatch(unreadable.text(), /No historian invocations/);

@@ -1,9 +1,10 @@
 // What the parts of an opened session share. Each part is one file and one entry in `controller-session.ts`.
-import type { SessionDetail } from '../dashboard-records-shared.js';
+import type { Compartments, SessionDetail } from '../dashboard-records-shared.js';
 import type { ReadState } from '../dashboard-shared.js';
 import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
 import { node } from './dom.js';
+import type { Paged } from './paged.js';
 import type { Failure, Resource } from './resource.js';
 import type { Page } from './view.js';
 
@@ -16,6 +17,8 @@ export type PartContext = {
   header: Resource<{ state: ReadState }>;
   /** Null until the header was read, or when there is no such session. */
   detail: () => Detail | null;
+  /** The compartments of the session, which two parts show. */
+  compartments: Paged<NonNullable<Compartments['compartments']>[number], Compartments>;
 };
 
 export type SessionPart = {
@@ -26,6 +29,8 @@ export type SessionPart = {
   /** A strip between the header card and the content. */
   strip?: () => HTMLElement | null;
   render: () => HTMLElement[];
+  /** Called when the user selects another part. A part with conversation text forgets it here. */
+  hide?: () => void;
   /** Forgets everything that the part read. */
   leave: () => void;
 };
