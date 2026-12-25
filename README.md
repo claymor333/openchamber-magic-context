@@ -23,7 +23,7 @@ The extension supports OpenChamber web and desktop. On a phone, the full-screen 
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
 - What the `/ctx-*` commands left in the database, in a Work Status section and in the panel. See [Command results](docs/features/command-results.md).
-- A full-screen **Magic Context** page with six views: projects (each opens to its sessions, memories, Dreamer runs, and primers), workspaces with their members and shared categories, prompt-cache health per session with the causes of cache busts, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
+- A full-screen **Magic Context** page with six views: projects (each opens to its sessions, memories, Dreamer runs, and primers), workspaces with their members and shared categories, prompt-cache health per session of OpenCode, Claude Code, and Codex, with the causes of cache busts in OpenCode sessions, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
 - A notification when a history rebuild or a Dreamer run ends. OpenChamber starts extension notifications muted: turn them on in **Settings → Notifications → Extensions**.
 
 The extension needs OpenChamber 2.10.2 or later. It asks for the service and notification permissions, and its service runs all the time so that it can report ended runs.
@@ -46,7 +46,7 @@ The full-screen page is different. It shows session titles, the compartments, fa
 
 This is not a complete OpenCode or Magic Context event stream. Cache samples are provider-reported snapshots. Durable transform-decision rows omit some defer/cache-hit passes; Rust mode's separate `mc_pass_trace` store is not read by this package, although known `rust pass:` log lines are normalized to metadata; and process-local Historian/Dreamer activity can change between polls. Log parsing is best-effort and reports detected gaps, rotation, truncation, retention, and backpressure; short-lived or unknown-format records may be missed. A tested read-only Rust module-store adapter is separate follow-up work. Complete TypeScript/Rust pass coverage would require a bounded producer event contract from Magic Context, which this project does not modify.
 
-For the Cache view it also reads the session files of Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`), and keeps only IDs, times, folder names, models, token counts, and finish reasons from them.
+For the Cache view it also reads the session files of Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`), and keeps only IDs, times, folder names, models, token counts, and finish reasons from them. The one thing the page stores is the **Show unmanaged** choice of that view, which OpenChamber keeps in its extension storage.
 
 The service does not start the Dashboard binary, call its HTTP server, execute shell commands, or write to either database. SQLite is opened read-only. If `node:sqlite` is unavailable in the server runtime, database providers are marked unsupported while the RPC/log providers can still operate.
 
