@@ -1817,6 +1817,156 @@ var buildSnapshot = async ({
   };
 };
 
+// service/command-outcomes.ts
+var PASS_GAP_MS = 30 * 60000;
+var MAX_RUN_ROWS = 100;
+var MAX_TASKS = 12;
+var MAX_TASKS_JSON = 65536;
+var REBUILD_KINDS = ["recomp", "partial-recomp", "upgrade"];
+var HARNESS_LIST = OPENCODE_HARNESSES.map(() => "?").join(", ");
+var unavailable = () => ({ recomp: null, history: null, dream: null, queuedDrops: null, embedding: null });
+var hasColumns = (database, table, needed) => {
+  const columns = tableColumns(database, table);
+  return needed.every((column) => columns.has(column));
+};
+var historianStatus = (value) => value === "success" || value === "noop" || value === "failed" ? value : null;
+var historianRows = (database, sessionId, kinds) => {
+  const needed = ["session_id", "run_kind", "status", "chunk_start_ordinal", "chunk_end_ordinal", "compartments_produced", "created_at"];
+  if (!hasColumns(database, "historian_runs", needed))
+    return null;
+  const harness = tableColumns(database, "historian_runs").has("harness") ? ` AND harness IN (${HARNESS_LIST})` : "";
+  return database.prepare(`SELECT status, chunk_start_ordinal, chunk_end_ordinal, compartments_produced, created_at FROM historian_runs
+     WHERE session_id = ?${harness} AND run_kind IN (${kinds.map(() => "?").join(", ")})
+     ORDER BY created_at DESC LIMIT ${MAX_RUN_ROWS}`).all(sessionId, ...harness ? OPENCODE_HARNESSES : [], ...kinds);
+};
+var isCompacting = (database, sessionId) => {
+  if (!hasColumns(database, "session_meta", ["session_id", "compartment_in_progress"]))
+    return false;
+  const row = database.prepare("SELECT compartment_in_progress FROM session_meta WHERE session_id = ? LIMIT 1").get(sessionId);
+  return finiteNumber(row?.compartment_in_progress) === 1;
+};
+var rebuildOutcome = (database, sessionId, now) => {
+  const rows = historianRows(database, sessionId, REBUILD_KINDS);
+  if (!rows)
+    return null;
+  const [newest] = rows;
+  if (!newest)
+    return { latest: null };
+  const status = historianStatus(newest.status);
+  const at = timestamp(newest.created_at);
+  if (!status || !at)
+    return null;
+  let first = newest;
+  let sections = finiteNumber(newest.compartments_produced) ?? 0;
+  for (const earlier of rows.slice(1)) {
+    const start = finiteNumber(earlier.chunk_start_ordinal);
+    const end = finiteNumber(earlier.chunk_end_ordinal);
+    const nextStart = finiteNumber(first.chunk_start_ordinal);
+    const gap = (finiteNumber(first.created_at) ?? 0) - (finiteNumber(earlier.created_at) ?? 0);
+    if (start === null || end === null || nextStart === null || start >= nextStart || nextStart > end + 1 || gap > PASS_GAP_MS)
+      break;
+    first = earlier;
+    sections += finiteNumber(earlier.compartments_produced) ?? 0;
+  }
+  const running = status === "success" && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
+  return {
+    latest: {
+      status: running ? "running" : status,
+      sections,
+      fromMessage: finiteNumber(first.chunk_start_ordinal),
+      toMessage: finiteNumber(newest.chunk_end_ordinal),
+      at
+    }
+  };
+};
+var historyOutcome = (database, sessionId) => {
+  const rows = historianRows(database, sessionId, ["incremental"]);
+  if (!rows)
+    return null;
+  const [newest] = rows;
+  if (!newest)
+    return { latest: null };
+  const status = historianStatus(newest.status);
+  const at = timestamp(newest.created_at);
+  return status && at ? { latest: { status, sections: finiteNumber(newest.compartments_produced) ?? 0, at } } : null;
+};
+var taskNames = (value) => {
+  let decoded;
+  try {
+    decoded = JSON.parse(stringValue(value) ?? "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(decoded))
+    return [];
+  return decoded.slice(0, MAX_TASKS).flatMap((task) => {
+    const name = typeof task === "object" && task !== null && "name" in task ? task.name : null;
+    return typeof name === "string" && /^[a-z][a-z-]{0,39}$/.test(name) ? [name] : [];
+  });
+};
+var dreamOutcome = (database, sessionId) => {
+  const needed = ["project_path", "finished_at", "tasks_json", "tasks_succeeded", "tasks_failed"];
+  if (!hasColumns(database, "dream_runs", needed))
+    return null;
+  const project = projectIdentity(database, sessionId);
+  if (!project)
+    return null;
+  const row = database.prepare(`SELECT finished_at, tasks_succeeded, tasks_failed,
+       CASE WHEN length(tasks_json) <= ${MAX_TASKS_JSON} THEN tasks_json END AS tasks_json
+     FROM dream_runs WHERE project_path = ? ORDER BY finished_at DESC LIMIT 1`).get(project);
+  if (!row)
+    return { latest: null };
+  const at = timestamp(row.finished_at);
+  return at ? { latest: { at, tasks: taskNames(row.tasks_json), succeeded: finiteNumber(row.tasks_succeeded) ?? 0, failed: finiteNumber(row.tasks_failed) ?? 0 } } : null;
+};
+var queuedDrops = (database, sessionId) => {
+  if (!hasColumns(database, "pending_ops", ["session_id", "operation"]))
+    return null;
+  return finiteNumber(database.prepare("SELECT COUNT(*) AS count FROM pending_ops WHERE session_id = ? AND operation = 'drop'").get(sessionId)?.count);
+};
+var embeddingCoverage = (database, sessionId) => {
+  if (!hasColumns(database, "compartments", ["id", "session_id"]) || !hasColumns(database, "compartment_chunk_embeddings", ["compartment_id", "session_id"]))
+    return null;
+  const row = database.prepare(`SELECT COUNT(*) AS sections,
+       (SELECT COUNT(DISTINCT compartment_id) FROM compartment_chunk_embeddings WHERE session_id = ?) AS embedded
+     FROM compartments WHERE session_id = ?`).get(sessionId, sessionId);
+  const sections = finiteNumber(row?.sections);
+  const embedded = finiteNumber(row?.embedded);
+  return sections === null || embedded === null ? null : { embedded: Math.min(embedded, sections), sections };
+};
+var readCommandOutcomes = async ({
+  sessionId,
+  databasePath,
+  configurationValid = true,
+  now = Date.now()
+}) => {
+  const result = (database, outcomes = unavailable()) => ({ schemaVersion: 1, sessionId, database, ...outcomes });
+  if (!configurationValid)
+    return result("error");
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return result("unsupported");
+  const state = await fileState(databasePath);
+  if (state !== "ready")
+    return result(state === "missing" ? "missing" : "error");
+  let database = null;
+  try {
+    database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
+    database.exec("PRAGMA query_only = ON");
+    return result("ready", {
+      recomp: rebuildOutcome(database, sessionId, now),
+      history: historyOutcome(database, sessionId),
+      dream: dreamOutcome(database, sessionId),
+      queuedDrops: queuedDrops(database, sessionId),
+      embedding: embeddingCoverage(database, sessionId)
+    });
+  } catch {
+    return result("error");
+  } finally {
+    database?.close();
+  }
+};
+
 // service/log-tail.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
 import fs3 from "node:fs/promises";
@@ -2257,6 +2407,24 @@ var createExtensionService = ({
         logStatus: logTail?.status() ?? emptyLogStatus(config.state === "invalid" ? "error" : "unknown", new Date().toISOString()),
         configurationValid: config.state !== "invalid"
       }).then((snapshot) => reply(response, 200, snapshot)).catch(() => {
+        reply(response, 500, { error: "diagnostics-unavailable" });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+    if (url.pathname === "/commands") {
+      const sessionId = url.searchParams.get("sessionId");
+      if (!onlyQueryKeys(url, ["sessionId"]) || sessionId === null || !validateSessionId(sessionId)) {
+        reply(response, 400, { error: "invalid-request" });
+        return;
+      }
+      activeRequests += 1;
+      readCommandOutcomes({
+        sessionId,
+        databasePath: config.paths.magicContextDatabase,
+        configurationValid: config.state !== "invalid"
+      }).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
         reply(response, 500, { error: "diagnostics-unavailable" });
       }).finally(() => {
         activeRequests -= 1;

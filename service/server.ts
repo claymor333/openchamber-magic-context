@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
-import type { EventGapDto, EventPageDto, ProviderStatus } from '../shared.js';
+import type { CommandOutcomes, EventGapDto, EventPageDto, ProviderStatus } from '../shared.js';
 import { buildSnapshot } from './diagnostics.js';
+import { readCommandOutcomes } from './command-outcomes.js';
 import type { ServiceConfig } from './config.js';
 import { MagicContextLogTailProvider } from './log-tail.js';
 import { validateProjectDirectory, validateSessionId } from './magic-context-rpc.js';
@@ -10,7 +11,7 @@ const MAX_URL_LENGTH = 8_192;
 const MAX_ACTIVE_REQUESTS = 8;
 
 type ServiceError = { error: 'unauthorized' | 'not-found' | 'invalid-request' | 'service-busy' | 'diagnostics-unavailable' };
-type ServiceBody = { ok: true } | ServiceError | Awaited<ReturnType<typeof buildSnapshot>> | EventPageDto;
+type ServiceBody = { ok: true } | ServiceError | Awaited<ReturnType<typeof buildSnapshot>> | EventPageDto | CommandOutcomes;
 
 const reply = (response: http.ServerResponse, status: number, body: ServiceBody): void => {
   response.writeHead(status, {
@@ -120,6 +121,23 @@ export const createExtensionService = ({
         logStatus: logTail?.status() ?? emptyLogStatus(config.state === 'invalid' ? 'error' : 'unknown', new Date().toISOString()),
         configurationValid: config.state !== 'invalid',
       }).then((snapshot) => reply(response, 200, snapshot)).catch(() => {
+        reply(response, 500, { error: 'diagnostics-unavailable' });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+
+    if (url.pathname === '/commands') {
+      const sessionId = url.searchParams.get('sessionId');
+      if (!onlyQueryKeys(url, ['sessionId']) || sessionId === null || !validateSessionId(sessionId)) {
+        reply(response, 400, { error: 'invalid-request' });
+        return;
+      }
+      activeRequests += 1;
+      void readCommandOutcomes({
+        sessionId, databasePath: config.paths.magicContextDatabase, configurationValid: config.state !== 'invalid',
+      }).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
         reply(response, 500, { error: 'diagnostics-unavailable' });
       }).finally(() => {
         activeRequests -= 1;

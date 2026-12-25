@@ -18,7 +18,7 @@ const MAX_CACHE_ROWS = 50;
 const MESSAGE_TABLES = ['message', 'session_message'] as const;
 const COUNT_TABLES = ['compartments', 'memories', 'pending_ops', 'notes'] as const;
 // OpenCode 1 rows say "opencode"; OpenCode 2 rows say "opencode2".
-const OPENCODE_HARNESSES = ['opencode', 'opencode2'];
+export const OPENCODE_HARNESSES = ['opencode', 'opencode2'];
 const USAGE_COLUMNS = [
   'last_input_tokens',
   'last_context_percentage',
@@ -49,12 +49,12 @@ export type { DataPaths };
 
 let sqliteModulePromise: Promise<SqliteModule | null> | null = null;
 
-const loadSqlite = (): Promise<SqliteModule | null> => {
+export const loadSqlite = (): Promise<SqliteModule | null> => {
   sqliteModulePromise ??= import('node:sqlite').catch(() => null);
   return sqliteModulePromise;
 };
 
-const fileState = (filePath: string): Promise<SourceState> => new Promise((resolve) => {
+export const fileState = (filePath: string): Promise<SourceState> => new Promise((resolve) => {
   stat(filePath, (error) => {
     if (!error) resolve('ready');
     else resolve(error.code === 'ENOENT' ? 'missing' : 'error');
@@ -63,19 +63,19 @@ const fileState = (filePath: string): Promise<SourceState> => new Promise((resol
 
 export const resolveDataPaths = defaultDataPaths;
 
-const finiteNumber = (value: SQLOutputValue | undefined): number | null => {
+export const finiteNumber = (value: SQLOutputValue | undefined): number | null => {
   const parsed = sqliteNumberSchema.safeParse(value);
   if (!parsed.success) return null;
   const number = Number(parsed.data);
   return Number.isFinite(number) ? number : null;
 };
 
-const stringValue = (value: SQLOutputValue | undefined): string | null => {
+export const stringValue = (value: SQLOutputValue | undefined): string | null => {
   const parsed = sqliteStringSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 };
 
-const timestamp = (value: SQLOutputValue | undefined): string | null => {
+export const timestamp = (value: SQLOutputValue | undefined): string | null => {
   const text = sqliteStringSchema.safeParse(value);
   if (text.success) {
     const parsed = Date.parse(text.data);
@@ -120,7 +120,7 @@ const tableNames = (database: DatabaseSyncType): Set<string> => {
   return names;
 };
 
-const tableColumns = (database: DatabaseSyncType, table: string): Set<string> => {
+export const tableColumns = (database: DatabaseSyncType, table: string): Set<string> => {
   const rows = database.prepare(`PRAGMA table_info(${quoteIdentifier(table)})`).all();
   const names = new Set<string>();
   for (const row of rows) {
@@ -171,7 +171,7 @@ const usageFromContextDb = (database: DatabaseSyncType, sessionId: string | null
 };
 
 // The project a session belongs to, as Magic Context recorded it.
-const projectIdentity = (database: DatabaseSyncType, sessionId: string): string | null => {
+export const projectIdentity = (database: DatabaseSyncType, sessionId: string): string | null => {
   const columns = tableColumns(database, 'session_projects');
   if (!columns.has('session_id') || !columns.has('project_path')) return null;
   const row = database.prepare('SELECT project_path FROM session_projects WHERE session_id = ? LIMIT 1').get(sessionId);

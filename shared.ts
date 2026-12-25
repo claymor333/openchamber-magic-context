@@ -138,6 +138,28 @@ export const savedSidebarSchema = z.object({
 });
 export type SavedSidebar = z.infer<typeof savedSidebarSchema>;
 
+// What the /ctx-* commands left in storage. null means unavailable; `latest: null` means no run yet.
+export const runStatusSchema = z.enum(['success', 'noop', 'failed', 'running']);
+export const commandOutcomesSchema = z.object({
+  schemaVersion: z.literal(1),
+  sessionId: z.string(),
+  database: z.enum(['ready', 'missing', 'unsupported', 'error']),
+  recomp: z.nullable(z.object({
+    latest: z.nullable(z.object({
+      status: runStatusSchema, sections: z.number(), fromMessage: z.nullable(z.number()), toMessage: z.nullable(z.number()), at: z.string(),
+    })),
+  })),
+  history: z.nullable(z.object({
+    latest: z.nullable(z.object({ status: runStatusSchema, sections: z.number(), at: z.string() })),
+  })),
+  dream: z.nullable(z.object({
+    latest: z.nullable(z.object({ at: z.string(), tasks: z.array(z.string()), succeeded: z.number(), failed: z.number() })),
+  })),
+  queuedDrops: z.nullable(z.number()),
+  embedding: z.nullable(z.object({ embedded: z.number(), sections: z.number() })),
+});
+export type CommandOutcomes = z.infer<typeof commandOutcomesSchema>;
+
 export const snapshotDtoSchema = z.object({
   schemaVersion: z.literal(2),
   observedAt: z.string(),
@@ -191,6 +213,17 @@ export const parseDiagnosticsResponse = (body: string): DiagnosticsResponse | nu
     return null;
   }
   const result = snapshotDtoSchema.safeParse(decoded);
+  return result.success ? result.data : null;
+};
+
+export const parseCommandOutcomes = (body: string): CommandOutcomes | null => {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const result = commandOutcomesSchema.safeParse(decoded);
   return result.success ? result.data : null;
 };
 

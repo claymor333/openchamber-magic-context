@@ -80,4 +80,24 @@ describe('extension service route boundary', () => {
     assert.equal(eventPage.source.state, 'error');
     assert.deepEqual(eventPage.gaps, ['source-unavailable']);
   });
+
+  test('serves command outcomes only for one valid session with the service token', async () => {
+    const port = await freePort();
+    const token = 'service-secret-token';
+    const server = createExtensionService({
+      port, token, config: { paths: defaultDataPaths(os.tmpdir(), os.tmpdir()), state: 'invalid' },
+    });
+    servers.push(server);
+    await listen(server, port);
+    const route = `http://127.0.0.1:${port}/commands`;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    assert.equal((await fetch(`${route}?sessionId=ses_one`)).status, 401);
+    for (const query of ['', '?sessionId=not%20a%20session', '?sessionId=ses_one&table=memories', '?sessionId=ses_one&sessionId=ses_two']) {
+      assert.equal((await fetch(`${route}${query}`, { headers })).status, 400, query);
+    }
+    const response = await fetch(`${route}?sessionId=ses_one`, { headers });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as { database: string }).database, 'error');
+  });
 });
