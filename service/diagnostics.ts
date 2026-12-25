@@ -16,6 +16,8 @@ import type {
 const MAX_CACHE_ROWS = 50;
 const MESSAGE_TABLES = ['message', 'session_message'] as const;
 const COUNT_TABLES = ['compartments', 'memories', 'pending_ops', 'notes'] as const;
+// OpenCode 1 rows say "opencode"; OpenCode 2 rows say "opencode2".
+const OPENCODE_HARNESSES = ['opencode', 'opencode2'];
 const USAGE_COLUMNS = [
   'last_input_tokens',
   'last_context_percentage',
@@ -152,8 +154,8 @@ const usageFromContextDb = (database: DatabaseSyncType, sessionId: string | null
   const filters = [`${quoteIdentifier('session_id')} = ?`];
   const parameters: SQLInputValue[] = [sessionId];
   if (columns.has('harness')) {
-    filters.push(`${quoteIdentifier('harness')} = ?`);
-    parameters.push('opencode');
+    filters.push(`${quoteIdentifier('harness')} IN (?, ?)`);
+    parameters.push(...OPENCODE_HARNESSES);
   }
   const fields = selected.map(quoteIdentifier).join(', ');
   const row = database.prepare(`SELECT ${fields} FROM ${quoteIdentifier('session_meta')} WHERE ${filters.join(' AND ')} LIMIT 1`).get(...parameters);
@@ -215,8 +217,8 @@ const readDecisionCauses = (database: DatabaseSyncType, sessionId: string | null
   const filters = [`${quoteIdentifier('session_id')} = ?`];
   const parameters: SQLInputValue[] = [sessionId];
   if (columns.has('harness')) {
-    filters.push(`${quoteIdentifier('harness')} = ?`);
-    parameters.push('opencode');
+    filters.push(`${quoteIdentifier('harness')} IN (?, ?)`);
+    parameters.push(...OPENCODE_HARNESSES);
   }
   filters.push(`${quoteIdentifier('message_id')} IN (${messageIds.map(() => '?').join(', ')})`);
   parameters.push(...messageIds);

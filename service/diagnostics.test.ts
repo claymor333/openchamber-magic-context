@@ -140,6 +140,17 @@ describe('read-only database providers and normalized snapshots', () => {
     verifyOpenCode.close();
   });
 
+  test('reads usage and decision causes from rows with the OpenCode 2 harness name', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    const db = new DatabaseSync(databases.magicContext);
+    db.exec("UPDATE session_meta SET harness = 'opencode2'; UPDATE transform_decisions SET harness = 'opencode2'");
+    db.close();
+    const result = await readDatabaseProviders({ sessionId: 'ses_fixture', paths: fixtureDataPaths(root, databases) });
+    assert.equal(result.database.magicContext.context?.inputTokens, 210_000);
+    assert.equal(result.database.openCode.cacheEvents[0]?.cause, 'materialized');
+  });
+
   test('does not return other sessions cache events when no session is selected', async () => {
     const root = await temporaryRoot();
     const databases = createDatabases(root);

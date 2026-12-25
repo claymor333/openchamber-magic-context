@@ -7,6 +7,7 @@ The Sidebar tab summarizes live context and memory metadata for the active OpenC
 - Current context usage, token-component breakdown, compartment/memory/note/queued-operation counts, and current Historian/Dreamer/transform state from the compatible Magic Context `sidebar-snapshot` and `status-detail` RPC methods.
 - Saved context usage and durable counts from the Magic Context database when live RPC is unavailable. Counts are session-scoped when the supported schema has a `session_id` column and a session is selected; otherwise a count may cover the table. Soft-deleted rows are excluded when the schema has `deleted_at`.
 - Latest input-token and cache-read/cache-write metadata from the active OpenCode session's database row.
+- Saved usage and transform-decision causes come from rows of OpenCode 1 (harness `opencode`) and OpenCode 2 (harness `opencode2`).
 - Active session title, or an explicit no-session state. Cache samples are not queried across every session when no session is selected.
 
 The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel.

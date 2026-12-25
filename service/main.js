@@ -1371,6 +1371,7 @@ var readLiveSidebar = async ({
 var MAX_CACHE_ROWS = 50;
 var MESSAGE_TABLES = ["message", "session_message"];
 var COUNT_TABLES = ["compartments", "memories", "pending_ops", "notes"];
+var OPENCODE_HARNESSES = ["opencode", "opencode2"];
 var USAGE_COLUMNS = [
   "last_input_tokens",
   "last_context_percentage",
@@ -1501,8 +1502,8 @@ var usageFromContextDb = (database, sessionId) => {
   const filters = [`${quoteIdentifier("session_id")} = ?`];
   const parameters = [sessionId];
   if (columns.has("harness")) {
-    filters.push(`${quoteIdentifier("harness")} = ?`);
-    parameters.push("opencode");
+    filters.push(`${quoteIdentifier("harness")} IN (?, ?)`);
+    parameters.push(...OPENCODE_HARNESSES);
   }
   const fields = selected.map(quoteIdentifier).join(", ");
   const row = database.prepare(`SELECT ${fields} FROM ${quoteIdentifier("session_meta")} WHERE ${filters.join(" AND ")} LIMIT 1`).get(...parameters);
@@ -1566,8 +1567,8 @@ var readDecisionCauses = (database, sessionId, messageIds) => {
   const filters = [`${quoteIdentifier("session_id")} = ?`];
   const parameters = [sessionId];
   if (columns.has("harness")) {
-    filters.push(`${quoteIdentifier("harness")} = ?`);
-    parameters.push("opencode");
+    filters.push(`${quoteIdentifier("harness")} IN (?, ?)`);
+    parameters.push(...OPENCODE_HARNESSES);
   }
   filters.push(`${quoteIdentifier("message_id")} IN (${messageIds.map(() => "?").join(", ")})`);
   parameters.push(...messageIds);
