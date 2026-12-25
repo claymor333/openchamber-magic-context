@@ -175,6 +175,23 @@ describe('Claude Code cache data', () => {
     assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
   });
 
+  test('keeps apart requests whose IDs look the same once credentials are hidden', async () => {
+    const long = 'm'.repeat(300);
+    const { cache } = await setup({ 'proj/claude-one.jsonl': [
+      claude('password=aaaaaa1', 1, usage(0, 30_000)),
+      claude('password=bbbbbb2', 2, usage(30_000, 500)),
+      claude(`${long}a`, 3, usage(30_500)),
+      claude(`${long}b`, 4, usage(30_500)),
+      claude(`${long}b`, 5, usage(30_500)),
+    ] });
+    const { events } = await cache.events('claude_code', 'claude-one', 200);
+    assert.equal(events.length, 4);
+    const ids = events.map((event: any) => event.id);
+    assert.equal(new Set(ids).size, 4, ids.join(' '));
+    assert.equal(new Set(events.map((event: any) => event.turn)).size, 4);
+    assert.doesNotMatch(JSON.stringify(events), /aaaaaa1|bbbbbb2|mmmm/);
+  });
+
   test('keeps the newest requests of the window and does not call a later one first', async () => {
     const { cache } = await setup(files);
     const { events } = await cache.events('claude_code', 'claude-one', 2);

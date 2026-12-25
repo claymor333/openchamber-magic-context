@@ -19,11 +19,13 @@ const LISTED_SESSIONS = 50;
 const WINDOW = 200;
 /** Requests kept of one file: the largest window of the view. */
 const KEPT_REQUESTS = 1000;
+/** A longer text is no ID or name, and hiding credentials in it would take long. */
+const LABEL_INPUT = 4_096;
 /** A smaller prompt by this many tokens is marked as a drop. */
 const DROP_TOKENS = 15_000;
 
 type Request = {
-  /** The message ID of Claude Code. Codex has none: its ID is the session and the line. */
+  /** The message ID of Claude Code as it is sent. Codex has none: its ID is the session and the line. */
   id: string | null;
   session: string;
   time: number;
@@ -55,6 +57,10 @@ const integer = (value: unknown): number => Number.isSafeInteger(value) ? value 
 const label = (value: unknown): string | null => {
   const text = string(value);
   return text === null ? null : redactSecretText(text.slice(0, 256));
+};
+const identifier = (value: unknown): string | null => {
+  const text = string(value);
+  return text !== null && text.length <= LABEL_INPUT ? text : null;
 };
 const isSessionId = (value: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const folderName = (value: unknown): string => {
@@ -104,14 +110,17 @@ const claudeLine = (state: FileState, line: Buffer, index: number): void => {
   const read = integer(usage.cache_read_input_tokens);
   const write = integer(usage.cache_creation_input_tokens);
   if (input + read + write + integer(usage.output_tokens) === 0) return;
-  const id = label(message.id) ?? label(entry.uuid);
+  const raw = identifier(message.id) ?? identifier(entry.uuid);
   const session = string(entry.sessionId);
   const time = timeOf(entry.timestamp);
-  if (id === null || session === null || time === null) return;
+  if (raw === null || session === null || time === null) return;
+  // Requests are told apart by the ID in the file, which stays in memory. An ID that cannot be sent as
+  // it is gets a number of its own, so that two requests never look like one.
+  const id = raw.length <= 256 && redactSecretText(raw) === raw ? raw : state.requests.get(raw)?.id ?? `hidden-request-${index}`;
   if (!state.session && isSessionId(session)) state.session = session;
   state.folder ||= folderName(entry.cwd);
   // One message is written once for each of its blocks. The last line counts.
-  keep(state, id, { id, session: '', time, line: index, input, read, write, limit: 0, model: label(message.model), finish: label(message.stop_reason) ?? '' });
+  keep(state, raw, { id, session: '', time, line: index, input, read, write, limit: 0, model: label(message.model), finish: label(message.stop_reason) ?? '' });
 };
 
 const firstString = (source: Entry | null, ...keys: string[]): string | null => {
