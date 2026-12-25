@@ -7195,7 +7195,11 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
         event.limit = recorded || largest;
         event.estimated = !recorded && largest > 0;
       }
-      return { ...envelope(state, now), harness: tool, session: sessionId, events };
+      const managed = await managedAmong([sessionId]);
+      if (!managed?.has(sessionId))
+        for (const event of events)
+          event.managed = false;
+      return { ...envelope(state === "ready" && !managed ? "partial" : state, now), harness: tool, session: sessionId, events };
     }
   };
 };

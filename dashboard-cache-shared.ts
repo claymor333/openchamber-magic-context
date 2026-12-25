@@ -24,8 +24,8 @@ const cacheEventSchema = z.object({
   // True when no context limit was recorded and the largest prompt stands in for it.
   estimated: z.boolean(),
   drop: z.boolean(),
-  // False for a session that Magic Context does not manage, so a drop in it is no reclaim of its own. Its plugin runs
-  // in OpenCode, so the service lists no such session.
+  // False for a session that Magic Context does not manage, so a drop in it is no reclaim of its own. Only a Claude Code
+  // or Codex session can be one: the plugin of Magic Context runs in OpenCode itself.
   managed: z.optional(z.boolean()),
   provider: text,
   model: text,

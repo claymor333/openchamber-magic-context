@@ -309,6 +309,19 @@ describe('Claude Code and Codex in the list', () => {
     assert.deepEqual([shown.sessions.map((entry: any) => [entry.id, entry.managed]), shown.unmanaged], [[['codex-one', true]], 1]);
   });
 
+  // v0.21.7 credits Magic Context with a smaller prompt only in a session that it holds state for.
+  test('marks every request of a session that Magic Context does not manage', async () => {
+    const { cache, home } = await both();
+    const managed = async () => (await Promise.all([cache.events('claude_code', 'claude-one', 200), cache.events('codex', 'codex-one', 200)]))
+      .map((result) => result.events.map((event: any) => event.managed ?? true));
+    assert.deepEqual(await managed(), [[false], [false]]);
+    const store = new DatabaseSync(path.join(home, 'store.db'));
+    store.exec("CREATE TABLE mc_cache_state (session_id TEXT); INSERT INTO mc_cache_state VALUES ('codex-one')");
+    store.close();
+    assert.deepEqual(await managed(), [[false], [true]]);
+    assert.ok(parseDto(toolEventsSchema, JSON.stringify(await cache.events('claude_code', 'claude-one', 200))));
+  });
+
   test('orders by last activity and filters by tool', async () => {
     const { cache } = await both();
     assert.deepEqual((await cache.sessions(all)).sessions.map((entry: any) => entry.harness), ['codex', 'claude_code']);
