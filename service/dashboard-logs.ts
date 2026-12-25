@@ -135,6 +135,24 @@ const group = (buffer: Buffer, start: number, cut: boolean): { entries: Raw[]; e
   // Lines without a header there belong to an entry whose start was not read.
   let skipping = start > 0;
   for (let newline = buffer.indexOf(0x0a, position); newline >= 0; newline = buffer.indexOf(0x0a, position)) {
+    // An entry can hold several hundred thousand empty lines, so a run of them is taken in one step.
+    const above = entries.at(-1);
+    if (above) {
+      let lines = 0;
+      let next = position;
+      for (; ; lines += 1) {
+        const width = buffer[next] === 0x0a ? 1 : buffer[next] === 0x0d && buffer[next + 1] === 0x0a ? 2 : 0;
+        if (!width) break;
+        next += width;
+      }
+      if (lines) {
+        // Joined with the other lines, this gives one line end for each line of the run.
+        above.lines.push('\n'.repeat(lines - 1));
+        above.bytes += next - position;
+        position = next;
+        continue;
+      }
+    }
     const line = buffer.toString('utf8', position, newline).replace(/\r$/, '');
     const offset = start + position;
     const length = newline + 1 - position;
@@ -156,9 +174,16 @@ const group = (buffer: Buffer, start: number, cut: boolean): { entries: Raw[]; e
 
 type Found = { raw: Raw; identity: string; key: string };
 
+/** Not /\n+$/: that pattern reads a long run of line ends again from each of its places when text follows. */
+const withoutLineEnds = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end -= 1;
+  return text.slice(0, end);
+};
+
 const finish = ({ raw, key }: Found): LogEntry => {
   // Redaction first, so that the cut cannot leave half of a credential that no rule knows.
-  const text = redactSecretText(raw.lines.join('\n').replace(/\n+$/, ''));
+  const text = redactSecretText(withoutLineEnds(raw.lines.join('\n')));
   // An ID with the form of a credential is shown nowhere.
   const id = raw.header?.session ?? null;
   return {

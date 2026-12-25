@@ -5884,6 +5884,24 @@ var group = (buffer, start, cut) => {
     position = buffer.indexOf(10) + 1 || buffer.length;
   let skipping = start > 0;
   for (let newline = buffer.indexOf(10, position);newline >= 0; newline = buffer.indexOf(10, position)) {
+    const above = entries.at(-1);
+    if (above) {
+      let lines = 0;
+      let next = position;
+      for (;; lines += 1) {
+        const width = buffer[next] === 10 ? 1 : buffer[next] === 13 && buffer[next + 1] === 10 ? 2 : 0;
+        if (!width)
+          break;
+        next += width;
+      }
+      if (lines) {
+        above.lines.push(`
+`.repeat(lines - 1));
+        above.bytes += next - position;
+        position = next;
+        continue;
+      }
+    }
     const line = buffer.toString("utf8", position, newline).replace(/\r$/, "");
     const offset = start + position;
     const length = newline + 1 - position;
@@ -5902,9 +5920,16 @@ var group = (buffer, start, cut) => {
   }
   return { entries, end: start + position };
 };
+var withoutLineEnds = (text) => {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === `
+`)
+    end -= 1;
+  return text.slice(0, end);
+};
 var finish = ({ raw, key }) => {
-  const text = redactSecretText(raw.lines.join(`
-`).replace(/\n+$/, ""));
+  const text = redactSecretText(withoutLineEnds(raw.lines.join(`
+`)));
   const id = raw.header?.session ?? null;
   return {
     id: raw.offset,
