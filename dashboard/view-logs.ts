@@ -1,30 +1,33 @@
 import type { Locale } from '../command-view.js';
 import type { LogEntry, Logs } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, clockTime, fill, node } from './dom.js';
+import { append, fill, node } from './dom.js';
 
 const MAX_ENTRIES = 500;
 
 export type LogFilter = { search: string; session: string; component: string };
 
-/** Adds a read to the entries on screen. A read that reaches back replaces them. */
+const inOrder = new Intl.Collator('en', { numeric: true }).compare;
+
+/** Names an entry among all logs. */
+export const logKey = (entry: LogEntry): string => entry.key ?? String(entry.id);
+
+/** Adds a read to the entries on screen. A read that starts over replaces them. */
 export const mergeLogs = (previous: Logs | null, next: Logs): Logs => {
-  if (next.state !== 'ready' || next.reset || !previous || previous.path !== next.path) return next;
-  const first = next.entries[0]?.id ?? Number.POSITIVE_INFINITY;
+  if (next.state !== 'ready' || next.reset || !previous) return next;
+  const read = new Set(next.entries.map(logKey));
   return {
     ...next,
     skipped: previous.skipped || next.skipped,
-    entries: [...previous.entries.filter((entry) => entry.id < first), ...next.entries].slice(-MAX_ENTRIES),
+    entries: [...previous.entries.filter((entry) => !read.has(logKey(entry))), ...next.entries]
+      .sort((a, b) => inOrder(logKey(a), logKey(b))).slice(-MAX_ENTRIES),
   };
 };
 
 /** The entry at the top of the list, and how far its own top is from the top edge. */
-export type Place = { id: number; offset: number };
+export type Place = { id: string; offset: number };
 
-const entryId = (element: Element): number | null => {
-  const id = element.getAttribute('data-entry');
-  return id === null ? null : Number(id);
-};
+const entryId = (element: Element): string | null => element.getAttribute('data-entry');
 
 /** Null when no entry is on screen, for example when the list is not shown. */
 export const readPlace = (list: HTMLElement): Place | null => {
@@ -44,7 +47,7 @@ export const readPlace = (list: HTMLElement): Place | null => {
  */
 export const showPlace = (list: HTMLElement, place: Place): void => {
   const entries = Array.from(list.children).filter((element) => entryId(element) !== null);
-  const element = entries.find((candidate) => entryId(candidate)! >= place.id) ?? entries.at(-1);
+  const element = entries.find((candidate) => inOrder(entryId(candidate)!, place.id) >= 0) ?? entries.at(-1);
   if (!element) return;
   const offset = entryId(element) === place.id ? place.offset : 0;
   list.scrollTop += element.getBoundingClientRect().top - list.getBoundingClientRect().top - offset;
@@ -57,21 +60,64 @@ export const filterLogs = (entries: LogEntry[], filter: LogFilter): LogEntry[] =
     && (!search || entry.text.toLowerCase().includes(search)));
 };
 
-export const renderLogEntries = (entries: LogEntry[], locale: Locale): HTMLElement[] => {
+const pad = (value: number, width = 2): string => String(value).padStart(width, '0');
+
+/** The dashboard's time: local, with milliseconds. Another form of time stays as it is. */
+export const logStamp = (at: string): string => {
+  const date = new Date(at);
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) || Number.isNaN(date.getTime())) return at;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+};
+
+const count = (text: string, name: 'read' | 'write'): number | null => {
+  const found = (name === 'read' ? /(?:^|\s)cache\.read=(\d{1,15})(?=\s|$)/ : /(?:^|\s)cache\.write=(\d{1,15})(?=\s|$)/).exec(text);
+  return found ? Number(found[1]) : null;
+};
+
+/** The share of a request that the cache served, when the line gives both numbers. */
+export const logCacheRatio = (text: string): number | null => {
+  const read = count(text, 'read');
+  const write = count(text, 'write');
+  if (read === null || write === null) return null;
+  return read + write > 0 ? read / (read + write) : 0;
+};
+
+const cacheBar = (ratio: number): HTMLElement => {
+  const fill = node('span', `mc-cache-fill ${ratio >= 0.9 ? 'green' : ratio >= 0.5 ? 'amber' : 'red'}`);
+  fill.style.width = `${Math.round(ratio * 100)}%`;
+  return append(node('span', 'mc-log-cache'),
+    append(node('span', 'mc-cache-bar'), fill),
+    node('span', 'mc-cache-share', `${(ratio * 100).toFixed(0)}%`));
+};
+
+export const renderLogEntries = (entries: LogEntry[], locale: Locale, path = ''): HTMLElement[] => {
   const t = copy[locale];
-  if (!entries.length) return [node('p', 'mc-empty', t.noLogEntries)];
-  const draw = (entry: LogEntry): HTMLElement => append(node('div', 'mc-log'),
-    append(node('div', 'mc-meta'),
-      entry.at && Number.isFinite(Date.parse(entry.at)) ? node('span', '', clockTime(new Date(entry.at), locale)) : null,
-      entry.level ? node('span', entry.level === 'warn' || entry.level === 'error' ? 'mc-warn' : '', entry.level.toUpperCase()) : null,
-      node('span', 'mc-tag', entry.component),
-      entry.session ? node('span', '', entry.session) : null,
-      entry.truncated ? node('span', 'mc-warn', t.logEntryCut) : null),
-    // Log text is shown as text only; markup in it stays visible.
-    node('div', 'mc-log-text', entry.text));
+  if (!entries.length) {
+    const icon = node('span', 'empty-state-icon', '📋');
+    return [append(node('div', 'empty-state'), icon, node('span', '', t.noLogEntries),
+      path ? node('span', 'mc-log-files', `${t.logFiles} ${path}`) : null)];
+  }
+  const draw = (entry: LogEntry): HTMLElement => {
+    const session = entry.session
+      ? node('span', 'mc-log-session', entry.session.length > 8 ? `${entry.session.slice(0, 7)}…` : entry.session)
+      : null;
+    session?.setAttribute('title', entry.session!);
+    const component = node('span', 'mc-log-component', entry.component);
+    component.setAttribute('data-component', entry.component);
+    const ratio = logCacheRatio(entry.text);
+    return append(node('div', 'mc-log'),
+      entry.at ? node('span', 'mc-log-time', logStamp(entry.at)) : null,
+      session,
+      component,
+      entry.level === 'warn' || entry.level === 'error' ? node('span', 'mc-warn', entry.level.toUpperCase()) : null,
+      // Log text is shown as text only; markup in it stays visible.
+      node('span', 'mc-log-text', entry.text),
+      entry.truncated ? node('span', 'mc-warn', t.logEntryCut) : null,
+      ratio === null ? null : cacheBar(ratio));
+  };
   return entries.map((entry) => {
     const element = draw(entry);
-    element.setAttribute('data-entry', String(entry.id));
+    element.setAttribute('data-entry', logKey(entry));
     return element;
   });
 };

@@ -1554,6 +1554,12 @@ var logFallbacks = (storageDir, temp) => [
   path.join(storageDir, "logs", "opencode2", "magic-context.log"),
   path.join(storageDir, "logs", "opencode", "magic-context.log")
 ];
+var viewLogs = (storageDir, temp, configured) => [...new Set([
+  ...configured ? [configured] : [],
+  ...["opencode", "opencode2", "pi", "omp", "dashboard"].map((harness) => logIn(path.join(temp, harness))),
+  ...["opencode.", "opencode2.", "pi.", "omp.", ""].map((name) => path.join(storageDir, "logs", `magic-context.${name}log`)),
+  ...logFallbacks(storageDir, temp)
+])];
 var userConfigIn = (home) => {
   const xdg = process.env.XDG_CONFIG_HOME;
   return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home, ".config"), "cortexkit", "magic-context.jsonc");
@@ -1566,6 +1572,7 @@ var defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()) => {
     openCodeDatabase: path.join(home, ".local", "share", "opencode", "opencode.db"),
     magicContextLog: logIn(path.join(temp, "opencode")),
     magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp),
+    magicContextViewLogs: viewLogs(magicContextStorageDir, temp),
     magicContextUserConfig: userConfigIn(home)
   };
 };
@@ -1643,6 +1650,7 @@ var resolveServiceConfig = async ({
       openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
       magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
       ...overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) },
+      magicContextViewLogs: viewLogs(magicContextStorageDir, temp, overrides.magicContextLogPath),
       magicContextUserConfig: userConfigIn(home)
     },
     state: Object.keys(decoded).length ? "configured" : "default"
@@ -5692,7 +5700,6 @@ var MAX_READ_BYTES = 512 * 1024;
 var MAX_ENTRY_CHARS = 64 * 1024;
 var FIRST_ENTRIES = 200;
 var MAX_ENTRIES = 500;
-var SWITCH_MS = 60000;
 var BRACKET = /^\[(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?)\] ?(.*)$/;
 var PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERROR) +(.*)$/;
 var sessionId = (value) => /(ses_[A-Za-z0-9_-]{1,80})$/.exec(value ?? "")?.[1] ?? null;
@@ -5747,11 +5754,12 @@ var group = (buffer, start, cut) => {
   }
   return { entries, end: start + position };
 };
-var finish = (raw) => {
+var finish = ({ raw, key }) => {
   const text = redactSecretText(raw.lines.join(`
 `).replace(/\n+$/, ""));
   return {
     id: raw.offset,
+    key,
     at: raw.header?.at ?? null,
     level: raw.header?.level ?? null,
     component: component(raw.header?.message ?? ""),
@@ -5760,37 +5768,48 @@ var finish = (raw) => {
     truncated: text.length > MAX_ENTRY_CHARS
   };
 };
-var parseCursor = (cursor) => {
-  const match = /^(\d+-\d+)-(\d+)$/.exec(cursor ?? "");
-  return match ? { identity: match[1], offset: Number(match[2]) } : null;
-};
-var currentLog = async (paths, cursor) => {
-  const candidates = [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
-  const several = candidates.length > 1;
+var parseCursor = (cursor) => new Map((cursor ?? "").split(",").flatMap((part) => {
+  const match = /^(\d+-\d+)-(\d+)(?:-(\d+))?$/.exec(part);
+  return match ? [[match[1], { offset: Number(match[2]), size: Number(match[3] ?? match[2]) }]] : [];
+}));
+var logFiles = async (paths) => {
+  const candidates = paths.magicContextViewLogs ?? [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
+  const required = paths.magicContextLogFallbacks ? null : paths.magicContextLog;
   const uid = process.getuid?.();
-  const found = [];
+  const found = new Map;
   let failure = null;
   for (const file of candidates) {
+    const shared = candidates.length > 1 && file !== required;
     try {
       const info = await fs5.stat(file);
-      if (!info.isFile() || several && uid !== undefined && info.uid !== uid)
+      if (!info.isFile() || shared && uid !== undefined && info.uid !== uid)
         continue;
-      if (several)
-        await fs5.access(file, fs5.constants.R_OK);
-      found.push({ file, identity: `${info.dev}-${info.ino}`, modified: info.mtimeMs });
+      await fs5.access(file, fs5.constants.R_OK);
+      const identity = `${info.dev}-${info.ino}`;
+      if (!found.has(identity))
+        found.set(identity, { file, identity });
     } catch (error) {
       if (error.code === "ENOENT")
         continue;
-      if (!several)
+      if (file === required)
         throw error;
       failure = error;
     }
   }
-  if (!found.length && failure)
+  if (!found.size && failure)
     throw failure;
-  const newest = [...found].sort((a, b) => b.modified - a.modified)[0];
-  const current = found.find((entry) => entry.identity === cursor?.identity);
-  return current && newest && newest.modified - current.modified <= SWITCH_MS ? current.file : newest?.file ?? null;
+  return [...found.values()];
+};
+var readEntries = async ({ handle, identity, size }, start, cut) => {
+  const buffer = Buffer.alloc(size - start);
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+  const { entries, end } = group(buffer.subarray(0, bytesRead), start, cut);
+  let time = 0;
+  const found = entries.map((raw) => {
+    time = Date.parse(raw.header?.at ?? "") || time;
+    return { raw, identity, key: `${String(time).padStart(15, "0")}.${identity}.${String(raw.offset).padStart(16, "0")}` };
+  });
+  return { found, end };
 };
 var readLogs = async (paths, cursorText, now = () => new Date) => {
   const answer = (state, rest = {}) => ({
@@ -5805,43 +5824,53 @@ var readLogs = async (paths, cursorText, now = () => new Date) => {
     ...rest
   });
   const cursor = parseCursor(cursorText);
-  let handle = null;
+  const open = [];
   try {
-    const file = await currentLog(paths, cursor);
-    if (!file)
+    for (const log of await logFiles(paths)) {
+      const handle = await fs5.open(log.file, "r");
+      open.push({ ...log, handle, size: 0 });
+      const info = await handle.stat();
+      Object.assign(open.at(-1), { identity: `${info.dev}-${info.ino}`, size: info.size });
+    }
+    if (!open.length)
       return answer("missing");
-    handle = await fs5.open(file, "r");
-    const info = await handle.stat();
-    const identity = `${info.dev}-${info.ino}`;
-    const same = cursor?.identity === identity && cursor.offset <= info.size;
-    const follows = same && info.size - cursor.offset <= MAX_READ_BYTES;
-    const start = follows ? cursor.offset : Math.max(0, info.size - MAX_READ_BYTES);
-    const buffer = Buffer.alloc(info.size - start);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-    const { entries, end } = group(buffer.subarray(0, bytesRead), start, !follows && start > 0);
-    const kept = entries.slice(follows ? -MAX_ENTRIES : -FIRST_ENTRIES);
-    const last = kept.at(-1);
-    const next = last && last.bytes <= MAX_ENTRY_CHARS ? last.offset : end;
+    const sizes = new Map(open.map((log) => [log.identity, log.size]));
+    const flooded = [...cursor].some(([identity, { offset }]) => sizes.has(identity) && sizes.get(identity) - offset > MAX_READ_BYTES);
+    const reset = flooded || !cursor.size || [...cursor].some(([identity, { size }]) => !(sizes.get(identity) >= size));
+    const reads = [];
+    for (const log of open) {
+      const offset = reset ? undefined : cursor.get(log.identity)?.offset;
+      const start = offset ?? Math.max(0, log.size - MAX_READ_BYTES);
+      reads.push({ log, ...await readEntries(log, start, offset === undefined && start > 0) });
+    }
+    const all = reads.flatMap((read) => read.found).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    const kept = all.slice(reset ? -FIRST_ENTRIES : -MAX_ENTRIES);
+    const shown = new Set(kept);
+    const next = reads.map(({ log, found, end }) => {
+      const last = found.at(-1);
+      return `${log.identity}-${last && shown.has(last) && last.raw.bytes <= MAX_ENTRY_CHARS ? last.raw.offset : end}-${log.size}`;
+    });
     return answer("ready", {
-      path: redactSecretText(file),
-      cursor: `${identity}-${next}`,
-      reset: !follows,
-      skipped: same && !follows || follows && entries.length > kept.length,
+      path: open.map((log) => redactSecretText(log.file)).join(" · "),
+      cursor: next.join(","),
+      reset,
+      skipped: flooded || !reset && all.length > kept.length,
       entries: kept.map(finish)
     });
   } catch (error) {
     return answer(error.code === "ENOENT" ? "missing" : "error");
   } finally {
-    await handle?.close().catch(() => {
-      return;
-    });
+    for (const { handle } of open)
+      await handle.close().catch(() => {
+        return;
+      });
   }
 };
 
 // service/dashboard-routes-logs.ts
 var logsRoutes = {
   "/dashboard/logs": {
-    params: { cursor: (value) => /^\d{1,20}-\d{1,20}-\d{1,16}$/.test(value) },
+    params: { cursor: (value) => /^\d{1,20}-\d{1,20}-\d{1,16}(-\d{1,16})?(,\d{1,20}-\d{1,20}-\d{1,16}(-\d{1,16})?){0,15}$/.test(value) },
     read: (config, query) => readLogs(config.paths, query.cursor ?? null)
   }
 };

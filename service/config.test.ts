@@ -36,6 +36,11 @@ describe('extension service configuration', () => {
         path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', 'opencode2', 'magic-context.log'),
         path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', 'opencode', 'magic-context.log'),
       ],
+      magicContextViewLogs: [
+        ...['opencode', 'opencode2', 'pi', 'omp', 'dashboard'].map((harness) => path.join(temp, harness, 'magic-context', 'magic-context.log')),
+        ...['magic-context.opencode.log', 'magic-context.opencode2.log', 'magic-context.pi.log', 'magic-context.omp.log', 'magic-context.log', path.join('opencode2', 'magic-context.log'), path.join('opencode', 'magic-context.log')]
+          .map((name) => path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', name)),
+      ],
       magicContextUserConfig: path.join(home, '.config', 'cortexkit', 'magic-context.jsonc'),
     });
   });

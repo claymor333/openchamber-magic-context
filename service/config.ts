@@ -13,6 +13,8 @@ export type DataPaths = {
   magicContextLog: string;
   /** Other default log places. Absent when a log path is configured. */
   magicContextLogFallbacks?: string[];
+  /** Every log that the Logs view reads, as one list. */
+  magicContextViewLogs?: string[];
   /** The user's magic-context.jsonc. */
   magicContextUserConfig?: string;
 };
@@ -38,6 +40,17 @@ const logFallbacks = (storageDir: string, temp: string): string[] => [
   path.join(storageDir, 'logs', 'opencode', 'magic-context.log'),
 ];
 
+/**
+ * The logs that dashboard v0.21.7 reads: a configured log, the temp log of each harness and of the
+ * dashboard, and the logs in the storage folder. The places that Diagnostics reads are among them.
+ */
+const viewLogs = (storageDir: string, temp: string, configured?: string): string[] => [...new Set([
+  ...configured ? [configured] : [],
+  ...['opencode', 'opencode2', 'pi', 'omp', 'dashboard'].map((harness) => logIn(path.join(temp, harness))),
+  ...['opencode.', 'opencode2.', 'pi.', 'omp.', ''].map((name) => path.join(storageDir, 'logs', `magic-context.${name}log`)),
+  ...logFallbacks(storageDir, temp),
+])];
+
 /** Where Magic Context looks: XDG_CONFIG_HOME when it is absolute, else `.config` in the home folder. */
 const userConfigIn = (home: string): string => {
   const xdg = process.env.XDG_CONFIG_HOME;
@@ -52,6 +65,7 @@ export const defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()): DataP
     openCodeDatabase: path.join(home, '.local', 'share', 'opencode', 'opencode.db'),
     magicContextLog: logIn(path.join(temp, 'opencode')),
     magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp),
+    magicContextViewLogs: viewLogs(magicContextStorageDir, temp),
     magicContextUserConfig: userConfigIn(home),
   };
 };
@@ -135,6 +149,7 @@ export const resolveServiceConfig = async ({
       openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
       magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
       ...(overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) }),
+      magicContextViewLogs: viewLogs(magicContextStorageDir, temp, overrides.magicContextLogPath),
       magicContextUserConfig: userConfigIn(home),
     },
     state: Object.keys(decoded as Record<string, unknown>).length ? 'configured' : 'default',

@@ -108,6 +108,11 @@ describe('read-only database providers and normalized snapshots', () => {
         '/home/test/.local/share/cortexkit/magic-context/logs/opencode2/magic-context.log',
         '/home/test/.local/share/cortexkit/magic-context/logs/opencode/magic-context.log',
       ],
+      magicContextViewLogs: [
+        ...['opencode', 'opencode2', 'pi', 'omp', 'dashboard'].map((harness) => `/tmp/${harness}/magic-context/magic-context.log`),
+        ...['magic-context.opencode.log', 'magic-context.opencode2.log', 'magic-context.pi.log', 'magic-context.omp.log', 'magic-context.log', 'opencode2/magic-context.log', 'opencode/magic-context.log']
+          .map((name) => `/home/test/.local/share/cortexkit/magic-context/logs/${name}`),
+      ],
       magicContextUserConfig: '/home/test/.config/cortexkit/magic-context.jsonc',
     });
   });

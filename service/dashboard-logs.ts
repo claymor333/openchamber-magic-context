@@ -1,19 +1,16 @@
-// The Logs view: whole entries of the Magic Context log, with credentials hidden. Each read is
+// The Logs view: whole entries of the Magic Context logs, as one list in time order, with credentials hidden. Each read is
 // bounded and stateless: the page sends back the cursor of the read before.
 import fs from 'node:fs/promises';
 import type { LogEntry, Logs, ReadState } from '../dashboard-shared.js';
 import type { DataPaths } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
 
-type LogPaths = Pick<DataPaths, 'magicContextLog' | 'magicContextLogFallbacks'>;
+type LogPaths = Pick<DataPaths, 'magicContextLog' | 'magicContextLogFallbacks' | 'magicContextViewLogs'>;
 
 const MAX_READ_BYTES = 512 * 1024;
 const MAX_ENTRY_CHARS = 64 * 1024;
 const FIRST_ENTRIES = 200;
 const MAX_ENTRIES = 500;
-// Two hosts can write two default logs. Stay on one until another is clearly newer.
-const SWITCH_MS = 60_000;
-
 const BRACKET = /^\[(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?)\] ?(.*)$/;
 const PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERROR) +(.*)$/;
 
@@ -74,11 +71,14 @@ const group = (buffer: Buffer, start: number, cut: boolean): { entries: Raw[]; e
   return { entries, end: start + position };
 };
 
-const finish = (raw: Raw): LogEntry => {
+type Found = { raw: Raw; identity: string; key: string };
+
+const finish = ({ raw, key }: Found): LogEntry => {
   // Redaction first, so that the cut cannot leave half of a credential that no rule knows.
   const text = redactSecretText(raw.lines.join('\n').replace(/\n+$/, ''));
   return {
     id: raw.offset,
+    key,
     at: raw.header?.at ?? null,
     level: raw.header?.level ?? null,
     component: component(raw.header?.message ?? ''),
@@ -88,41 +88,58 @@ const finish = (raw: Raw): LogEntry => {
   };
 };
 
-type Cursor = { identity: string; offset: number };
+/** Where the next read of each log starts and how large it was, by the identity of the file. */
+const parseCursor = (cursor: string | null) => new Map((cursor ?? '').split(',').flatMap((part) => {
+  const match = /^(\d+-\d+)-(\d+)(?:-(\d+))?$/.exec(part);
+  return match ? [[match[1]!, { offset: Number(match[2]), size: Number(match[3] ?? match[2]) }] as const] : [];
+}));
 
-const parseCursor = (cursor: string | null): Cursor | null => {
-  const match = /^(\d+-\d+)-(\d+)$/.exec(cursor ?? '');
-  return match ? { identity: match[1]!, offset: Number(match[2]) } : null;
-};
+type LogFile = { file: string; identity: string };
 
 /**
- * The log that the last read used, unless another default log of this account is clearly newer.
- * With several default places, one that cannot be read is passed over. It is an error only when
- * no other log is left.
+ * The logs that are there and that this account owns. One that cannot be read is passed over. It
+ * is an error when it is a configured log, or when no other log is left.
  */
-const currentLog = async (paths: LogPaths, cursor: Cursor | null): Promise<string | null> => {
-  const candidates = [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
-  const several = candidates.length > 1;
+const logFiles = async (paths: LogPaths): Promise<LogFile[]> => {
+  const candidates = paths.magicContextViewLogs ?? [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
+  // Without fallbacks, the log was configured.
+  const required = paths.magicContextLogFallbacks ? null : paths.magicContextLog;
   const uid = process.getuid?.();
-  const found: Array<{ file: string; identity: string; modified: number }> = [];
+  const found = new Map<string, LogFile>();
   let failure: unknown = null;
   for (const file of candidates) {
+    // The temp folder is shared between accounts; another account's log is not ours.
+    const shared = candidates.length > 1 && file !== required;
     try {
       const info = await fs.stat(file);
-      // The temp folder is shared between accounts; another account's log is not ours.
-      if (!info.isFile() || (several && uid !== undefined && info.uid !== uid)) continue;
-      if (several) await fs.access(file, fs.constants.R_OK);
-      found.push({ file, identity: `${info.dev}-${info.ino}`, modified: info.mtimeMs });
+      if (!info.isFile() || (shared && uid !== undefined && info.uid !== uid)) continue;
+      await fs.access(file, fs.constants.R_OK);
+      const identity = `${info.dev}-${info.ino}`;
+      if (!found.has(identity)) found.set(identity, { file, identity });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      if (!several) throw error;
+      if (file === required) throw error;
       failure = error;
     }
   }
-  if (!found.length && failure) throw failure;
-  const newest = [...found].sort((a, b) => b.modified - a.modified)[0];
-  const current = found.find((entry) => entry.identity === cursor?.identity);
-  return current && newest && newest.modified - current.modified <= SWITCH_MS ? current.file : newest?.file ?? null;
+  if (!found.size && failure) throw failure;
+  return [...found.values()];
+};
+
+type Open = LogFile & { handle: Awaited<ReturnType<typeof fs.open>>; size: number };
+
+/** The entries of one log from `start`, each with its place in the list. */
+const readEntries = async ({ handle, identity, size }: Open, start: number, cut: boolean): Promise<{ found: Found[]; end: number }> => {
+  const buffer = Buffer.alloc(size - start);
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+  const { entries, end } = group(buffer.subarray(0, bytesRead), start, cut);
+  let time = 0;
+  const found = entries.map((raw) => {
+    // A line without a time stays with the one above it.
+    time = Date.parse(raw.header?.at ?? '') || time;
+    return { raw, identity, key: `${String(time).padStart(15, '0')}.${identity}.${String(raw.offset).padStart(16, '0')}` };
+  });
+  return { found, end };
 };
 
 export const readLogs = async (paths: LogPaths, cursorText: string | null, now = () => new Date()): Promise<Logs> => {
@@ -130,33 +147,46 @@ export const readLogs = async (paths: LogPaths, cursorText: string | null, now =
     schemaVersion: 1, observedAt: now().toISOString(), state, path: '', cursor: null, reset: true, skipped: false, entries: [], ...rest,
   });
   const cursor = parseCursor(cursorText);
-  let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
+  const open: Open[] = [];
   try {
-    const file = await currentLog(paths, cursor);
-    if (!file) return answer('missing');
-    handle = await fs.open(file, 'r');
-    const info = await handle.stat();
-    const identity = `${info.dev}-${info.ino}`;
-    const same = cursor?.identity === identity && cursor.offset <= info.size;
-    const follows = same && info.size - cursor.offset <= MAX_READ_BYTES;
-    const start = follows ? cursor.offset : Math.max(0, info.size - MAX_READ_BYTES);
-    const buffer = Buffer.alloc(info.size - start);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-    const { entries, end } = group(buffer.subarray(0, bytesRead), start, !follows && start > 0);
-    const kept = entries.slice(follows ? -MAX_ENTRIES : -FIRST_ENTRIES);
-    const last = kept.at(-1);
-    // The next read starts at the last entry, because more lines can still be added to it.
-    const next = last && last.bytes <= MAX_ENTRY_CHARS ? last.offset : end;
+    for (const log of await logFiles(paths)) {
+      const handle = await fs.open(log.file, 'r');
+      open.push({ ...log, handle, size: 0 });
+      const info = await handle.stat();
+      Object.assign(open.at(-1)!, { identity: `${info.dev}-${info.ino}`, size: info.size });
+    }
+    if (!open.length) return answer('missing');
+
+    // The list starts over when a log that it holds was truncated, replaced, or removed, or when
+    // one has more new text than a read takes.
+    const sizes = new Map(open.map((log) => [log.identity, log.size]));
+    const flooded = [...cursor].some(([identity, { offset }]) => sizes.has(identity) && sizes.get(identity)! - offset > MAX_READ_BYTES);
+    const reset = flooded || !cursor.size || [...cursor].some(([identity, { size }]) => !(sizes.get(identity)! >= size));
+
+    const reads = [];
+    for (const log of open) {
+      const offset = reset ? undefined : cursor.get(log.identity)?.offset;
+      const start = offset ?? Math.max(0, log.size - MAX_READ_BYTES);
+      reads.push({ log, ...await readEntries(log, start, offset === undefined && start > 0) });
+    }
+    const all = reads.flatMap((read) => read.found).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    const kept = all.slice(reset ? -FIRST_ENTRIES : -MAX_ENTRIES);
+    const shown = new Set(kept);
+    // The next read of a log starts at its last entry, because more lines can still be added to it.
+    const next = reads.map(({ log, found, end }) => {
+      const last = found.at(-1);
+      return `${log.identity}-${last && shown.has(last) && last.raw.bytes <= MAX_ENTRY_CHARS ? last.raw.offset : end}-${log.size}`;
+    });
     return answer('ready', {
-      path: redactSecretText(file),
-      cursor: `${identity}-${next}`,
-      reset: !follows,
-      skipped: (same && !follows) || (follows && entries.length > kept.length),
+      path: open.map((log) => redactSecretText(log.file)).join(' · '),
+      cursor: next.join(','),
+      reset,
+      skipped: flooded || (!reset && all.length > kept.length),
       entries: kept.map(finish),
     });
   } catch (error) {
     return answer((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'error');
   } finally {
-    await handle?.close().catch(() => undefined);
+    for (const { handle } of open) await handle.close().catch(() => undefined);
   }
 };

@@ -1,10 +1,11 @@
 // The Logs view: the tail of the log, its filters and the reading position.
 import { logsSchema, parseDto, type Logs } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, node } from './dom.js';
+import { append, button, node, replaceKeepingFocus } from './dom.js';
+import { filterSelect } from './filter-select.js';
 import { createResource, type Resource } from './resource.js';
 import { logsStyles } from './styles-logs.js';
-import { filterLogs, logCaption, mergeLogs, readPlace, renderLogEntries, showPlace, type LogFilter, type Place } from './view-logs.js';
+import { filterLogs, logCaption, logKey, mergeLogs, readPlace, renderLogEntries, showPlace, type LogFilter, type Place } from './view-logs.js';
 import type { View, ViewFactory } from './view.js';
 
 export const logsView: ViewFactory = (page) => {
@@ -14,19 +15,21 @@ export const logsView: ViewFactory = (page) => {
   // The list follows the newest entry until the reader scrolls up.
   let follow = true;
   let place: Place | null = null;
-  const element = node('div', 'mc-view');
-  const search = node('input', 'mc-input') as HTMLInputElement;
+  const element = node('div', 'mc-view mcs mc-logs-view');
+  const title = node('h1', 'section-title');
+  const live = node('span', 'mc-live');
+  const search = node('input', 'search-input') as HTMLInputElement;
   search.type = 'search';
-  const sessionSelect = node('select', 'mc-input mc-select') as HTMLSelectElement;
-  const componentSelect = node('select', 'mc-input mc-select') as HTMLSelectElement;
-  const pause = button('mc-choice', '', 'logs-pause', () => {
+  const sessionSlot = node('div');
+  const componentSlot = node('div');
+  const pause = button('btn sm', '', 'logs-pause', () => {
     paused = !paused;
     page.render();
     if (!paused) void page.load(view);
   });
-  const caption = node('div', 'mc-muted mc-path');
-  const skipped = node('p', 'mc-note');
-  const list = node('div', 'mc-logs');
+  const caption = node('div', 'mc-log-caption');
+  const skipped = node('p', 'note');
+  const list = node('div', 'scroll-area mc-logs');
   list.tabIndex = 0;
   list.setAttribute('role', 'log');
   list.setAttribute('aria-live', 'off');
@@ -48,23 +51,27 @@ export const logsView: ViewFactory = (page) => {
   );
 
   search.addEventListener('input', () => { filter.search = search.value; page.render(); });
-  sessionSelect.addEventListener('change', () => { filter.session = sessionSelect.value; page.render(); });
-  componentSelect.addEventListener('change', () => { filter.component = componentSelect.value; page.render(); });
-  element.append(append(node('div', 'mc-toolbar mc-filters'), search, sessionSelect, componentSelect, pause), caption, skipped, list);
+  element.append(
+    append(node('div', 'section-header'), title, append(node('div', 'section-actions'), live, pause)),
+    append(node('div', 'filter-bar'), search, sessionSlot, componentSlot),
+    caption, skipped, list);
 
-  /** Rebuilt only on a change, so that an open menu stays open. */
-  const options = (select: HTMLSelectElement, all: string, values: string[], chosen: string): void => {
-    const listed = [...new Set(chosen ? [...values, chosen] : values)].sort();
-    const signature = JSON.stringify([all, listed]);
-    if (select.getAttribute('data-options') === signature) return;
-    select.setAttribute('data-options', signature);
-    select.setAttribute('aria-label', all);
-    select.replaceChildren(...['', ...listed].map((value) => {
-      const option = node('option', '', value || all) as HTMLOptionElement;
-      option.value = value;
-      return option;
+  /** Drawn again only on a change, so that an open list stays open. */
+  const options = (slot: HTMLElement, all: string, key: 'session' | 'component', values: string[]): void => {
+    const chosen = filter[key];
+    const listed = [...new Set(chosen ? [...values, chosen] : values)];
+    if (key === 'component') listed.sort();
+    const signature = JSON.stringify([all, listed, chosen]);
+    if (slot.getAttribute('data-options') === signature) return;
+    slot.setAttribute('data-options', signature);
+    replaceKeepingFocus(slot, filterSelect({
+      label: all,
+      focusKey: `logs-${key}`,
+      value: chosen,
+      align: key === 'session' ? 'left' : 'right',
+      options: [['', all], ...listed.map((value) => [value, key === 'session' && value.length > 16 ? `${value.slice(0, 15)}…` : value] as const)],
+      onChange: (value) => { filter[key] = value; page.render(); },
     }));
-    select.value = chosen;
   };
 
   const render = (): void => {
@@ -72,20 +79,23 @@ export const logsView: ViewFactory = (page) => {
     const data = resource.data;
     search.placeholder = t.searchLogs;
     search.setAttribute('aria-label', t.searchLogs);
-    pause.textContent = paused ? t.resume : t.pause;
+    title.textContent = t.tabLogs;
+    live.textContent = paused ? '' : `● ${t.live}`;
+    pause.className = paused ? 'btn sm primary' : 'btn sm';
+    pause.textContent = paused ? `▶ ${t.resume}` : `⏸ ${t.pause}`;
     pause.setAttribute('aria-pressed', String(paused));
     const entries = data?.entries ?? [];
-    options(sessionSelect, t.allSessions, entries.flatMap((entry) => entry.session ?? []), filter.session);
-    options(componentSelect, t.allComponents, entries.map((entry) => entry.component), filter.component);
+    options(sessionSlot, t.allSessions, 'session', entries.flatMap((entry) => entry.session ?? []));
+    options(componentSlot, t.allComponents, 'component', entries.map((entry) => entry.component));
     const shown = filterLogs(entries, filter);
     caption.textContent = data ? `${logCaption(shown.length, entries.length, page.locale())} · ${data.path}` : '';
     skipped.textContent = t.logSkipped;
     skipped.hidden = !data?.skipped;
-    list.hidden = !data;
-    const signature = JSON.stringify([page.locale(), shown.map((entry) => [entry.id, entry.text.length])]);
+    const signature = JSON.stringify([page.locale(), data?.path ?? null, Boolean(resource.failure), shown.map((entry) => [logKey(entry), entry.text.length])]);
     if (signature !== drawn) {
       drawn = signature;
-      list.replaceChildren(...renderLogEntries(shown, page.locale()));
+      // A first read that failed shows no list; the page says why.
+      list.replaceChildren(...data ? renderLogEntries(shown, page.locale(), data.path) : resource.failure ? [] : [node('div', 'empty-state', t.logLoading)]);
     }
     if (follow) list.scrollTop = list.scrollHeight;
     else if (place) {
