@@ -15,6 +15,15 @@ import {
   type SourceState,
   type StreamEvent,
 } from '../shared.js';
+import {
+  commandLines,
+  commandNotice,
+  commandText,
+  emptyCommandState,
+  loadCommandState,
+  localeFor,
+  type Locale,
+} from '../command-view.js';
 
 type CopyKey =
   | 'subtitle' | 'sidebar' | 'diagnostics' | 'refresh' | 'refreshing' | 'connected' | 'partial' | 'unavailable'
@@ -28,7 +37,6 @@ type CopyKey =
   | 'streamCategory' | 'historianCategory' | 'dreamerCategory' | 'transformCategory' | 'progress' | 'running' | 'idle' | 'transformError'
   | 'savedValue' | 'savedNote' | 'conversationSaved' | 'cacheTtl';
 
-type Locale = 'en' | 'es' | 'fr' | 'de' | 'ja' | 'ko' | 'pl' | 'pt-BR' | 'tr' | 'uk' | 'zh-CN' | 'zh-TW';
 type Copy = Record<CopyKey, string>;
 type PanelStatus = { label: string; tone: 'neutral' | 'success' | 'warning' | 'error' };
 type DiagnosticsQuery = { directory?: string; sessionId?: string };
@@ -368,6 +376,7 @@ let activeSessionTitle: string | null = null;
 let activeDirectory: string | null = null;
 let sessionGeneration = 0;
 let snapshot: DiagnosticsResponse | null = null;
+let commands = emptyCommandState(null);
 let eventPage: EventPageDto | null = null;
 let eventCursor: string | null = null;
 let initialized = false;
@@ -384,17 +393,6 @@ let footer: HTMLElement | null = null;
 let statusBadge: ReturnType<typeof mountBadge> | null = null;
 let refreshButton: ReturnType<typeof mountButton> | null = null;
 let tabs: ReturnType<typeof mountTabs> | null = null;
-
-const supportedLocales: Locale[] = ['en', 'es', 'fr', 'de', 'ja', 'ko', 'pl', 'pt-BR', 'tr', 'uk', 'zh-CN', 'zh-TW'];
-
-const localeFor = (localeTag: string): Locale => {
-  const normalized = localeTag.replaceAll('_', '-').toLowerCase();
-  if (normalized.startsWith('zh-tw') || normalized.startsWith('zh-hant')) return 'zh-TW';
-  if (normalized.startsWith('zh')) return 'zh-CN';
-  if (normalized.startsWith('pt')) return 'pt-BR';
-  const language = normalized.split('-')[0];
-  return supportedLocales.find((supported) => supported.toLowerCase() === language) ?? 'en';
-};
 
 const t = (key: CopyKey): string => messages[locale][key];
 
@@ -630,6 +628,20 @@ const renderStreamEvent = (event: StreamEvent): HTMLElement => {
   return card;
 };
 
+const displayCommands = (container: HTMLElement): void => {
+  const text = commandText(locale);
+  const section = appendSection(container, text.title);
+  const state = commands.sessionId === activeSessionId ? commands : emptyCommandState(activeSessionId);
+  const notice = commandNotice(state, locale);
+  if (notice) section.append(node('div', 'mc-muted', notice));
+  for (const line of commandLines(state, locale)) {
+    const row = node('div', 'mc-row');
+    row.append(node('span', 'mc-row-label', line.label), node('span', `mc-row-detail${line.tone === 'error' ? ' mc-status-error' : line.tone === 'muted' ? ' mc-muted' : ''}`, line.value));
+    section.append(row);
+  }
+  if (state.outcomes?.database === 'ready') section.append(node('div', 'mc-muted', text.note));
+};
+
 const displayDiagnostics = (container: HTMLElement, data: DiagnosticsResponse | null): void => {
   const database = data?.database;
   const cacheSection = appendSection(container, t('cacheTimeline'));
@@ -680,8 +692,10 @@ const renderContent = (): void => {
   contentRoot.replaceChildren();
   contentRoot.setAttribute('aria-busy', String(snapshotInFlight || eventInFlight));
   if (requestFailed) contentRoot.append(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
-  if (activeTab === 'sidebar') displayContext(contentRoot, snapshot);
-  else displayDiagnostics(contentRoot, snapshot);
+  if (activeTab === 'sidebar') {
+    displayContext(contentRoot, snapshot);
+    displayCommands(contentRoot);
+  } else displayDiagnostics(contentRoot, snapshot);
   if (footer) {
     footer.textContent = `${t('dataSourceNote')} ${t('remoteNote')}`;
     contentRoot.append(footer);
@@ -805,6 +819,8 @@ const refreshSnapshot = async (force: boolean): Promise<void> => {
   const query: DiagnosticsQuery = {};
   if (activeDirectory) query.directory = activeDirectory;
   if (requestedSession.sessionId) query.sessionId = requestedSession.sessionId;
+  // Settled with the snapshot so that one render shows both.
+  const commandRead = loadCommandState(commands, requestedSession.sessionId, (sessionId) => host.serviceRequest({ method: 'GET', path: '/commands', query: { sessionId } }));
   try {
     const result = await host.serviceRequest({ method: 'GET', path: '/snapshot', query });
     if (result.status < 200 || result.status >= 300) throw new Error(t('readFailure'));
@@ -819,6 +835,8 @@ const refreshSnapshot = async (force: boolean): Promise<void> => {
   } catch {
     requestFailed = isCurrentSessionRefresh(requestedSession, { sessionId: activeSessionId, generation: sessionGeneration });
   } finally {
+    const nextCommands = await commandRead;
+    if (nextCommands.sessionId === activeSessionId) commands = nextCommands;
     snapshotInFlight = false;
     renderContent();
     if (!isCurrentSessionRefresh(requestedSession, { sessionId: activeSessionId, generation: sessionGeneration })) {

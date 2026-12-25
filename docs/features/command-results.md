@@ -2,6 +2,13 @@
 
 On OpenCode 2, a Magic Context `/ctx-*` command answers HTTP 204 and sends its text only to the dialog queue of the Magic Context terminal app. OpenChamber shows nothing. The extension reads what a command left in the Magic Context database and shows that instead.
 
+## Where it shows
+
+- **Work Status section** "Magic Context commands": one line for each result, a summary of the newest run in the collapsed header, and "Open details", which opens the panel. It reads every 5 seconds while the section is open and the document is visible. Change the section order or hide it in Work Status.
+- **Panel, Sidebar tab**, block "Command results": the same lines with a note that command text is not shown. It reads with the snapshot.
+
+A failed read keeps the last good result of the session and says so. The text follows the app language in the 12 panel languages; task names are Magic Context identifiers and are not translated.
+
 ## What can be shown
 
 | Data | Source | Command that changes it |

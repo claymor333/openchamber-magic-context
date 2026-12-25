@@ -9,6 +9,7 @@ The Sidebar tab summarizes live context and memory metadata for the active OpenC
 - Saved values when live RPC is unavailable: system-prompt, conversation, and tool-call tokens, the running-history flag, and the cache TTL from `session_meta`, and the last Dreamer run of the session's project from `task_schedule_state`. Each one is marked as saved. The token values carry the time of the session's last response; without a recorded response they are unavailable, not zero. The conversation value includes the history and memory text that Magic Context adds, and its label says so. The service never reads the cached history or memory blocks. Tool definitions, the threshold, and live progress are not estimated.
 - Latest input-token and cache-read/cache-write metadata from the active OpenCode session's database row.
 - Saved usage and transform-decision causes come from rows of OpenCode 1 (harness `opencode`) and OpenCode 2 (harness `opencode2`).
+- The stored results of the `/ctx-*` commands. See [Command results](command-results.md).
 - Active session title, or an explicit no-session state. Cache samples are not queried across every session when no session is selected.
 
 The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel.

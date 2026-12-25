@@ -7,7 +7,7 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "build": "bunx openchamber-guest-bundle panel/main.ts panel/main.js && bunx openchamber-guest-bundle --node service/main.ts service/main.js",
+    "build": "bunx openchamber-guest-bundle panel/main.ts panel/main.js && bunx openchamber-guest-bundle status/main.ts status/main.js && bunx openchamber-guest-bundle --node service/main.ts service/main.js",
     "type-check": "tsc --noEmit",
     "test": "node --import tsx --test service/*.test.ts",
     "verify": "bun run build && bun run type-check && bun run test"
@@ -32,6 +32,11 @@
       "service": {
         "entry": "service/main.js",
         "runtime": "host"
+      },
+      "statusSection": {
+        "entry": "status/index.html",
+        "title": "Magic Context commands",
+        "height": 160
       }
     }
   }

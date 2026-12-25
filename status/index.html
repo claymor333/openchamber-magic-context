@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Magic Context commands</title>
+    <style>
+      html, body { margin: 0; }
+      body {
+        color: var(--surface-foreground, var(--oc-fg));
+        font-family: var(--font-sans, var(--oc-font));
+        font-size: 12px;
+      }
+      #root { display: grid; gap: 4px; padding: 2px 0; }
+      .mc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+      .mc-label { flex: 0 0 auto; color: var(--surface-muted-foreground, var(--oc-muted)); }
+      .mc-value { min-width: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+      .mc-muted, .mc-note { color: var(--surface-muted-foreground, var(--oc-muted)); }
+      .mc-note { line-height: 1.4; }
+      .mc-error { color: var(--status-error, var(--oc-error)); }
+      .mc-open {
+        justify-self: start; margin-top: 2px; padding: 2px 8px; cursor: pointer; font: inherit; color: inherit; background: transparent;
+        border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius));
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script src="main.js"></script>
+  </body>
+</html>

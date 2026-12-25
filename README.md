@@ -24,6 +24,7 @@ The extension supports OpenChamber web and desktop. VS Code and mobile do not lo
 - A read-only database fallback for saved usage and bounded memory/compartment/note/queued-operation counts.
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
+- What the `/ctx-*` commands left in the database, in a Work Status section and in the panel. See [Command results](docs/features/command-results.md).
 
 Source state, last observation, freshness, and compatibility capabilities are reported separately. A failed or unsupported provider does not turn into successful empty data, and the panel keeps last-good values with an explicit stale/error indicator. Details are in [`docs/features/sidebar.md`](docs/features/sidebar.md) and [`docs/features/diagnostics.md`](docs/features/diagnostics.md).
 
@@ -31,7 +32,7 @@ Source state, last observation, freshness, and compatibility capabilities are re
 
 Magic Context's RPC routes, discovery files, database schemas, and log formats are private interfaces, not a compatibility guarantee. The service probes the supported RPC methods, verifies the loopback server's process/instance identity, validates response shapes, and visibly degrades when a method or field is missing. This is tested compatibility, not an update-proof contract.
 
-The panel can call only the extension's fixed `/snapshot` and `/events` service routes. The service has a hard-coded read-only RPC allowlist (`sidebar-snapshot` and `status-detail`); it never accepts a panel-selected RPC method, URL, database path, or log path. RPC credentials stay in the service. The panel receives extension-owned validated DTOs, not tokens, raw logs, conversation text, or memory contents.
+The panel and the Work Status section can call only the extension's fixed `/snapshot`, `/events`, and `/commands` service routes. The service has a hard-coded read-only RPC allowlist (`sidebar-snapshot` and `status-detail`); it never accepts a panel-selected RPC method, URL, database path, or log path. RPC credentials stay in the service. The panel receives extension-owned validated DTOs, not tokens, raw logs, conversation text, or memory contents.
 
 This is not a complete OpenCode or Magic Context event stream. Cache samples are provider-reported snapshots. Durable transform-decision rows omit some defer/cache-hit passes; Rust mode's separate `mc_pass_trace` store is not read by this package, although known `rust pass:` log lines are normalized to metadata; and process-local Historian/Dreamer activity can change between polls. Log parsing is best-effort and reports detected gaps, rotation, truncation, retention, and backpressure; short-lived or unknown-format records may be missed. A tested read-only Rust module-store adapter is separate follow-up work. Complete TypeScript/Rust pass coverage would require a bounded producer event contract from Magic Context, which this project does not modify.
 
