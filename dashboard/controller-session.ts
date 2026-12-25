@@ -61,7 +61,9 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
     tabs.setAttribute('aria-label', t.sessionParts);
     const summary = append(node('div', 'card mcp-summary'),
       append(node('div', 'mcp-row'), harnessBadge(detail?.harness ?? row.harness), node('span', 'card-title', detail?.projectName ?? row.projectName)),
-      node('div', 'id-text selectable', row.id));
+      node('div', 'id-text selectable', row.id),
+      // The dashboard builds this from the session's ID, title, and folder, so a found session has it.
+      detail ? node('span', 'pill gray mcp-json', t.sessionJson) : null);
     replaceKeepingFocus(element, ...[top, tabs, summary, active.strip?.() ?? null, append(node('div', 'list-gap mcp-part'), ...active.render())]
       .filter((child): child is HTMLElement => child !== null));
   };

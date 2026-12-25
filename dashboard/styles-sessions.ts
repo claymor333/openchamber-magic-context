@@ -20,6 +20,7 @@ export const sessionStyles = `
 .mcp .tab-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 20px 12px; }
 .mcp .tab-pill { padding: 4px 12px; border-radius: 12px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-secondary); }
 .mcp .mcp-summary { margin: 0 20px 12px; padding: 10px 14px; }
+.mcp .mcp-json { display: flex; margin-top: 2px; }
 .mcp .mcp-part { padding: 0 20px 20px; }
 .mcp .mcp-timeline { padding: 0 28px 12px 20px; min-width: 0; }
 .mcp .timeline-bar { display: flex; height: 24px; border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); }

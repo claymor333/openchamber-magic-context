@@ -19,6 +19,13 @@ describe('dashboard session view', () => {
     assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Messages (7)', 'Facts (0)', 'Notes (2)', 'Historian (0)', 'Meta']);
   });
 
+  test('says that the OpenCode session JSON is available, once the session is found', async () => {
+    const found = await open();
+    assert.deepEqual(found.byClass('mcp-json').map((element) => element.textContent), ['OpenCode session JSON available']);
+    const unknown = await open({ '/dashboard/sessions/detail': () => ({ ...envelope, session: null }) });
+    assert.equal(unknown.byClass('mcp-json').length, 0);
+  });
+
   test('goes back to the list without reading it again, and forgets the session', async () => {
     const view = await open();
     view.asked();
