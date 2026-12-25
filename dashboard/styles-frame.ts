@@ -24,6 +24,8 @@ body {
 .mc-dot.red { background: var(--chart-bad); }
 .mc-content { order: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 0; }
 .mc-content > .mc-view { padding: 8px 12px 12px; }
+/* A view in the look of the dashboard fills the content and places its own header and lists. */
+.mc-content > .mc-view.mcs { display: flex; flex: 1; flex-direction: column; gap: 0; padding: 0; }
 @media (min-width: 601px) {
   #root { height: 100vh; }
   .mc-content { flex: 1; overflow-y: auto; }

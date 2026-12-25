@@ -71,6 +71,7 @@ export class FakeElement {
 
 export const installFakeDocument = (): void => {
   Object.assign(globalThis, {
+    CSS: { escape: (value: string) => value },
     document: {
       createElement: (tag: string) => new FakeElement(tag),
       createElementNS: (_namespace: string, tag: string) => new FakeElement(tag),

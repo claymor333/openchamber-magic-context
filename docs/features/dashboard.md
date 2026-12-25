@@ -116,7 +116,15 @@ The settings table is `service/config-settings.ts`. After a Magic Context upgrad
 
 ## User directives
 
-The view shows the global directives that Magic Context learned about the user (`user_memories`): full text, status, promotion time, source candidate IDs, and creation time, newest first, with an All / Active / Dismissed filter. Below them are the candidates (`user_memory_candidates`) with their session and compartment range.
+The page looks like the **User Memories** page of the Magic Context dashboard v0.21.7: the two counts, a status picker (All status, Active, Dismissed), the **Stable User Memories**, and the **Candidates**. Both are the global directives that Magic Context learned about the user (`user_memories` and `user_memory_candidates`), newest first.
+
+A memory card shows its number, the full text, its status, when it was promoted, its source candidate IDs, and its age. A candidate card shows its number, the full text, the first eight characters of its session ID with the whole ID in the tooltip, its compartment range, and its age. Ages follow the OpenChamber language.
+
+Differences from the dashboard:
+
+- The page does not edit, so there is no Edit, Dismiss, Restore, Delete, or Promote.
+- The counts at the top stay the totals of all directives when the picker filters the list.
+- Credentials are hidden in the texts.
 
 ## Logs
 

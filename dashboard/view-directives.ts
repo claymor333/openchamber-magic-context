@@ -1,15 +1,33 @@
 import type { Locale } from '../command-view.js';
 import type { Directives } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, fill, node, relativeTime, replaceKeepingFocus } from './dom.js';
+import { append, fill, node, relativeTime, replaceKeepingFocus } from './dom.js';
+import { filterSelect } from './filter-select.js';
 
 export type DirectiveFilter = 'all' | 'active' | 'dismissed';
 type DirectiveData = Omit<Directives, 'schemaVersion' | 'observedAt' | 'state'>;
 
-const meta = (...parts: Array<string | null>): HTMLElement => {
-  const row = node('div', 'mc-meta');
-  return append(row, ...parts.filter((part): part is string => Boolean(part)).map((part) => node('span', '', part)));
+const meta = (...parts: Array<HTMLElement | null>): HTMLElement => append(node('div', 'card-meta'), ...parts);
+const part = (text: string | null, className = ''): HTMLElement | null => text ? node('span', className, text) : null;
+const title = (id: number, content: string): HTMLElement =>
+  append(node('div', 'card-title'), node('span', 'mono muted card-id', `#${id}`), node('span', '', content));
+const empty = (icon: string, text: string): HTMLElement =>
+  append(node('div', 'empty-state'), node('span', 'empty-state-icon', icon), node('span', '', text));
+
+/** The first eight characters, as the dashboard shows a session. The tooltip has the whole ID. */
+const sessionPart = (sessionId: string | null, template: string): HTMLElement | null => {
+  if (!sessionId) return null;
+  const element = node('span', '', fill(template, { id: sessionId.length <= 12 ? sessionId : `${sessionId.slice(0, 8)}…` }));
+  element.setAttribute('title', sessionId);
+  return element;
 };
+
+const header = (heading: string, ...actions: Array<HTMLElement | null>): HTMLElement =>
+  append(node('div', 'section-header'), node('h1', 'section-title', heading), append(node('div', 'section-actions'), ...actions));
+
+/** What stands there before the first answer. */
+export const directivesPending = (locale: Locale): HTMLElement[] =>
+  [header(copy[locale].directivesTitle), append(node('div', 'scroll-area'), node('div', 'empty-state', copy[locale].loading))];
 
 export const renderDirectives = (
   container: HTMLElement,
@@ -19,57 +37,51 @@ export const renderDirectives = (
   onFilter: (next: DirectiveFilter) => void = () => undefined,
 ): void => {
   const t = copy[locale];
-  const filters = node('div', 'mc-segmented');
-  filters.setAttribute('role', 'group');
-  filters.setAttribute('aria-label', t.filterStatus);
-  for (const [id, label] of [['all', t.filterAll], ['active', t.filterActive], ['dismissed', t.filterDismissed]] as const) {
-    const choice = button('mc-choice', label, `directive-filter-${id}`, () => onFilter(id));
-    choice.setAttribute('aria-pressed', String(filter === id));
-    filters.append(choice);
-  }
+  const picker = filterSelect({
+    label: t.filterStatus, focusKey: 'directive-filter', align: 'left', value: filter,
+    options: [['all', t.filterAllStatus], ['active', t.filterActive], ['dismissed', t.filterDismissed]],
+    onChange: (next) => onFilter(next as DirectiveFilter),
+  });
 
-  const list = node('div', 'mc-list');
+  const list = node('div', 'list-gap');
   const shown = data.memories.filter((memory) => filter === 'all' || memory.status === filter);
+  append(list, append(node('div', 'category-header'), node('span', '', t.stableHeading), node('span', 'category-count', `(${shown.length})`)));
   for (const memory of shown) {
-    const status = memory.status === 'active' ? t.filterActive : memory.status === 'dismissed' ? t.filterDismissed : memory.status;
-    const card = node('article', 'mc-item');
-    append(card,
-      append(node('div', 'mc-item-head'), node('strong', '', `#${memory.id}`), node('span', 'mc-tag', status)),
-      node('div', 'mc-text', memory.content),
+    const [status, color] = memory.status === 'active' ? [t.statusActive, 'green']
+      : [memory.status === 'dismissed' ? t.statusDismissed : memory.status, 'gray'];
+    list.append(append(node('article', 'card'),
+      title(memory.id, memory.content),
       meta(
-        memory.promotedAt && fill(t.promoted, { age: relativeTime(memory.promotedAt, locale) }),
-        memory.sourceCandidateIds.length ? fill(t.fromCandidates, { ids: memory.sourceCandidateIds.join(', ') }) : null,
-        memory.createdAt && fill(t.created, { age: relativeTime(memory.createdAt, locale) }),
-      ));
-    list.append(card);
+        node('span', `pill ${color}`, status),
+        part(memory.promotedAt && fill(t.promoted, { age: relativeTime(memory.promotedAt, locale) })),
+        part(memory.sourceCandidateIds.length ? fill(t.fromCandidates, { ids: memory.sourceCandidateIds.join(', ') }) : null, 'muted'),
+        part(memory.createdAt && relativeTime(memory.createdAt, locale)),
+      )));
   }
-  if (!shown.length) list.append(node('p', 'mc-empty', t.noDirectives));
+  if (!shown.length) list.append(empty('👤', t.noDirectives));
 
-  const candidates = node('div', 'mc-list');
+  const candidates = node('div', 'list-gap mc-candidates');
+  append(candidates, append(node('div', 'category-header'), node('span', '', t.candidatesTitle), node('span', 'category-count', `(${data.candidateTotal ?? '—'})`)));
   for (const candidate of data.candidates ?? []) {
-    const card = node('article', 'mc-item');
     const range = candidate.compartmentStart !== null && candidate.compartmentEnd !== null
       ? `${candidate.compartmentStart}–${candidate.compartmentEnd}` : null;
-    append(card,
-      append(node('div', 'mc-item-head'), node('strong', '', `#${candidate.id}`)),
-      node('div', 'mc-text', candidate.content),
+    candidates.append(append(node('article', 'card'),
+      title(candidate.id, candidate.content),
       meta(
-        candidate.sessionId && fill(t.session, { id: candidate.sessionId }),
-        range && fill(t.compartmentRange, { range }),
-        candidate.createdAt && fill(t.created, { age: relativeTime(candidate.createdAt, locale) }),
-      ));
-    candidates.append(card);
+        node('span', 'pill blue', t.statusCandidate),
+        sessionPart(candidate.sessionId, t.session),
+        part(range && fill(t.compartmentRange, { range }), 'muted'),
+        part(candidate.createdAt && relativeTime(candidate.createdAt, locale)),
+      )));
   }
-  if (!data.candidates) candidates.append(node('p', 'mc-empty', t.candidatesUnavailable));
-  else if (!data.candidates.length) candidates.append(node('p', 'mc-empty', t.noCandidates));
+  if (!data.candidates) candidates.append(node('p', 'note', t.candidatesUnavailable));
+  else if (!data.candidates.length) candidates.append(empty('📝', t.noCandidates));
 
   const parts = [
-    append(node('div', 'mc-toolbar'),
-      node('span', 'mc-muted', fill(t.directiveCounts, { active: data.active ?? '—', dismissed: data.dismissed ?? '—' })), filters),
-    data.truncated ? node('p', 'mc-note', t.truncated) : null,
-    list,
-    node('h2', 'mc-heading', fill(t.candidatesHeading, { count: data.candidateTotal ?? '—' })),
-    candidates,
-  ].filter((part): part is HTMLElement => part !== null);
+    header(t.directivesTitle, node('span', 'mc-counts', fill(t.directiveCounts, { active: data.active ?? '—', dismissed: data.dismissed ?? '—' }))),
+    append(node('div', 'filter-bar'), picker),
+    data.truncated ? node('p', 'note', t.truncated) : null,
+    append(node('div', 'scroll-area'), list, candidates),
+  ].filter((element): element is HTMLElement => element !== null);
   replaceKeepingFocus(container, ...parts);
 };

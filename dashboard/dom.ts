@@ -30,15 +30,16 @@ export const replaceKeepingFocus = (container: HTMLElement, ...children: HTMLEle
 export const fill = (template: string, values: Record<string, string | number>): string =>
   template.replace(/\{([a-zA-Z]+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
 
+/** Counts whole units, like the dashboard: 60 hours are 2 days. */
 export const relativeTime = (value: string | null, locale: string, now = Date.now()): string => {
   if (!value) return '—';
   const seconds = (Date.parse(value) - now) / 1_000;
   if (!Number.isFinite(seconds)) return '—';
   const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
   for (const [unit, size] of [['day', 86_400], ['hour', 3_600], ['minute', 60]] as const) {
-    if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
+    if (Math.abs(seconds) >= size) return format.format(Math.trunc(seconds / size), unit);
   }
-  return format.format(Math.round(seconds), 'second');
+  return format.format(Math.trunc(seconds), 'second');
 };
 
 export const clockTime = (value: string | number | Date | null, locale: string): string => {
