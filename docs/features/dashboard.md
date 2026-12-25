@@ -4,7 +4,7 @@ The extension has a full-screen page with read-only views of Magic Context data.
 
 ## Page frame
 
-On a page at least 780 px wide, the frame has the look of the Magic Context dashboard v0.21.7: the menu at the left and a status bar at the bottom. The menu lists only the pages that work: **Projects**, **Cache**, **User Directives**, **Config**, and **Logs**. The status bar shows the database with its size, the memory, compartment, fact, and note rows of all projects, the time the open page was read, and **Refresh**. **Database not found** stands there when the database is missing.
+On a page at least 780 px wide, the frame has the look of the Magic Context dashboard v0.21.7: the menu at the left and a status bar at the bottom. The menu has the pages of the dashboard: **Projects**, **Workspaces**, **Cache**, **User Directives**, **Config**, and **Logs**. The status bar shows the database with its size, the memory, compartment, fact, and note rows of all projects, the time the open page was read, and **Refresh**. **Database not found** stands there when the database is missing.
 
 A narrower page keeps the pages as tabs at the top, with the same status line and **Refresh** under them.
 
@@ -32,6 +32,14 @@ The counting rules are those of the Magic Context dashboard v0.21.7:
 - A project without memories is left out when it has only subagent sessions or its directory no longer exists.
 
 The cards count OpenCode sessions only. Claude Code, Codex, and Pi sessions make no card and are not counted.
+
+## Workspaces
+
+The page follows the **Workspaces** page of the Magic Context dashboard v0.21.7, for reading. Each workspace is a card with its name, the five memory categories with a mark on the shared ones (**Project rules**, **Architecture**, **Constraints**, **Config values**, **Naming**), and its members. A member shows its display name, the number of its `active` and `permanent` memories, and its directory. Workspaces are sorted by name, and so are their members. A workspace whose stored category list is missing or damaged shares every category, as Magic Context treats it.
+
+The dashboard's page also creates, renames, and deletes workspaces, adds and removes members, edits display names, and changes the shared categories. None of that is here.
+
+**No workspaces yet** means that the database has none. A database from before workspaces shows **Update the Magic Context plugin and start a session to enable workspaces**, never an empty list. The page reads when it is opened, when you return to it, and on **Refresh**. Credentials in names and directories are hidden. A memory count shows **—** when the database has no memory table. The reader returns at most 200 workspaces and 200 members for each, and at most 7,500,000 bytes of entries, and the page says when the list is cut.
 
 ## Project page
 

@@ -5,10 +5,11 @@ import { configView } from './controller-config.js';
 import { directivesView } from './controller-directives.js';
 import { logsView } from './controller-logs.js';
 import { projectsView } from './controller-projects.js';
+import { workspacesView } from './controller-workspaces.js';
 import type { IconName } from './icons.js';
 import type { ViewFactory } from './view.js';
 
-export const viewFactories: ViewFactory[] = [projectsView, cacheView, directivesView, configView, logsView];
+export const viewFactories: ViewFactory[] = [projectsView, workspacesView, cacheView, directivesView, configView, logsView];
 
 /** The menu icon of each view, by its id. */
-export const viewIcons: Record<string, IconName> = { projects: 'folder', cache: 'gauge', directives: 'user', config: 'sliders', logs: 'list' };
+export const viewIcons: Record<string, IconName> = { projects: 'folder', workspaces: 'layers', cache: 'gauge', directives: 'user', config: 'sliders', logs: 'list' };

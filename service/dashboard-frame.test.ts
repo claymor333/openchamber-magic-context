@@ -18,12 +18,12 @@ describe('dashboard page frame', () => {
     page = await openPage();
     await page.start();
     const items = () => withClass('mc-nav-item');
-    assert.deepEqual(items().map((item) => item.text), ['Projects', 'Cache', 'User Directives', 'Config', 'Logs']);
-    assert.deepEqual(items().map((item) => item.getAttribute('aria-current')), ['page', null, null, null, null]);
+    assert.deepEqual(items().map((item) => item.text), ['Projects', 'Workspaces', 'Cache', 'User Directives', 'Config', 'Logs']);
+    assert.deepEqual(items().map((item) => item.getAttribute('aria-current')), ['page', null, null, null, null, null]);
     page.asked();
     await page.click('nav-logs');
     assert.deepEqual(page.asked(), ['/dashboard/logs']);
-    assert.deepEqual(items().map((item) => item.getAttribute('aria-current')), [null, null, null, null, 'page']);
+    assert.deepEqual(items().map((item) => item.getAttribute('aria-current')), [null, null, null, null, null, 'page']);
   });
 
   test('shows the database and its counts in the status bar', async () => {

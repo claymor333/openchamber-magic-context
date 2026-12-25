@@ -23,7 +23,7 @@ The extension supports OpenChamber web and desktop. On a phone, the full-screen 
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
 - What the `/ctx-*` commands left in the database, in a Work Status section and in the panel. See [Command results](docs/features/command-results.md).
-- A full-screen **Magic Context** page with five views: projects (each opens to its sessions), prompt-cache health per session with the causes of cache busts, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
+- A full-screen **Magic Context** page with six views: projects (each opens to its sessions), workspaces with their members and shared categories, prompt-cache health per session with the causes of cache busts, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
 - A notification when a history rebuild or a Dreamer run ends. OpenChamber starts extension notifications muted: turn them on in **Settings → Notifications → Extensions**.
 
 The extension needs OpenChamber 2.10.2 or later. It asks for the service and notification permissions, and its service runs all the time so that it can report ended runs.
