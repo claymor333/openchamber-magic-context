@@ -33,7 +33,7 @@ const closed = new WeakMap<Page, Set<string>>();
 export const memoriesTab: ProjectTabFactory = (page, project) => {
   const collapsed = closed.get(page) ?? new Set<string>();
   closed.set(page, collapsed);
-  const element = node('div', 'mcp-tab');
+  const element = node('div', 'mcp-tab mcp-memories');
   let status: string = LIVE;
   /** Empty: every category. */
   let chosen = '';

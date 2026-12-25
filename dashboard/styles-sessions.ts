@@ -1,16 +1,6 @@
 // Styles of the Sessions tab. The shared parts of the project page are in styles-project.ts.
 export const sessionStyles = `
-.mcp .filter-bar { padding: 0 20px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.mcp .search-input {
-  flex: 1 1 200px; min-width: 0; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: var(--radius-md);
-  padding: 6px 10px; font: inherit; font-size: 12px; color: var(--text-primary);
-}
-.mcp .mcp-select {
-  height: 28px; padding: 0 6px; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: var(--radius-md);
-  color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer;
-}
 .mcp .mcp-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); cursor: pointer; white-space: nowrap; user-select: none; }
-.mcp .mcp-tab > .list-gap { padding: 0 20px; }
 .mcp .mcp-session { display: block; width: 100%; text-align: left; font: inherit; color: inherit; }
 .mcp .mcp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mcp .mcp-session-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -47,11 +37,6 @@ export const sessionStyles = `
 .mcp .mcp-status { text-transform: uppercase; background: var(--badge-neutral-bg); color: var(--badge-neutral-text); }
 .mcp .mcp-status.ready { background: var(--success); color: var(--on-accent); }
 .mcp .mcp-reason { font-size: 11px; font-style: italic; color: var(--text-secondary); overflow-wrap: anywhere; }
-.mcp .mcp-scroll { overflow-x: auto; min-width: 0; }
-.mcp .kv-table { width: 100%; border-collapse: collapse; }
-.mcp .kv-table th { padding: 4px 12px 6px 0; font-size: 11px; font-weight: 600; text-align: left; color: var(--text-secondary); border-bottom: 1px solid var(--border); white-space: nowrap; }
-.mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
-.mcp .kv-table td:first-child { color: var(--text-secondary); padding-right: 12px; white-space: nowrap; width: 1%; }
 .mcp .historian-table th, .mcp .historian-table td { padding: 5px 10px 5px 0; vertical-align: top; }
 .mcp .historian-table td:nth-child(n+2):nth-child(-n+6) { white-space: nowrap; }
 .mcp .historian-table td.historian-error-cell { width: 1%; text-align: center; white-space: nowrap; }
@@ -82,7 +67,7 @@ export const sessionStyles = `
 .mcp .mcp-group-hint { display: block; margin-top: 4px; font-size: 11px; font-style: italic; color: var(--text-secondary); }
 .mcp .mcp-older { align-self: center; }
 @media (max-width: 600px) {
-  .mcp .filter-bar, .mcp .mcp-tab > .list-gap, .mcp .section-header, .mcp .tab-pills, .mcp .mcp-part, .mcp .mcp-timeline { padding-left: 10px; padding-right: 10px; }
+  .mcp .section-header, .mcp .tab-pills, .mcp .mcp-part, .mcp .mcp-timeline { padding-left: 10px; padding-right: 10px; }
   .mcp .mcp-summary { margin-left: 10px; margin-right: 10px; }
 }
 `;

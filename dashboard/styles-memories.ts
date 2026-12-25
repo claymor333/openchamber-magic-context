@@ -1,8 +1,8 @@
 // Styles of the Memories tab, from the dashboard's styles.css. The shared parts of the project page are
-// in styles-project.ts, and the filter bar and the table of fields in styles-sessions.ts.
+// in styles-project.ts.
 export const memoryStyles = `
-.mcp .memory-card { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; font: inherit; color: inherit; }
-.mcp .memory-card-body { flex: 1 1 auto; min-width: 0; }
+.mcp :where(.mcp-memories) .memory-card { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; font: inherit; color: inherit; }
+.mcp :where(.mcp-memories) .memory-card-body { flex: 1 1 auto; min-width: 0; }
 .mcp .mcp-memory-title { overflow-wrap: anywhere; }
 .mcp .mcp-memory-id { color: var(--text-muted); margin-right: 6px; }
 .mcp .mcp-embedded { color: var(--accent); }
@@ -10,8 +10,8 @@ export const memoryStyles = `
 .mcp .mcp-category-name { min-width: 0; overflow-wrap: anywhere; }
 .mcp .bulk-action-link { background: none; border: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 0; align-self: flex-start; }
 .mcp .bulk-action-link:hover { text-decoration: underline; }
-.mcp button.category-header.clickable { width: 100%; border: none; background: transparent; cursor: pointer; text-align: left; font-family: inherit; }
-.mcp .category-header.clickable:hover { color: var(--text-primary); }
+.mcp :where(.mcp-memories) button.category-header.clickable { width: 100%; border: none; background: transparent; cursor: pointer; text-align: left; font-family: inherit; }
+.mcp :where(.mcp-memories) .category-header.clickable:hover { color: var(--text-primary); }
 .mcp .category-divider { flex: 1; height: 1px; background: var(--border); }
 .mcp .category-header.clickable:hover .category-divider { background: var(--border-control); }
 .mcp .category-chevron { display: inline-block; width: 14px; text-align: center; font-size: 10px; color: var(--text-muted); }
@@ -20,7 +20,7 @@ export const memoryStyles = `
 .mcp .bulk-action-link[aria-disabled="true"] { cursor: default; opacity: 0.6; }
 .mcp .memory-controls { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
 .mcp .mcp-dot { color: var(--text-muted); }
-.mcp button.memory-card { cursor: pointer; }
+.mcp :where(.mcp-memories) button.memory-card { cursor: pointer; }
 .mcp .slide-panel-overlay { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; }
 .mcp button.slide-panel-backdrop { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; }
 .mcp .slide-panel { position: relative; box-sizing: border-box; width: 420px; max-width: 90vw; background: var(--bg-panel); border-left: 1px solid var(--border); overflow-y: auto; padding: 20px; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35); font-size: 12px; }

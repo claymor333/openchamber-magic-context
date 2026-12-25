@@ -49,8 +49,25 @@ export const projectStyles = `
 .mcp .id-text.selectable { user-select: all; cursor: text; }
 .mcp .list-gap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mcp .mcp-note { padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12px; color: var(--text-secondary); }
+/* Used by more than one tab: the filter bar, the list padding, the scrolling box, and the table of fields. */
+.mcp .filter-bar { padding: 0 20px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mcp .search-input {
+  flex: 1 1 200px; min-width: 0; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: var(--radius-md);
+  padding: 6px 10px; font: inherit; font-size: 12px; color: var(--text-primary);
+}
+.mcp .mcp-select {
+  height: 28px; padding: 0 6px; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: var(--radius-md);
+  color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer;
+}
+.mcp .mcp-tab > .list-gap { padding: 0 20px; }
+.mcp .mcp-scroll { overflow-x: auto; min-width: 0; }
+.mcp .kv-table { width: 100%; border-collapse: collapse; }
+.mcp .kv-table th { padding: 4px 12px 6px 0; font-size: 11px; font-weight: 600; text-align: left; color: var(--text-secondary); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+.mcp .kv-table td:first-child { color: var(--text-secondary); padding-right: 12px; white-space: nowrap; width: 1%; }
 @media (max-width: 600px) {
   .mcp .project-detail-bar { padding: 10px; }
+  .mcp .filter-bar, .mcp .mcp-tab > .list-gap { padding-left: 10px; padding-right: 10px; }
   .mcp .project-detail-title { max-width: 60%; }
 }
 `;
