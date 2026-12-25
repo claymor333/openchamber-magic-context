@@ -40,6 +40,7 @@ export const cacheStyles = `
 .mcd .pill.amber { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
 .mcd .pill.red { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 .mcd .cache-section { padding: 0 20px 14px; flex-shrink: 0; }
+.mcd .cache-scan-note { font-size: 11px; color: var(--text-muted); }
 .mcd .cache-card-row { display: flex; flex-wrap: nowrap; gap: 8px; }
 .mcd .cache-card {
   flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 12px; text-align: left;

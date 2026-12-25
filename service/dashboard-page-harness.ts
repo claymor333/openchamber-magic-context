@@ -24,7 +24,7 @@ const defaults = (): Record<string, object> => ({
   '/dashboard/status': { ...envelope, databaseBytes: 1, counts: { memories: 0, compartments: 0, facts: 0, notes: 0 } },
   '/dashboard/projects': { ...envelope, cards: [], truncated: false },
   '/dashboard/cache/sessions': sessionList(card),
-  '/dashboard/cache/tools': { ...envelope, sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0 },
+  '/dashboard/cache/tools': { ...envelope, sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0, truncated: false },
   '/dashboard/cache/events': { ...envelope, session: 'a', events: [] },
   '/dashboard/logs': { ...envelope, path: '/tmp/x.log', cursor: '1', reset: false, skipped: false, entries: [] },
 });

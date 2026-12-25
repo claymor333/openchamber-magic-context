@@ -417,6 +417,8 @@ export const toolSessionsSchema = z.object({
   absent: z.array(tool),
   pendingFiles: z.number(),
   pendingBytes: z.number(),
+  // A file count, depth or walk limit left session files out, for as long as it holds.
+  truncated: z.boolean(),
 });
 export type ToolSessions = z.infer<typeof toolSessionsSchema>;
 

@@ -17,6 +17,10 @@ const TOOLS = [toolCard('claude_code', 'cc-one', 3), toolCard('codex', 'cx-one',
 const step = (id: string, extra: object = {}) => ({ id, time: Date.parse(at(0)), input: 10, read: 1_000, write: 0, hit: 1, severity: 'stable', cause: null,
   turn: id, limit: 200_000, estimated: false, drop: false, provider: null, model: 'model-a', ...extra });
 
+/** No session in either list. */
+const empty = (tools: object) => ({ path }: Ask): object => path === '/dashboard/cache/sessions' ? { ...envelope, sessions: [] }
+  : { ...envelope, state: 'partial', sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0, truncated: false, ...tools };
+
 const service = (tools: { state?: string } = {}) => ({ path, query }: Ask): object => {
   if (path === '/dashboard/cache/sessions') return { ...envelope, sessions: [openCode] };
   if (path === '/dashboard/cache/events') return { ...envelope, session: query.session, events: [step('oc-1')] };
@@ -26,7 +30,7 @@ const service = (tools: { state?: string } = {}) => ({ path, query }: Ask): obje
       events: [step('t-1'), step('t-2', unmanaged ? { drop: true, managed: false } : {})] };
   }
   const found = TOOLS.filter((card) => (!query.harness || card.harness === query.harness) && (query.unmanaged || card.managed));
-  return { ...envelope, ...tools, sessions: tools.state === 'missing' ? null : found, unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0 };
+  return { ...envelope, ...tools, sessions: tools.state === 'missing' ? null : found, unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0, truncated: false };
 };
 
 type Opened = Awaited<ReturnType<typeof openView>>;
@@ -101,9 +105,21 @@ describe('Claude Code and Codex in the Cache view', () => {
     assert.deepEqual(view.view.resources().map((resource) => resource.failure), [null, null, null]);
   });
 
+  test('says that files are still unread, and does not claim that there are no events', async () => {
+    const view = await openView(cacheView, empty({ pendingFiles: 2 }));
+    assert.deepEqual(view.byClass('cache-scan-note').map((note) => note.textContent), ['Still reading session files. Some sessions can be missing.']);
+    assert.equal(view.byClass('empty-state').length, 0);
+  });
+
+  test('says with another line that a scan limit leaves older files out', async () => {
+    const view = await openView(cacheView, empty({ truncated: true }));
+    assert.deepEqual(view.byClass('cache-scan-note').map((note) => note.textContent), ['A scan limit leaves some older session files out.']);
+    assert.equal(view.byClass('empty-state').length, 1);
+  });
+
   test('says where cache data is read from when there is none', async () => {
     const view = await openView(cacheView, ({ path }) => path === '/dashboard/cache/sessions' ? { ...envelope, sessions: [] }
-      : { ...envelope, sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0 });
+      : { ...envelope, sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0, truncated: false });
     assert.equal(view.byClass('empty-state-small')[0]!.textContent, 'Cache data is read from OpenCode, Claude Code, and Codex sessions');
   });
 });

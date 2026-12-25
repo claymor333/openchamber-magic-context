@@ -7,7 +7,7 @@ import { copy } from './copy.js';
 import { node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
 import { cacheStyles } from './styles-cache.js';
-import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns, type CacheHarness, type ChartSession, type Harness, type ListedCard } from './view-cache.js';
+import { renderCacheCards, renderCacheToolbar, renderChart, renderScanNotes, renderTurns, type CacheHarness, type ChartSession, type Harness, type ListedCard } from './view-cache.js';
 import type { View, ViewFactory } from './view.js';
 
 const isTool = (harness: CacheHarness): harness is Tool => harness === 'claude_code' || harness === 'codex';
@@ -34,10 +34,11 @@ export const cacheView: ViewFactory = (page) => {
   const element = node('div', 'mcd');
   const toolbar = node('div');
   const cards = node('div');
+  const scan = node('div');
   const chart = node('div');
   const turns = node('div', 'scroll-area');
   turns.setAttribute('data-scroll', 'turns');
-  element.append(toolbar, cards, chart, turns);
+  element.append(toolbar, cards, scan, chart, turns);
 
   // The OpenCode sessions, and those of Claude Code and Codex, which are read from their session files.
   const sessions = createResource(
@@ -164,12 +165,19 @@ export const cacheView: ViewFactory = (page) => {
     redraw(toolbar, state, () => renderCacheToolbar(state, page.locale(), handlers));
     const count = cardsFitting(fits);
     redraw(cards, [list, selected, count], () => renderCacheCards(list?.slice(0, count) ?? [], selected, page.locale(), select));
+    const read = lists().includes(tools) ? tools.data : null;
+    const pending = Boolean(read?.pendingFiles);
+    const truncated = Boolean(read?.truncated);
+    redraw(scan, [pending, truncated], () => renderScanNotes(pending, truncated, page.locale()));
     redraw(chart, [shown, loaded, step], () => renderChart(shown, loaded ?? [], step, page.locale(), show));
     // "No cache events" is a claim about a read, so it waits for one. The notice reports a failed read.
     // With no session selected, the claim needs every list that the Harness choice can show.
     const table = loaded || (!selected && lists().every((resource) => resource.data)) ? 'read'
       : (selected ? events.failure : lists().some((resource) => resource.failure)) ? 'failed' : 'reading';
-    redraw(turns, [loaded, [...expanded], step, table], () => {
+    // While files are unread, a session without steps may only not be read yet.
+    const unread = table === 'read' && pending && !loaded?.length && (!selected || isTool(selectedHarness));
+    redraw(turns, [loaded, [...expanded], step, table, unread], () => {
+      if (unread) return node('div');
       if (table === 'read') return renderTurns(loaded ?? [], { expanded, step }, page.locale(), toggle);
       return node('div', table === 'reading' ? 'empty-state' : '', table === 'reading' ? copy[page.locale()].loadingEvents : '');
     });

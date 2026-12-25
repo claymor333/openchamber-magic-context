@@ -234,19 +234,26 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
     Record<Tool, ReturnType<typeof createScanner<FileState>>>;
 
   const listings = new Map<Tool, { at: number; result: ScanResult<FileState> }>();
-  /** A walk that still has bytes to read continues with the next request. */
+  /** `at` is the time of the walk. Unread bytes are read on with the next request, without a new walk. */
   const listing = async (tool: Tool, budget: { left: number }, now: number): Promise<ScanResult<FileState>> => {
     const last = listings.get(tool);
-    if (last?.result.complete && now >= last.at && now - last.at < LISTING_EVERY) return last.result;
-    const result = await scanners[tool].scan(budget);
-    listings.set(tool, { at: now, result });
+    const recent = last !== undefined && now >= last.at && now - last.at < LISTING_EVERY;
+    if (recent && last.result.complete) return last.result;
+    const result = await scanners[tool].scan(budget, recent);
+    listings.set(tool, { at: recent ? last.at : now, result });
     return result;
   };
 
   const scan = async (tools: Tool[], now: number) => {
-    const budget = { left: limits.requestBytes };
     const results: [Tool, ScanResult<FileState>][] = [];
-    for (const tool of tools) results.push([tool, await listing(tool, budget, now)]);
+    // Each tool has its own part of the bytes of a request, so that the backlog of one cannot hide the
+    // other. What a tool leaves of its part goes to the next one.
+    let unused = 0;
+    for (const tool of tools) {
+      const budget = { left: Math.floor(limits.requestBytes / tools.length) + unused };
+      results.push([tool, await listing(tool, budget, now)]);
+      unused = Math.max(0, budget.left);
+    }
     const present = results.filter(([, result]) => !result.absent);
     const state: ReadState = !present.length ? 'missing'
       : present.every(([, result]) => result.complete && !result.truncated && !result.unreadable) ? 'ready' : 'partial';
@@ -255,6 +262,7 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
       absent: results.filter(([, result]) => result.absent).map(([tool]) => tool),
       pendingFiles: present.reduce((sum, [, result]) => sum + result.pendingFiles, 0),
       pendingBytes: present.reduce((sum, [, result]) => sum + result.pendingBytes, 0),
+      truncated: present.some(([, result]) => result.truncated),
       sessions: present.flatMap(([tool, result]) => sessionsOf(tool, result)),
     };
   };
@@ -287,7 +295,7 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
 
   return {
     sessions: async (query: { harness?: Tool; unmanaged?: boolean; window?: number } = {}, now = () => new Date()): Promise<ToolSessions> => {
-      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS, now().getTime());
+      const { state, absent, pendingFiles, pendingBytes, truncated, sessions } = await scan(query.harness ? [query.harness] : TOOLS, now().getTime());
       sessions.sort((a, b) => b.state.last - a.state.last || compareText(a.id, b.id));
       const managed = await managedAmong(sessions.map((session) => session.id));
       const shown = sessions.filter((session) => query.unmanaged || managed?.has(session.id));
@@ -305,6 +313,7 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
         absent,
         pendingFiles,
         pendingBytes,
+        truncated,
       };
     },
 

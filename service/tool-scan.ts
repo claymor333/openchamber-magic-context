@@ -59,6 +59,8 @@ const code = (error: unknown): string => (error as NodeJS.ErrnoException)?.code 
 export const createScanner = <State>(root: string, parser: Parser<State>, limits: ScanLimits = SCAN_LIMITS) => {
   const entries = new Map<string, Entry<State>>();
   let queue: Promise<unknown> = Promise.resolve();
+  /** The last walk, for a scan that only reads on. */
+  let walked: { files: { path: string; stats: Stats }[]; truncated: boolean; skippedLinks: number; unreadable: number } | null = null;
 
   /** Every `.jsonl` file below `base`, newest first. Links are not followed. */
   const walk = async (base: string) => {
@@ -174,25 +176,30 @@ export const createScanner = <State>(root: string, parser: Parser<State>, limits
     }
   };
 
-  const scanOnce = async (budget: { left: number }): Promise<ScanResult<State>> => {
+  const scanOnce = async (budget: { left: number }, keepWalk: boolean): Promise<ScanResult<State>> => {
     const result: ScanResult<State> = { absent: false, files: [], complete: true, truncated: false, skippedLinks: 0, unreadable: 0, pendingFiles: 0, pendingBytes: 0 };
-    let base: string;
-    try {
-      base = await fs.realpath(root);
-    } catch (error) {
-      entries.clear();
-      return code(error) === 'ENOENT' ? { ...result, absent: true } : { ...result, unreadable: 1 };
+    if (!keepWalk || !walked) {
+      walked = null;
+      let base: string;
+      try {
+        base = await fs.realpath(root);
+      } catch (error) {
+        entries.clear();
+        return code(error) === 'ENOENT' ? { ...result, absent: true } : { ...result, unreadable: 1 };
+      }
+      const { found, ...rest } = await walk(base);
+      walked = { files: found, ...rest };
     }
-    const walked = await walk(base);
     Object.assign(result, { truncated: walked.truncated, skippedLinks: walked.skippedLinks, unreadable: walked.unreadable });
-    const present = new Set(walked.found.map((file) => file.path));
+    const present = new Set(walked.files.map((file) => file.path));
     for (const file of entries.keys()) if (!present.has(file)) entries.delete(file);
-    for (const file of walked.found) {
+    for (const file of walked.files) {
       let entry: Entry<State> | null = null;
       try {
         entry = await readFile(file.path, file.stats, budget);
-      } catch {
-        result.unreadable += 1;
+      } catch (error) {
+        // A file of a kept walk can be gone by now.
+        if (!keepWalk || code(error) !== 'ENOENT') result.unreadable += 1;
       }
       if (!entry) {
         entries.delete(file.path);
@@ -210,9 +217,12 @@ export const createScanner = <State>(root: string, parser: Parser<State>, limits
   };
 
   return {
-    /** One request's share of the scan. Requests take turns. `budget.left` counts down. */
-    scan: (budget: { left: number }): Promise<ScanResult<State>> => {
-      const next = queue.then(() => scanOnce(budget));
+    /**
+     * One request's share of the scan. Requests take turns. `budget.left` counts down. With
+     * `keepWalk`, the files of the last walk are read on and the folders are not walked again.
+     */
+    scan: (budget: { left: number }, keepWalk = false): Promise<ScanResult<State>> => {
+      const next = queue.then(() => scanOnce(budget, keepWalk));
       queue = next.catch(() => undefined);
       return next;
     },

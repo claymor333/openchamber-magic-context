@@ -227,6 +227,15 @@ export const renderCacheCards = (cards: ListedCard[], selected: string, locale: 
   return append(section, node('div', 'section-eyebrow', t.recentSessions), row);
 };
 
+/** Why the list of the Claude Code and Codex sessions is short: files not read yet, or left out by a limit. */
+export const renderScanNotes = (pending: boolean, truncated: boolean, locale: Locale): HTMLElement => {
+  const t = copy[locale];
+  const section = node('div', pending || truncated ? 'cache-section' : '');
+  if (pending) section.append(node('div', 'cache-scan-note', t.scanPending));
+  if (truncated) section.append(node('div', 'cache-scan-note', t.scanLimited));
+  return section;
+};
+
 export type ChartSession = { id: string; title: string; harness: Harness };
 
 const chartHead = (session: ChartSession, events: CacheEvent[], locale: Locale): HTMLElement => {

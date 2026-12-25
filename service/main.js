@@ -6757,6 +6757,7 @@ var code = (error) => error?.code ?? "";
 var createScanner = (root, parser, limits = SCAN_LIMITS) => {
   const entries = new Map;
   let queue = Promise.resolve();
+  let walked = null;
   const walk = async (base) => {
     const found = [];
     let skippedLinks = 0;
@@ -6885,27 +6886,32 @@ var createScanner = (root, parser, limits = SCAN_LIMITS) => {
       await handle.close();
     }
   };
-  const scanOnce = async (budget) => {
+  const scanOnce = async (budget, keepWalk) => {
     const result = { absent: false, files: [], complete: true, truncated: false, skippedLinks: 0, unreadable: 0, pendingFiles: 0, pendingBytes: 0 };
-    let base;
-    try {
-      base = await fs6.realpath(root);
-    } catch (error) {
-      entries.clear();
-      return code(error) === "ENOENT" ? { ...result, absent: true } : { ...result, unreadable: 1 };
+    if (!keepWalk || !walked) {
+      walked = null;
+      let base;
+      try {
+        base = await fs6.realpath(root);
+      } catch (error) {
+        entries.clear();
+        return code(error) === "ENOENT" ? { ...result, absent: true } : { ...result, unreadable: 1 };
+      }
+      const { found, ...rest } = await walk(base);
+      walked = { files: found, ...rest };
     }
-    const walked = await walk(base);
     Object.assign(result, { truncated: walked.truncated, skippedLinks: walked.skippedLinks, unreadable: walked.unreadable });
-    const present = new Set(walked.found.map((file) => file.path));
+    const present = new Set(walked.files.map((file) => file.path));
     for (const file of entries.keys())
       if (!present.has(file))
         entries.delete(file);
-    for (const file of walked.found) {
+    for (const file of walked.files) {
       let entry = null;
       try {
         entry = await readFile(file.path, file.stats, budget);
-      } catch {
-        result.unreadable += 1;
+      } catch (error) {
+        if (!keepWalk || code(error) !== "ENOENT")
+          result.unreadable += 1;
       }
       if (!entry) {
         entries.delete(file.path);
@@ -6922,8 +6928,8 @@ var createScanner = (root, parser, limits = SCAN_LIMITS) => {
     return result;
   };
   return {
-    scan: (budget) => {
-      const next = queue.then(() => scanOnce(budget));
+    scan: (budget, keepWalk = false) => {
+      const next = queue.then(() => scanOnce(budget, keepWalk));
       queue = next.catch(() => {
         return;
       });
@@ -7126,17 +7132,21 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
   const listings = new Map;
   const listing = async (tool, budget, now) => {
     const last = listings.get(tool);
-    if (last?.result.complete && now >= last.at && now - last.at < LISTING_EVERY)
+    const recent = last !== undefined && now >= last.at && now - last.at < LISTING_EVERY;
+    if (recent && last.result.complete)
       return last.result;
-    const result = await scanners[tool].scan(budget);
-    listings.set(tool, { at: now, result });
+    const result = await scanners[tool].scan(budget, recent);
+    listings.set(tool, { at: recent ? last.at : now, result });
     return result;
   };
   const scan = async (tools, now) => {
-    const budget = { left: limits.requestBytes };
     const results = [];
-    for (const tool of tools)
+    let unused = 0;
+    for (const tool of tools) {
+      const budget = { left: Math.floor(limits.requestBytes / tools.length) + unused };
       results.push([tool, await listing(tool, budget, now)]);
+      unused = Math.max(0, budget.left);
+    }
     const present = results.filter(([, result]) => !result.absent);
     const state = !present.length ? "missing" : present.every(([, result]) => result.complete && !result.truncated && !result.unreadable) ? "ready" : "partial";
     return {
@@ -7144,6 +7154,7 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
       absent: results.filter(([, result]) => result.absent).map(([tool]) => tool),
       pendingFiles: present.reduce((sum, [, result]) => sum + result.pendingFiles, 0),
       pendingBytes: present.reduce((sum, [, result]) => sum + result.pendingBytes, 0),
+      truncated: present.some(([, result]) => result.truncated),
       sessions: present.flatMap(([tool, result]) => sessionsOf(tool, result))
     };
   };
@@ -7173,7 +7184,7 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
   const envelope = (state, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state });
   return {
     sessions: async (query = {}, now = () => new Date) => {
-      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS, now().getTime());
+      const { state, absent, pendingFiles, pendingBytes, truncated, sessions } = await scan(query.harness ? [query.harness] : TOOLS, now().getTime());
       sessions.sort((a, b) => b.state.last - a.state.last || compareText(a.id, b.id));
       const managed = await managedAmong(sessions.map((session) => session.id));
       const shown = sessions.filter((session) => query.unmanaged || managed?.has(session.id));
@@ -7190,7 +7201,8 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
         unmanaged: query.unmanaged ? 0 : sessions.length - shown.length,
         absent,
         pendingFiles,
-        pendingBytes
+        pendingBytes,
+        truncated
       };
     },
     events: async (tool, sessionId, window2 = WINDOW, now = () => new Date) => {

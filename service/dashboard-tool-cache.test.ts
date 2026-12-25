@@ -362,6 +362,39 @@ describe('Claude Code and Codex in the list', () => {
     assert.equal((await listed(0)).length, 4);
   });
 
+  test('gives each tool its own part of the byte limit', async () => {
+    const lines = Array.from({ length: 2000 }, (_, index) => claude(`m-${index}`, index, usage(5)));
+    const { cache } = await setup({ 'big.jsonl': lines }, { 'r.jsonl': [codexMeta(), codex(1, 10, 0)] }, { ...SCAN_LIMITS, requestBytes: 100_000 });
+    const result = await cache.sessions(all);
+    assert.deepEqual([result.sessions.map((entry: any) => entry.id).includes('codex-one'), result.pendingFiles], [true, 1]);
+  });
+
+  test('walks the folders at most every 5 seconds also while files are unread', async () => {
+    const lines = [codexMeta(), ...Array.from({ length: 2000 }, (_, index) => codex(index, 10, 5))];
+    const { cache, roots } = await setup({}, { 'r.jsonl': lines }, { ...SCAN_LIMITS, requestBytes: 100_000 });
+    const clock = (ms: number) => () => new Date(1_790_100_000_000 + ms);
+    const read = async (ms: number) => {
+      const result = await cache.sessions(all, clock(ms));
+      return [result.sessions.map((entry: any) => entry.id).sort(), result.pendingFiles];
+    };
+    assert.deepEqual(await read(0), [['codex-one'], 1]);
+    await write(roots.codex, { 's.jsonl': [codexMeta('codex-two'), codex(3, 10, 0)] });
+    // The unread file is read further from the list of the last walk.
+    assert.deepEqual(await read(1_000), [['codex-one'], 0]);
+    assert.deepEqual(await read(4_999), [['codex-one'], 0]);
+    assert.deepEqual(await read(5_000), [['codex-one', 'codex-two'], 0]);
+  });
+
+  test('says when a scan limit leaves session files out', async () => {
+    const two = { 'a.jsonl': [codexMeta('codex-a'), codex(1, 10, 0)], 'b.jsonl': [codexMeta('codex-b'), codex(2, 10, 0)] };
+    const whole = await setup({}, two);
+    assert.equal((await whole.cache.sessions(all)).truncated, false);
+    const cut = await setup({}, two, { ...SCAN_LIMITS, files: 1 });
+    const result = await cut.cache.sessions(all);
+    assert.deepEqual([result.truncated, result.pendingFiles, result.sessions.length], [true, 0, 1]);
+    assert.ok(parseDto(toolSessionsSchema, JSON.stringify(result))!.truncated);
+  });
+
   test('uses the recorded context limit of the tool', async () => {
     const { cache, magicContextDatabase } = await both();
     const database = new DatabaseSync(magicContextDatabase);
