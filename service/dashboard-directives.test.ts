@@ -111,7 +111,7 @@ describe('dashboard database reads', () => {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const get = (url: string, token = 'test-token', method = 'GET') => fetch(`${base}${url}`, { method, headers: { authorization: `Bearer ${token}` } });
     try {
-      for (const route of ['/dashboard/status', '/dashboard/directives']) {
+      for (const route of ['/dashboard/status', '/dashboard/directives', '/dashboard/projects']) {
         assert.equal((await get(route)).status, 200, route);
         assert.equal((await get(route, 'wrong')).status, 401, route);
         assert.equal((await get(route, 'test-token', 'POST')).status, 404, route);

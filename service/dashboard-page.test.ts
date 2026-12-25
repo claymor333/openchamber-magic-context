@@ -5,6 +5,7 @@ import { supportedLocales } from '../command-view.js';
 import { copy } from '../dashboard/copy.js';
 import { createResource } from '../dashboard/resource.js';
 import { renderDirectives } from '../dashboard/view-directives.js';
+import { renderProjects } from '../dashboard/view-projects.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
 beforeEach(() => installFakeDocument());
@@ -79,6 +80,36 @@ describe('dashboard page text', () => {
       const source = await fs.readFile(new URL(name, directory), 'utf8');
       assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
     }
+  });
+});
+
+describe('dashboard projects view', () => {
+  const card = (name: string, extra: Record<string, unknown> = {}) => ({
+    identity: `git:${name}`, name, path: `/work/${name}`, harnesses: ['opencode2'], sessions: 1, memories: 2, workspace: null, lastActivity: null, ...extra,
+  });
+  const data = { truncated: false, cards: [card('Alpha', { workspace: 'Team <b>' }), card('beta', { memories: null, sessions: 3 })] };
+  const shown = (query: string) => {
+    const container = new FakeElement('div');
+    renderProjects(container as unknown as HTMLElement, data, query, 'en');
+    return container;
+  };
+
+  test('searches name, path, identity and workspace without regard to case', () => {
+    const names = (query: string) => shown(query).findAll((element) => element.tagName === 'h3').map((element) => element.textContent);
+    assert.deepEqual(names(''), ['Alpha', 'beta']);
+    assert.deepEqual(names('ALPHA'), ['Alpha']);
+    assert.deepEqual(names('/work/be'), ['beta']);
+    assert.deepEqual(names('git:beta'), ['beta']);
+    assert.deepEqual(names('team'), ['Alpha']);
+    assert.match(shown('nothing').text, /No project matches/);
+  });
+
+  test('shows an unknown memory count as unknown, not as zero, and keeps markup as text', () => {
+    const view = shown('');
+    assert.match(view.text, /Memories: —/);
+    assert.match(view.text, /Sessions: 3/);
+    assert.ok(view.find((element) => element.textContent === 'Team <b>'));
+    assert.match(view.text, /2 of 2 projects/);
   });
 });
 

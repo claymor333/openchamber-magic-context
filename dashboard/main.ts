@@ -2,11 +2,12 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
 import { localeFor, type Locale } from '../command-view.js';
-import { directivesSchema, parseDto, statusSchema, type Directives } from '../dashboard-shared.js';
+import { directivesSchema, parseDto, projectsSchema, statusSchema, type Directives, type Projects } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, byteSize, clockTime, fill, node } from './dom.js';
 import { createResource, type Resource } from './resource.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
+import { renderProjects } from './view-projects.js';
 import type { View } from './view.js';
 
 const host = connectHost();
@@ -17,6 +18,24 @@ let locale: Locale = 'en';
 const get = (path: string, query: Record<string, string> = {}) => host.serviceRequest({ method: 'GET', path, query });
 
 const status = createResource(() => get('/dashboard/status'), (body) => parseDto(statusSchema, body), () => renderStatus());
+
+const projectsView = (): View => {
+  const element = node('div', 'mc-view');
+  // The search box stays in place, so typing keeps the focus and the caret.
+  const search = node('input', 'mc-input') as HTMLInputElement;
+  search.type = 'search';
+  const results = node('div', 'mc-view');
+  const resource = createResource(() => get('/dashboard/projects'), (body) => parseDto(projectsSchema, body), () => renderActive());
+  const render = (): void => {
+    search.placeholder = copy[locale].searchProjects;
+    search.setAttribute('aria-label', copy[locale].searchProjects);
+    search.hidden = !resource.data;
+    if (resource.data) renderProjects(results, resource.data as Projects, search.value, locale);
+  };
+  search.addEventListener('input', render);
+  element.append(search, results);
+  return { id: 'projects', label: () => copy[locale].tabProjects, element, resources: () => [resource], refreshMs: null, render };
+};
 
 const directivesView = (): View => {
   let filter: DirectiveFilter = 'all';
@@ -32,7 +51,7 @@ const directivesView = (): View => {
   return { id: 'directives', label: () => copy[locale].tabDirectives, element, resources: () => [resource], refreshMs: null, render };
 };
 
-const views: View[] = [directivesView()];
+const views: View[] = [projectsView(), directivesView()];
 let active = views[0]!;
 let loadedAt = 0;
 let timer = 0;

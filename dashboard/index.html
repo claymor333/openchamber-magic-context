@@ -40,6 +40,13 @@
       .mc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
       .mc-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; overflow-wrap: anywhere; }
       .mc-note { padding: 7px 9px; border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius)); }
+      .mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 8px; }
+      .mc-name { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; min-width: 0; }
+      .mc-stats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+      .mc-input {
+        width: 100%; min-height: 32px; padding: 4px 8px; font: inherit; color: inherit; background: transparent;
+        border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius));
+      }
       .mc-empty { padding: 12px; text-align: center; color: var(--surface-muted-foreground, var(--oc-muted)); }
     </style>
   </head>

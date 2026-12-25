@@ -1,5 +1,6 @@
 // The fixed read-only routes of the dashboard page. No route accepts a path.
 import { readDashboardStatus, readDirectives } from './dashboard-directives.js';
+import { readProjects } from './dashboard-projects.js';
 import type { ServiceConfig } from './config.js';
 
 type Route = {
@@ -9,6 +10,7 @@ type Route = {
 
 const routes: Record<string, Route> = {
   '/dashboard/status': { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
+  '/dashboard/projects': { params: {}, read: (config) => readProjects(config.paths) },
   '/dashboard/directives': { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) },
 };
 

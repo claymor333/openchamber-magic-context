@@ -3456,6 +3456,17 @@ var readFrom = async (filePath, read) => {
     opened.database.close();
   }
 };
+var readBoth = async (paths, read) => {
+  const openCode = await openReadOnly(paths.openCodeDatabase);
+  if (openCode.state !== "ready")
+    return { state: openCode.state, value: null };
+  try {
+    return await readFrom(paths.magicContextDatabase, (magicContext) => read(magicContext, openCode.database));
+  } finally {
+    openCode.database.close();
+  }
+};
+var hasColumns2 = (columns, ...wanted) => wanted.every((column) => columns.has(column));
 
 // service/redaction.ts
 var SECRET_WORDS = [
@@ -3755,9 +3766,195 @@ var readDashboardStatus = async (databasePath, now = () => new Date) => {
   };
 };
 
+// service/dashboard-projects.ts
+import { createHash as createHash2 } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
+import path3 from "node:path";
+
+// service/dashboard-sessions.ts
+var STORES = [
+  { harness: "opencode2", sessions: "session_v2", messages: "session_message" },
+  { harness: "opencode", sessions: "session", messages: "message" }
+];
+var identityLookup = (magicContext) => {
+  if (!hasColumns2(tableColumns(magicContext, "session_projects"), "session_id", "harness", "project_path"))
+    return null;
+  const exact = new Map;
+  const any = new Map;
+  for (const row of magicContext.prepare("SELECT session_id, harness, project_path FROM session_projects").all()) {
+    const id = stringValue(row.session_id);
+    const identity = stringValue(row.project_path);
+    if (!id || !identity)
+      continue;
+    exact.set(`${stringValue(row.harness)}
+${id}`, identity);
+    if (!any.has(id))
+      any.set(id, identity);
+  }
+  return (harness, id) => exact.get(`${harness}
+${id}`) ?? any.get(id) ?? "";
+};
+var subagents = (magicContext) => {
+  if (!hasColumns2(tableColumns(magicContext, "session_meta"), "session_id", "harness", "is_subagent"))
+    return new Set;
+  return new Set(magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id) ?? ""));
+};
+var readSessions = (magicContext, openCode) => {
+  const identityOf = identityLookup(magicContext);
+  if (!identityOf)
+    return null;
+  const subagentIds = subagents(magicContext);
+  const projects = hasColumns2(tableColumns(openCode, "project"), "id", "name", "worktree");
+  const owned = new Set;
+  const sessions = [];
+  let readable = false;
+  for (const store of STORES) {
+    const columns = tableColumns(openCode, store.sessions);
+    if (!hasColumns2(columns, "id", "directory", "time_updated"))
+      continue;
+    readable = true;
+    const field = (name) => columns.has(name) ? `s.${name}` : "NULL";
+    const rows = openCode.prepare(`
+      SELECT s.id AS id, ${field("title")} AS title, s.directory AS directory, s.time_updated AS updated,
+        ${field("time_archived")} AS archived, ${field("parent_id")} AS parent_id,
+        ${projects && columns.has("project_id") ? "p.name" : "NULL"} AS name,
+        ${projects && columns.has("project_id") ? "p.worktree" : "NULL"} AS worktree
+      FROM ${store.sessions} s ${projects && columns.has("project_id") ? "LEFT JOIN project p ON p.id = s.project_id" : ""}
+    `).all();
+    for (const row of rows) {
+      const id = stringValue(row.id);
+      if (!id || owned.has(id))
+        continue;
+      owned.add(id);
+      sessions.push({
+        id,
+        harness: store.harness,
+        title: stringValue(row.title) ?? "",
+        projectName: stringValue(row.name) ?? "",
+        worktree: stringValue(row.worktree) ?? "",
+        directory: stringValue(row.directory) ?? "",
+        updatedAt: finiteNumber(row.updated) ?? 0,
+        archived: row.archived !== null,
+        parentId: stringValue(row.parent_id) ?? "",
+        identity: identityOf(store.harness, id),
+        subagent: subagentIds.has(id)
+      });
+    }
+  }
+  return readable ? sessions : null;
+};
+
+// service/dashboard-projects.ts
+var MAX_CARDS = 200;
+var identityOfStored = (value) => /^(git|dir):/.test(value) ? value : `dir:${createHash2("md5").update(path3.resolve(value)).digest("hex").slice(0, 12)}`;
+var memoryCounts = (magicContext) => {
+  if (!hasColumns2(tableColumns(magicContext, "memories"), "project_path", "status"))
+    return null;
+  const counts = new Map;
+  const rows = magicContext.prepare("SELECT project_path, COUNT(*) AS count FROM memories WHERE status IN ('active', 'permanent') GROUP BY project_path").all();
+  for (const row of rows) {
+    const stored = stringValue(row.project_path);
+    if (!stored)
+      continue;
+    const identity = identityOfStored(stored);
+    counts.set(identity, (counts.get(identity) ?? 0) + (finiteNumber(row.count) ?? 0));
+  }
+  return counts;
+};
+var workspaceNames = (magicContext) => {
+  const names = new Map;
+  if (!hasColumns2(tableColumns(magicContext, "workspaces"), "id", "name") || !hasColumns2(tableColumns(magicContext, "workspace_members"), "workspace_id", "project_path"))
+    return names;
+  const rows = magicContext.prepare("SELECT m.project_path, w.name FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id").all();
+  for (const row of rows)
+    names.set(stringValue(row.project_path) ?? "", stringValue(row.name) ?? "");
+  return names;
+};
+var isMainCheckout = (directory) => {
+  try {
+    return statSync(path3.join(directory, ".git")).isDirectory();
+  } catch {
+    return false;
+  }
+};
+var representative = (directories) => {
+  let best = "";
+  let bestIsMain = false;
+  for (const directory of directories) {
+    const main = isMainCheckout(directory);
+    if (!best || main && !bestIsMain || main === bestIsMain && directory.length < best.length) {
+      best = directory;
+      bestIsMain = main;
+    }
+  }
+  return best;
+};
+var baseName = (directory) => path3.basename(directory) || directory;
+var cardsFrom = (magicContext, openCode) => {
+  const sessions = readSessions(magicContext, openCode);
+  if (!sessions)
+    return null;
+  const memories = memoryCounts(magicContext);
+  const workspaces = workspaceNames(magicContext);
+  const groups = new Map;
+  const directories = new Map;
+  for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (!session.identity)
+      continue;
+    if (session.directory)
+      directories.set(session.identity, (directories.get(session.identity) ?? new Set).add(session.directory));
+    if (session.archived)
+      continue;
+    let group = groups.get(session.identity);
+    if (!group)
+      groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: "", harnesses: new Set, directories: new Set });
+    group.harnesses.add(session.harness);
+    const label = session.projectName || baseName(session.directory || session.worktree);
+    if (!group.label && label !== "/")
+      group.label = label;
+    if (!session.subagent) {
+      group.sessions += 1;
+      group.lastActivity = Math.max(group.lastActivity, session.updatedAt);
+    } else if (group.lastActivity === 0) {
+      group.lastActivity = session.updatedAt;
+    }
+  }
+  const cards = [];
+  for (const [identity, group] of [...groups].sort((a, b) => b[1].lastActivity - a[1].lastActivity)) {
+    const directory = representative(directories.get(identity) ?? new Set);
+    const memoryCount = memories ? memories.get(identity) ?? 0 : null;
+    if (!memoryCount && (group.sessions === 0 || directory && !existsSync(directory)))
+      continue;
+    const name = directory ? baseName(directory) : group.label || identity.replace(/^(git|dir):(.{10}).*/, "$1:$2…");
+    const workspace = workspaces.get(identity);
+    cards.push({
+      identity,
+      name: redactSecretText(name),
+      path: redactSecretText(directory),
+      harnesses: [...group.harnesses].sort(),
+      sessions: group.sessions,
+      memories: memoryCount,
+      workspace: workspace ? redactSecretText(workspace) : null,
+      lastActivity: group.lastActivity > 0 ? new Date(group.lastActivity).toISOString() : null
+    });
+  }
+  return { cards: cards.slice(0, MAX_CARDS), truncated: cards.length > MAX_CARDS };
+};
+var readProjects = async (paths, now = () => new Date) => {
+  const { state, value } = await readBoth(paths, cardsFrom);
+  return {
+    schemaVersion: 1,
+    observedAt: now().toISOString(),
+    state: value?.cards.some((card) => card.memories === null) ? "partial" : state,
+    cards: value?.cards ?? [],
+    truncated: value?.truncated ?? false
+  };
+};
+
 // service/dashboard-routes.ts
 var routes = {
   "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
+  "/dashboard/projects": { params: {}, read: (config) => readProjects(config.paths) },
   "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
 };
 var dashboardRoute = (url, config) => {
@@ -3777,7 +3974,7 @@ var dashboardRoute = (url, config) => {
 };
 
 // service/log-tail.ts
-import { createHash as createHash2, randomBytes } from "node:crypto";
+import { createHash as createHash3, randomBytes } from "node:crypto";
 import fs3 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES = 64 * 1024;
@@ -3846,7 +4043,7 @@ var parseMagicContextLogLine = (line) => {
     cacheWrite: numberIn("cache(?:\\.write| write)")
   };
 };
-var eventId = (event) => createHash2("sha256").update(JSON.stringify(event)).digest("hex");
+var eventId = (event) => createHash3("sha256").update(JSON.stringify(event)).digest("hex");
 
 class MagicContextLogTailProvider {
   candidates;

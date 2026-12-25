@@ -48,6 +48,21 @@ export const directivesSchema = z.object({
 });
 export type Directives = z.infer<typeof directivesSchema>;
 
+const projectCardSchema = z.object({
+  identity: z.string(),
+  name: z.string(),
+  path: z.string(),
+  harnesses: z.array(z.string()),
+  sessions: z.number(),
+  memories: count,
+  workspace: text,
+  lastActivity: text,
+});
+export type ProjectCard = z.infer<typeof projectCardSchema>;
+
+export const projectsSchema = z.object({ ...envelope, cards: z.array(projectCardSchema), truncated: z.boolean() });
+export type Projects = z.infer<typeof projectsSchema>;
+
 export const parseDto = <T>(schema: z.ZodMiniType<T>, body: string): T | null => {
   let decoded: unknown;
   try {

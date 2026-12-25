@@ -12,6 +12,20 @@ A status line shows the Magic Context database size and its memory, compartment,
 
 All stored text is inserted as text, so markup in it stays visible and does nothing. Interface text follows the OpenChamber language.
 
+## Projects
+
+One card per project identity that has a session, newest activity first, with a search over name, directory, identity, and workspace name. A card shows the project name, its OpenCode store badges (`OC`, `OC2`), its Magic Context workspace, the number of sessions and memories, and the time of the last activity. The directory is the card's tooltip.
+
+The counting rules are those of the Magic Context dashboard v0.20.0:
+
+- Sessions are the live primary OpenCode sessions. Archived and subagent sessions do not count. A session that both OpenCode stores hold counts once, in the newer store.
+- A session belongs to the project that Magic Context recorded for it (`session_projects`). A session without that record is not listed.
+- Memories are the `active` and `permanent` rows of `memories` for the identity, including older rows that stored the directory.
+- The name comes from the project's directory. A main checkout wins over a worktree, then the shorter path. Archived sessions can provide the directory.
+- A project without memories is left out when it has only subagent sessions or its directory no longer exists.
+
+Only OpenCode sessions are read. Claude Code, Codex, and Pi sessions are not.
+
 ## User directives
 
 The view shows the global directives that Magic Context learned about the user (`user_memories`): full text, status, promotion time, source candidate IDs, and creation time, newest first, with an All / Active / Dismissed filter. Below them are the candidates (`user_memory_candidates`) with their session and compartment range.
@@ -22,6 +36,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 
 | Read | Limit |
 | --- | --- |
+| Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |
 | Directives, candidates | newest 500 of each, and at most 5,000,000 characters of text. The counts stay exact, and the page says when the list is cut. |
 
 ## Credential redaction

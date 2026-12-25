@@ -29,6 +29,7 @@ const en = {
   created: 'Created {age}',
   session: 'Session {id}',
   compartmentRange: 'Compartments {range}',
+  tabProjects: 'Projects', searchProjects: 'Search projects', projectCount: '{shown} of {total} projects', sessionCount: 'Sessions: {count}', memoryCount: 'Memories: {count}', lastActive: 'Active {age}', noActivity: 'No activity', noProjects: 'No projects.', noProjectMatch: 'No project matches the search.',
 };
 
 export type Copy = typeof en;
@@ -47,6 +48,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'Las candidatas no están disponibles.', noDirectives: 'No hay directivas.', noCandidates: 'No hay candidatas.',
     promoted: 'Promovida {age}', fromCandidates: 'De las candidatas {ids}', created: 'Creada {age}', session: 'Sesión {id}',
     compartmentRange: 'Segmentos {range}',
+    tabProjects: 'Proyectos', searchProjects: 'Buscar proyectos', projectCount: '{shown} de {total} proyectos', sessionCount: 'Sesiones: {count}', memoryCount: 'Memorias: {count}', lastActive: 'Activo {age}', noActivity: 'Sin actividad', noProjects: 'No hay proyectos.', noProjectMatch: 'Ningún proyecto coincide con la búsqueda.',
   },
   fr: {
     subtitle: 'Données Magic Context en lecture seule', views: 'Vues', refresh: 'Actualiser', loading: 'Chargement…',
@@ -60,6 +62,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'Les candidates sont indisponibles.', noDirectives: 'Aucune directive.', noCandidates: 'Aucune candidate.',
     promoted: 'Promue {age}', fromCandidates: 'Issue des candidates {ids}', created: 'Créée {age}', session: 'Session {id}',
     compartmentRange: 'Segments {range}',
+    tabProjects: 'Projets', searchProjects: 'Rechercher des projets', projectCount: '{shown} sur {total} projets', sessionCount: 'Sessions : {count}', memoryCount: 'Mémoires : {count}', lastActive: 'Actif {age}', noActivity: 'Aucune activité', noProjects: 'Aucun projet.', noProjectMatch: 'Aucun projet ne correspond à la recherche.',
   },
   de: {
     subtitle: 'Magic-Context-Daten, nur lesend', views: 'Ansichten', refresh: 'Aktualisieren', loading: 'Wird geladen…',
@@ -73,6 +76,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'Die Kandidaten sind nicht verfügbar.', noDirectives: 'Keine Vorgaben.', noCandidates: 'Keine Kandidaten.',
     promoted: 'Übernommen {age}', fromCandidates: 'Aus den Kandidaten {ids}', created: 'Erstellt {age}', session: 'Sitzung {id}',
     compartmentRange: 'Abschnitte {range}',
+    tabProjects: 'Projekte', searchProjects: 'Projekte suchen', projectCount: '{shown} von {total} Projekten', sessionCount: 'Sitzungen: {count}', memoryCount: 'Erinnerungen: {count}', lastActive: 'Aktiv {age}', noActivity: 'Keine Aktivität', noProjects: 'Keine Projekte.', noProjectMatch: 'Kein Projekt passt zur Suche.',
   },
   ja: {
     subtitle: 'Magic Context のデータ（読み取り専用）', views: '表示', refresh: '更新', loading: '読み込み中…',
@@ -86,6 +90,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: '候補は利用できません。', noDirectives: '指示はありません。', noCandidates: '候補はありません。',
     promoted: '{age}に昇格', fromCandidates: '元の候補 {ids}', created: '{age}に作成', session: 'セッション {id}',
     compartmentRange: 'コンパートメント {range}',
+    tabProjects: 'プロジェクト', searchProjects: 'プロジェクトを検索', projectCount: '{total} 件中 {shown} 件のプロジェクト', sessionCount: 'セッション: {count}', memoryCount: 'メモリ: {count}', lastActive: '{age}に活動', noActivity: '活動なし', noProjects: 'プロジェクトはありません。', noProjectMatch: '検索に一致するプロジェクトはありません。',
   },
   ko: {
     subtitle: '읽기 전용 Magic Context 데이터', views: '보기', refresh: '새로 고침', loading: '불러오는 중…',
@@ -99,6 +104,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: '후보를 사용할 수 없습니다.', noDirectives: '지시가 없습니다.', noCandidates: '후보가 없습니다.',
     promoted: '{age} 승격', fromCandidates: '원본 후보 {ids}', created: '{age} 생성', session: '세션 {id}',
     compartmentRange: '구획 {range}',
+    tabProjects: '프로젝트', searchProjects: '프로젝트 검색', projectCount: '프로젝트 {total}개 중 {shown}개', sessionCount: '세션: {count}', memoryCount: '메모리: {count}', lastActive: '{age} 활동', noActivity: '활동 없음', noProjects: '프로젝트가 없습니다.', noProjectMatch: '검색과 일치하는 프로젝트가 없습니다.',
   },
   pl: {
     subtitle: 'Dane Magic Context tylko do odczytu', views: 'Widoki', refresh: 'Odśwież', loading: 'Wczytywanie…',
@@ -112,6 +118,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'Kandydaci są niedostępni.', noDirectives: 'Brak dyrektyw.', noCandidates: 'Brak kandydatów.',
     promoted: 'Awansowano {age}', fromCandidates: 'Z kandydatów {ids}', created: 'Utworzono {age}', session: 'Sesja {id}',
     compartmentRange: 'Segmenty {range}',
+    tabProjects: 'Projekty', searchProjects: 'Szukaj projektów', projectCount: 'Projekty: {shown} z {total}', sessionCount: 'Sesje: {count}', memoryCount: 'Wspomnienia: {count}', lastActive: 'Aktywność {age}', noActivity: 'Brak aktywności', noProjects: 'Brak projektów.', noProjectMatch: 'Żaden projekt nie pasuje do wyszukiwania.',
   },
   'pt-BR': {
     subtitle: 'Dados do Magic Context somente para leitura', views: 'Visões', refresh: 'Atualizar', loading: 'Carregando…',
@@ -125,6 +132,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'As candidatas estão indisponíveis.', noDirectives: 'Nenhuma diretiva.', noCandidates: 'Nenhuma candidata.',
     promoted: 'Promovida {age}', fromCandidates: 'Das candidatas {ids}', created: 'Criada {age}', session: 'Sessão {id}',
     compartmentRange: 'Segmentos {range}',
+    tabProjects: 'Projetos', searchProjects: 'Buscar projetos', projectCount: '{shown} de {total} projetos', sessionCount: 'Sessões: {count}', memoryCount: 'Memórias: {count}', lastActive: 'Ativo {age}', noActivity: 'Sem atividade', noProjects: 'Nenhum projeto.', noProjectMatch: 'Nenhum projeto corresponde à busca.',
   },
   tr: {
     subtitle: 'Salt okunur Magic Context verileri', views: 'Görünümler', refresh: 'Yenile', loading: 'Yükleniyor…',
@@ -138,6 +146,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'Adaylar kullanılamıyor.', noDirectives: 'Yönerge yok.', noCandidates: 'Aday yok.',
     promoted: '{age} yükseltildi', fromCandidates: '{ids} numaralı adaylardan', created: '{age} oluşturuldu', session: 'Oturum {id}',
     compartmentRange: 'Bölmeler {range}',
+    tabProjects: 'Projeler', searchProjects: 'Proje ara', projectCount: '{total} projeden {shown} tanesi', sessionCount: 'Oturumlar: {count}', memoryCount: 'Anılar: {count}', lastActive: 'Son etkinlik {age}', noActivity: 'Etkinlik yok', noProjects: 'Proje yok.', noProjectMatch: 'Aramayla eşleşen proje yok.',
   },
   uk: {
     subtitle: 'Дані Magic Context лише для читання', views: 'Подання', refresh: 'Оновити', loading: 'Завантаження…',
@@ -151,6 +160,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: 'Кандидати недоступні.', noDirectives: 'Директив немає.', noCandidates: 'Кандидатів немає.',
     promoted: 'Підвищено {age}', fromCandidates: 'З кандидатів {ids}', created: 'Створено {age}', session: 'Сеанс {id}',
     compartmentRange: 'Сегменти {range}',
+    tabProjects: 'Проєкти', searchProjects: 'Пошук проєктів', projectCount: 'Проєкти: {shown} з {total}', sessionCount: 'Сеанси: {count}', memoryCount: 'Спогади: {count}', lastActive: 'Активність {age}', noActivity: 'Немає активності', noProjects: 'Проєктів немає.', noProjectMatch: 'Жоден проєкт не відповідає пошуку.',
   },
   'zh-CN': {
     subtitle: 'Magic Context 只读数据', views: '视图', refresh: '刷新', loading: '正在加载…',
@@ -164,6 +174,7 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: '无法获取候选。', noDirectives: '没有指令。', noCandidates: '没有候选。',
     promoted: '{age}提升', fromCandidates: '来自候选 {ids}', created: '{age}创建', session: '会话 {id}',
     compartmentRange: '分段 {range}',
+    tabProjects: '项目', searchProjects: '搜索项目', projectCount: '{shown} / {total} 个项目', sessionCount: '会话：{count}', memoryCount: '记忆：{count}', lastActive: '{age}活跃', noActivity: '无活动', noProjects: '没有项目。', noProjectMatch: '没有匹配搜索的项目。',
   },
   'zh-TW': {
     subtitle: 'Magic Context 唯讀資料', views: '檢視', refresh: '重新整理', loading: '載入中…',
@@ -177,5 +188,6 @@ export const copy: Record<Locale, Copy> = {
     candidatesUnavailable: '無法取得候選。', noDirectives: '沒有指令。', noCandidates: '沒有候選。',
     promoted: '{age}升級', fromCandidates: '來自候選 {ids}', created: '{age}建立', session: '工作階段 {id}',
     compartmentRange: '分段 {range}',
+    tabProjects: '專案', searchProjects: '搜尋專案', projectCount: '{shown} / {total} 個專案', sessionCount: '工作階段：{count}', memoryCount: '記憶：{count}', lastActive: '{age}活動', noActivity: '無活動', noProjects: '沒有專案。', noProjectMatch: '沒有符合搜尋的專案。',
   },
 };

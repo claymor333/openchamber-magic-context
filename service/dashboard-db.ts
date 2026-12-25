@@ -34,3 +34,19 @@ export const readFrom = async <T>(filePath: string, read: (database: DatabaseSyn
     opened.database.close();
   }
 };
+
+/** Both stores, or the state of the first one that cannot be read. */
+export const readBoth = async <T>(
+  paths: { magicContextDatabase: string; openCodeDatabase: string },
+  read: (magicContext: DatabaseSync, openCode: DatabaseSync) => T | null,
+): Promise<{ state: ReadState; value: T | null }> => {
+  const openCode = await openReadOnly(paths.openCodeDatabase);
+  if (openCode.state !== 'ready') return { state: openCode.state, value: null };
+  try {
+    return await readFrom(paths.magicContextDatabase, (magicContext) => read(magicContext, openCode.database));
+  } finally {
+    openCode.database.close();
+  }
+};
+
+export const hasColumns = (columns: Set<string>, ...wanted: string[]): boolean => wanted.every((column) => columns.has(column));
