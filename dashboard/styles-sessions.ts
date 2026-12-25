@@ -61,6 +61,8 @@ export const sessionStyles = `
 .mcp .mcp-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; color: var(--text-primary); }
 .mcp .mcp-message-text.other { color: var(--text-secondary); font-style: italic; }
 .mcp .mcp-group { display: block; width: 100%; text-align: left; font: inherit; color: inherit; border-left: 3px solid var(--accent); }
+/* The rule of all cards for hover sets all border colours; the stripe keeps its own. */
+.mcp .card.mcp-smart:hover, .mcp .card.mcp-group:hover { border-left-color: var(--accent); }
 .mcp .mcp-group .mcp-row { flex-wrap: wrap; }
 .mcp .mcp-group .mcp-session-title { flex-basis: 12em; }
 .mcp .mcp-group .mcp-session-title { font-weight: 500; }
