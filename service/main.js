@@ -4042,7 +4042,27 @@ var readCacheEvents = async (paths, sessionId, window2, now = () => new Date) =>
   });
   return answer(value && !value.complete ? "partial" : state, { session: sessionId, events: value?.events ?? [] }, now);
 };
-var candidates = (magicContext, openCode) => {
+var ALL_SESSIONS_EVERY = 1e4;
+var newestByDatabase = new Map;
+var lastRow = (openCode, store) => finiteNumber(openCode.prepare(`SELECT max(rowid) AS last FROM ${store.messages}`).get()?.last) ?? 0;
+var newestMessages = (openCode, path, store, now) => {
+  const newestOf = (session) => `SELECT m.time_updated FROM ${store.messages} m WHERE m.session_id = ${session} ORDER BY m.seq DESC LIMIT 1`;
+  const kept = newestByDatabase.get(path);
+  const row = lastRow(openCode, store);
+  if (!kept || now < kept.allReadAt || now - kept.allReadAt >= ALL_SESSIONS_EVERY) {
+    const rows = openCode.prepare(`SELECT s.id AS id, (${newestOf("s.id")}) AS updated FROM ${store.sessions} s`).all();
+    const next = { allReadAt: now, row, listed: kept?.listed ?? [], times: new Map(rows.map((found) => [String(found.id), Number(found.updated ?? 0)])) };
+    newestByDatabase.set(path, next);
+    return next;
+  }
+  const added = openCode.prepare(`SELECT session_id FROM ${store.messages} WHERE rowid > ?`).all(kept.row).map((found) => String(found.session_id));
+  const one = openCode.prepare(newestOf("?"));
+  for (const id of new Set([...kept.listed, ...added]))
+    kept.times.set(id, Number(one.get(id)?.time_updated ?? 0));
+  kept.row = row;
+  return kept;
+};
+var candidates = (magicContext, openCode, newest) => {
   const stores = readableStores(openCode);
   if (!stores.length)
     return null;
@@ -4052,10 +4072,10 @@ var candidates = (magicContext, openCode) => {
   const found = [];
   for (const store of stores) {
     const has = (name) => store.sessionColumns.has(name);
-    const activity = store.harness === "opencode2" && store.messageColumns.has("time_updated") ? `MAX(s.time_updated, COALESCE((SELECT m.time_updated FROM ${store.messages} m WHERE m.session_id = s.id ORDER BY m.seq DESC LIMIT 1), 0))` : "s.time_updated";
+    const messageTimes = store.harness === "opencode2" && store.messageColumns.has("time_updated") ? newest(store).times : null;
     const rows = openCode.prepare(`
       SELECT s.id AS id, ${has("title") ? "s.title" : "NULL"} AS title, ${has("parent_id") ? "s.parent_id" : "NULL"} AS parent_id,
-        ${has("time_archived") ? "s.time_archived" : "NULL"} AS archived, ${activity} AS activity
+        ${has("time_archived") ? "s.time_archived" : "NULL"} AS archived, s.time_updated AS activity
       FROM ${store.sessions} s
     `).all();
     for (const row of rows) {
@@ -4069,8 +4089,8 @@ var candidates = (magicContext, openCode) => {
         store,
         id,
         title: stringValue(row.title) ?? "",
-        activity: finiteNumber(row.activity) ?? 0,
-        subagent: flagged.has(id) || Boolean(stringValue(row.parent_id))
+        activity: Math.max(finiteNumber(row.activity) ?? 0, messageTimes?.get(id) ?? 0),
+        subagent: flagged.has(id) || row.parent_id !== null && row.parent_id !== ""
       });
     }
   }
@@ -4092,7 +4112,8 @@ var cardOf = (magicContext, openCode, paths, candidate, window2) => {
 };
 var readCacheSessions = async (paths, subagents, window2, harness = null, now = () => new Date) => {
   const { state, value } = await readBothKept(paths, (magicContext, openCode) => {
-    const found = candidates(magicContext, openCode);
+    let newest;
+    const found = candidates(magicContext, openCode, (store) => newest = newestMessages(openCode, paths.openCodeDatabase, store, now().getTime()));
     if (!found)
       return null;
     const sessions = [];
@@ -4113,6 +4134,8 @@ var readCacheSessions = async (paths, subagents, window2, harness = null, now = 
         ...summary
       });
     }
+    if (newest)
+      newest.listed = sessions.map((session) => session.id);
     return { sessions, complete };
   });
   return answer(value && !value.complete ? "partial" : state, { sessions: value?.sessions ?? [] }, now);

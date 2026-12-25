@@ -220,7 +220,39 @@ export const readCacheEvents = async (paths: CachePaths, sessionId: string, wind
 
 type Candidate = { store: ReadableStore; id: string; title: string; activity: number; subagent: boolean };
 
-const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candidate[] | null => {
+/** After this time the newest message of every session is looked up again, in milliseconds. */
+const ALL_SESSIONS_EVERY = 10_000;
+
+/** The change time of the newest message of each OpenCode 2 session, as last looked up. */
+type Newest = { allReadAt: number; row: number; times: Map<string, number>; listed: string[] };
+const newestByDatabase = new Map<string, Newest>();
+
+const lastRow = (openCode: DatabaseSync, store: ReadableStore): number =>
+  finiteNumber(openCode.prepare(`SELECT max(rowid) AS last FROM ${store.messages}`).get()?.last) ?? 0;
+
+/**
+ * Looking up every session costs most of a list read, and the page asks each second. In between,
+ * only the sessions listed last and those with a new message are looked up.
+ */
+const newestMessages = (openCode: DatabaseSync, path: string, store: ReadableStore, now: number): Newest => {
+  const newestOf = (session: string) => `SELECT m.time_updated FROM ${store.messages} m WHERE m.session_id = ${session} ORDER BY m.seq DESC LIMIT 1`;
+  const kept = newestByDatabase.get(path);
+  const row = lastRow(openCode, store);
+  if (!kept || now < kept.allReadAt || now - kept.allReadAt >= ALL_SESSIONS_EVERY) {
+    const rows = openCode.prepare(`SELECT s.id AS id, (${newestOf('s.id')}) AS updated FROM ${store.sessions} s`).all();
+    const next = { allReadAt: now, row, listed: kept?.listed ?? [], times: new Map(rows.map((found) => [String(found.id), Number(found.updated ?? 0)])) };
+    newestByDatabase.set(path, next);
+    return next;
+  }
+  // A new message has a higher row number than those before it.
+  const added = openCode.prepare(`SELECT session_id FROM ${store.messages} WHERE rowid > ?`).all(kept.row).map((found) => String(found.session_id));
+  const one = openCode.prepare(newestOf('?'));
+  for (const id of new Set([...kept.listed, ...added])) kept.times.set(id, Number(one.get(id)?.time_updated ?? 0));
+  kept.row = row;
+  return kept;
+};
+
+const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync, newest: (store: ReadableStore) => Newest): Candidate[] | null => {
   const stores = readableStores(openCode);
   if (!stores.length) return null;
   const meta = tableColumns(magicContext, 'session_meta');
@@ -232,12 +264,10 @@ const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candida
   for (const store of stores) {
     const has = (name: string) => store.sessionColumns.has(name);
     // OpenCode 2 updates its session row only at a new prompt. The newest message follows a running turn.
-    const activity = store.harness === 'opencode2' && store.messageColumns.has('time_updated')
-      ? `MAX(s.time_updated, COALESCE((SELECT m.time_updated FROM ${store.messages} m WHERE m.session_id = s.id ORDER BY m.seq DESC LIMIT 1), 0))`
-      : 's.time_updated';
+    const messageTimes = store.harness === 'opencode2' && store.messageColumns.has('time_updated') ? newest(store).times : null;
     const rows = openCode.prepare(`
       SELECT s.id AS id, ${has('title') ? 's.title' : 'NULL'} AS title, ${has('parent_id') ? 's.parent_id' : 'NULL'} AS parent_id,
-        ${has('time_archived') ? 's.time_archived' : 'NULL'} AS archived, ${activity} AS activity
+        ${has('time_archived') ? 's.time_archived' : 'NULL'} AS archived, s.time_updated AS activity
       FROM ${store.sessions} s
     `).all();
     for (const row of rows) {
@@ -249,8 +279,9 @@ const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candida
         store,
         id,
         title: stringValue(row.title) ?? '',
-        activity: finiteNumber(row.activity) ?? 0,
-        subagent: flagged.has(id) || Boolean(stringValue(row.parent_id)),
+        activity: Math.max(finiteNumber(row.activity) ?? 0, messageTimes?.get(id) ?? 0),
+        // Most sessions have no parent, and a schema that rejects each empty value is slow here.
+        subagent: flagged.has(id) || (row.parent_id !== null && row.parent_id !== ''),
       });
     }
   }
@@ -278,7 +309,8 @@ const cardOf = (magicContext: DatabaseSync, openCode: DatabaseSync, paths: Cache
 
 export const readCacheSessions = async (paths: CachePaths, subagents: boolean, window: number, harness: Harness | null = null, now = () => new Date()): Promise<CacheSessions> => {
   const { state, value } = await readBothKept(paths, (magicContext, openCode) => {
-    const found = candidates(magicContext, openCode);
+    let newest: Newest | undefined;
+    const found = candidates(magicContext, openCode, (store) => newest = newestMessages(openCode, paths.openCodeDatabase, store, now().getTime()));
     if (!found) return null;
     const sessions: CacheSessions['sessions'] = [];
     let complete = true;
@@ -297,6 +329,7 @@ export const readCacheSessions = async (paths: CachePaths, subagents: boolean, w
         ...summary,
       });
     }
+    if (newest) newest.listed = sessions.map((session) => session.id);
     return { sessions, complete };
   });
   return answer(value && !value.complete ? 'partial' : state, { sessions: value?.sessions ?? [] }, now);

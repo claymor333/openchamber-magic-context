@@ -280,6 +280,30 @@ describe('cache session list', () => {
     data.close();
   });
 
+  // Finding the newest message of every session costs most of a list read, and the page asks each second.
+  test('looks at listed sessions and new messages each time, and at all sessions each ten seconds', async () => {
+    const data = await harness();
+    for (let index = 0; index < 12; index += 1) {
+      data.session(`s${index}`, { updated: index + 1 });
+      data.step(`s${index}`, { read: 1, time: index + 1 });
+    }
+    const start = Date.parse('2026-12-25T12:00:00Z');
+    const top = async (seconds: number) => (await readCacheSessions(data.paths, false, 200, null, () => new Date(start + seconds * 1_000))).sessions.map((session) => session.id);
+    const touch = (session: string, updated: number) => data.exec(`UPDATE session_message SET time_updated = ${updated} WHERE session_id = '${session}'`);
+    assert.deepEqual((await top(0)).slice(0, 2), ['s11', 's10']);
+    // A listed session is followed at once, also when an old message of it changes.
+    touch('s5', 100);
+    assert.equal((await top(1))[0], 's5');
+    // So is a session with a new message.
+    data.insert('openCode', 'session_message', { id: 'new', session_id: 's0', type: 'assistant', seq: 2, time_created: start + 1_500, time_updated: start + 1_500, data: '{}' });
+    assert.equal((await top(2))[0], 's0');
+    // An old message of a session that is not listed: found by the next read of all sessions.
+    touch('s1', start + 3_000);
+    assert.equal((await top(3)).includes('s1'), false);
+    assert.equal((await top(10))[0], 's1');
+    data.close();
+  });
+
   test('shows ten sessions', async () => {
     const data = await harness();
     for (let index = 0; index < 12; index += 1) {
