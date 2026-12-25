@@ -24,6 +24,8 @@ const STATUSES = [
 const SEARCH_DELAY_MS = 300;
 /** The routes refuse a longer search. */
 const SEARCH_MOST = 200;
+/** The focus keys of the Retry buttons start with this. */
+const RETRY = 'memory-retry:';
 
 /** As in the dashboard, a closed category stays closed in every project, here until the page is left. */
 const closed = new WeakMap<Page, Set<string>>();
@@ -226,7 +228,12 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     render: () => {
       mural.render();
       renderFilters();
+      const held = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus') ?? '';
       replaceKeepingFocus(results, ...content());
+      // A Retry that worked is gone, so the heading of its category takes the focus.
+      if (held.startsWith(RETRY) && !results.querySelector?.(`[data-focus="${CSS.escape(held)}"]`)) {
+        results.querySelector?.<HTMLElement>(`[data-focus="${CSS.escape(`memory-category:${held.slice(RETRY.length)}`)}"]`)?.focus({ preventScroll: true });
+      }
       renderPanel();
     },
     leave: () => {

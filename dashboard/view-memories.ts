@@ -86,7 +86,10 @@ export const renderCategory = ({ category, count, list, collapsed, onToggle, onO
     return [head, ...list.data.items.map((memory) => card(memory, locale, onOpen)), ...more ? [more] : []];
   }
   if (list?.failure) {
-    return [head, button('bulk-action-link', fill(t.memoryCategoryRetry, { category }), `memory-retry:${category}`, () => void list.reload())];
+    const retry = button('bulk-action-link', fill(list.loading ? t.memoryCategoryLoading : t.memoryCategoryRetry, { category }), `memory-retry:${category}`, () => void list.reload());
+    // A disabled button would lose the focus. The list ignores a second request while one runs.
+    retry.setAttribute('aria-disabled', String(list.loading));
+    return [head, retry];
   }
   return [head, node('div', 'empty-state', fill(t.memoryCategoryLoading, { category }))];
 };

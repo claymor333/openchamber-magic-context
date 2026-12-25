@@ -96,6 +96,41 @@ describe('dashboard memories', () => {
     assert.equal(ids(half).length, 2);
   });
 
+  test('shows that Retry is reading, keeps the focus on it, and then moves it to the category', async () => {
+    let fail = true;
+    const view = await openMemories({ '/dashboard/memories': (query) => query.category === 'NAMING' && fail ? null : pageOf([memory(1)]) });
+    const retry = () => view.byFocus('memory-retry:NAMING')!;
+    const press = async () => {
+      retry().focus();
+      view.hold();
+      await view.click('memory-retry:NAMING');
+      assert.equal(retry().textContent, 'Loading NAMING...');
+      assert.equal(retry().getAttribute('aria-disabled'), 'true');
+      assert.equal(document.activeElement, retry() as unknown);
+      await view.release();
+    };
+    await press();
+    assert.equal(retry().textContent, 'Retry NAMING', 'it failed again');
+    assert.equal(retry().getAttribute('aria-disabled'), 'false');
+    assert.equal(document.activeElement, retry() as unknown);
+    fail = false;
+    await press();
+    assert.equal(view.byFocus('memory-retry:NAMING'), undefined);
+    assert.equal(document.activeElement, view.byFocus('memory-category:NAMING') as unknown);
+  });
+
+  test('leaves the focus where the user put it while Retry was reading', async () => {
+    let fail = true;
+    const view = await openMemories({ '/dashboard/memories': (query) => query.category === 'NAMING' && fail ? null : pageOf([memory(1)]) });
+    view.byFocus('memory-retry:NAMING')!.focus();
+    fail = false;
+    view.hold();
+    await view.click('memory-retry:NAMING');
+    view.byFocus('memory-search')!.focus();
+    await view.release();
+    assert.equal(document.activeElement, view.byFocus('memory-search') as unknown);
+  });
+
   const reads = (view: Awaited<ReturnType<typeof openMemories>>) => view.asked().filter((ask) => !ask.path.endsWith('/mural'))
     .map((ask) => `${ask.path.replace('/dashboard/memories', '')} ${Object.entries(ask.query).filter(([key]) => key !== 'project').map(([key, value]) => `${key}=${value}`).join(' ')}`);
   const options = (view: Awaited<ReturnType<typeof openMemories>>, key: string) => view.byFocus(key)!.children.map((option) => option.textContent);

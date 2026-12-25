@@ -17,7 +17,7 @@ export const memoryStyles = `
 .mcp .category-chevron { display: inline-block; width: 14px; text-align: center; font-size: 10px; color: var(--text-muted); }
 .mcp .category-chevron.collapsed { transform: rotate(-90deg); }
 .mcp .category-page-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 4px 4px; font-size: 12px; }
-.mcp .category-page-status .bulk-action-link[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.mcp .bulk-action-link[aria-disabled="true"] { cursor: default; opacity: 0.6; }
 .mcp .memory-controls { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
 .mcp .mcp-dot { color: var(--text-muted); }
 .mcp button.memory-card { cursor: pointer; }
