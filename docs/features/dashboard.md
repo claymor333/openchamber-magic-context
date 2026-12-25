@@ -41,9 +41,9 @@ The rules are those of the Magic Context dashboard v0.20.0:
 - A prompt that is at least 15,000 tokens smaller than the one before marks **Context reclaimed**.
 - The cause comes from `transform_decisions`: a failed transform, emergency compaction, or the recorded reason. A bust with no record is **Unattributed cache bust**. All causes that v0.20.0 names have a translated name. Others show as Magic Context recorded them.
 - The context window is `session_meta.last_usage_context_limit`. Without it, the largest loaded prompt stands in and the page says so.
-- A turn starts at a user message. On OpenCode 2 it starts after a step that did not end in a tool call. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step.
+- On OpenCode 1 a turn starts at a user message. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step. On OpenCode 2 every step has its own row, as in the dashboard.
 
-A turn that began before the loaded steps shows only its loaded steps. Dashboard v0.20.0, as installed for the comparison, gets no finish reason from OpenCode 2 and lists each step as its own turn. This page groups the steps, so its turn count is lower.
+A turn that began before the loaded steps shows only its loaded steps. Dashboard v0.20.0 reads no parent message and no finish reason from OpenCode 2 for this list, so this page does not group OpenCode 2 steps either.
 
 ## Config
 

@@ -147,26 +147,31 @@ describe('cache bust causes', () => {
 });
 
 describe('turns and context limit', () => {
-  test('keep one turn while steps end in tool calls', async () => {
+  // Dashboard v0.20.0 reads neither a parent message nor a finish reason from OpenCode 2, so it
+  // lists every request in its own row. The page shows the same rows.
+  test('give every OpenCode 2 step its own turn', async () => {
     const data = await harness();
     data.session('a', { limit: 872_000 });
-    for (const finish of ['tool-calls', 'tool-calls', 'stop', 'tool-calls', 'error', 'stop']) data.step('a', { read: 10, finish });
+    for (const finish of ['tool-calls', 'tool-calls', 'stop']) data.step('a', { read: 10, finish });
     const { events } = await data.events('a');
-    assert.deepEqual(events.map((event) => event.turn), ['a-m1', 'a-m1', 'a-m1', 'a-m4', 'a-m4', 'a-m6']);
+    assert.deepEqual(events.map((event) => event.turn), ['a-m1', 'a-m2', 'a-m3']);
     assert.deepEqual([events[0]?.limit, events[0]?.estimated, events[0]?.model], [872_000, false, 'model-a']);
-    assert.deepEqual(groupTurns(events).map((turn) => turn.events.length), [3, 2, 1]);
+    assert.deepEqual(groupTurns(events).map((turn) => turn.events.length), [1, 1, 1]);
     data.close();
   });
 
-  test('use the OpenCode 1 parent message as the turn', async () => {
+  test('use the OpenCode 1 parent message as the turn, or else the tool calls', async () => {
     const data = await harness();
     data.exec('CREATE TABLE session (id TEXT, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_updated INTEGER, time_archived INTEGER)');
     data.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT)');
+    const request = (session: string, id: string, time: number, extra: Record<string, unknown>) =>
+      data.insert('openCode', 'message', { id, session_id: session, time_created: time, data: JSON.stringify({ role: 'assistant', finish: 'stop', tokens: { total: 5, input: 5, cache: { read: 0, write: 0 } }, ...extra }) });
     data.insert('openCode', 'session', { id: 'v1', time_updated: 1 });
-    for (const [index, parentID] of ['u1', 'u1', 'u2'].entries()) {
-      data.insert('openCode', 'message', { id: `m${index}`, session_id: 'v1', time_created: index + 1, data: JSON.stringify({ role: 'assistant', parentID, finish: 'stop', tokens: { total: 5, input: 5, cache: { read: 0, write: 0 } } }) });
-    }
+    for (const [index, parentID] of ['u1', 'u1', 'u2'].entries()) request('v1', `m${index}`, index + 1, { parentID });
+    data.insert('openCode', 'session', { id: 'v0', time_updated: 1 });
+    for (const [index, finish] of ['tool-calls', 'stop', 'toolUse', 'stop'].entries()) request('v0', `n${index}`, index + 1, { finish });
     assert.deepEqual((await data.events('v1')).events.map((event) => event.turn), ['u1', 'u1', 'u2']);
+    assert.deepEqual((await data.events('v0')).events.map((event) => event.turn), ['n0', 'n0', 'n2', 'n2']);
     data.close();
   });
 

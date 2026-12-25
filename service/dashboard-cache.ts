@@ -82,7 +82,7 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, store
       CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
       CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
       CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
-      CAST(json_extract(data, '$.finish') AS TEXT) AS finish,
+      ${v2 ? 'NULL' : "CAST(json_extract(data, '$.finish') AS TEXT)"} AS finish,
       ${v2 ? 'NULL' : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
       CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
       CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model
@@ -116,7 +116,8 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, store
     const row = rows[index]!;
     const previous = events[index - 1];
     const promptTokens = event.input + event.read + event.write;
-    // OpenCode 1 records the user message of each step. OpenCode 2 records how a step ended.
+    // OpenCode 1 records the user message of each step. Without it, a step that follows a tool call
+    // continues the turn. The dashboard reads neither from OpenCode 2, so each step is a turn there.
     turn = stringValue(row.parent) ?? (continues && turn ? turn : event.id);
     continues = ['tool-calls', 'toolUse', 'tool_use'].includes(stringValue(row.finish) ?? '');
     event.turn = turn;

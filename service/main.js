@@ -3887,7 +3887,7 @@ var sessionEvents = (magicContext, openCode, store, sessionId, window2) => {
       CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
       CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
       CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
-      CAST(json_extract(data, '$.finish') AS TEXT) AS finish,
+      ${v2 ? "NULL" : "CAST(json_extract(data, '$.finish') AS TEXT)"} AS finish,
       ${v2 ? "NULL" : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
       CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
       CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model
