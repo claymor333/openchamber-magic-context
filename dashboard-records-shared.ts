@@ -219,3 +219,153 @@ export const workspacesSchema = z.object({
   truncated: z.boolean(),
 });
 export type Workspaces = z.infer<typeof workspacesSchema>;
+
+// Sessions
+
+const harness = z.enum(['opencode', 'opencode2']);
+
+export const sessionsSchema = z.object({
+  ...envelope,
+  sessions: z.nullable(z.array(z.object({
+    id: z.string(),
+    harness,
+    // The title that OpenCode stored. It may be empty.
+    title: z.string(),
+    project: z.string(),
+    projectName: z.string(),
+    lastActivity: text,
+    subagent: z.boolean(),
+  }))),
+  total: count,
+  offset: z.number(),
+  hasMore: z.boolean(),
+  // The choices of the project filter.
+  projects: z.nullable(z.array(z.object({ identity: z.string(), label: z.string(), path: text }))),
+});
+export type Sessions = z.infer<typeof sessionsSchema>;
+
+const sessionMetaSchema = z.object({
+  counter: count,
+  contextPercentage: count,
+  inputTokens: count,
+  newWorkTokens: count,
+  totalInputTokens: count,
+  cacheTtl: text,
+  nudgeTokens: count,
+  nudgeBand: text,
+  lastResponseTime: text,
+  isSubagent: z.nullable(z.boolean()),
+  compartmentInProgress: z.nullable(z.boolean()),
+  memoryBlocks: count,
+  systemPromptHash: text,
+});
+
+const tokenBreakdownSchema = z.object({
+  totalInput: z.number(),
+  systemPrompt: z.number(),
+  compartments: z.number(),
+  facts: z.number(),
+  memories: z.number(),
+  conversation: z.number(),
+  compartmentCount: z.number(),
+  factCount: z.number(),
+  memoryCount: z.number(),
+});
+
+const invocationSchema = z.object({
+  id: z.number(),
+  parent: count,
+  subagent: z.string(),
+  task: text,
+  provider: text,
+  model: text,
+  startedAt: text,
+  endedAt: text,
+  status: z.string(),
+  input: z.number(),
+  output: z.number(),
+  cacheRead: z.number(),
+  cacheWrite: z.number(),
+  error: text,
+});
+
+export const sessionDetailSchema = z.object({
+  ...envelope,
+  // Null with state `ready`: there is no such session.
+  session: z.nullable(z.object({
+    id: z.string(),
+    harness,
+    title: z.string(),
+    project: z.string(),
+    projectName: z.string(),
+    path: text,
+    messagesCount: count,
+    cacheEventsCount: count,
+    historianRuns: count,
+    compartmentCount: count,
+    factCount: count,
+    noteCount: count,
+    smartNoteCount: count,
+    meta: z.nullable(sessionMetaSchema),
+    // Null without `tokens` in `unavailable`: no request has been recorded yet.
+    tokens: z.nullable(tokenBreakdownSchema),
+    historian: z.nullable(z.array(invocationSchema)),
+    historianTruncated: z.boolean(),
+    overhead: z.nullable(z.array(z.object({
+      subagent: z.string(), invocations: z.number(), input: z.number(), output: z.number(),
+      cacheRead: z.number(), cacheWrite: z.number(),
+    }))),
+    // Parts that this database cannot answer.
+    unavailable: z.array(z.string()),
+  })),
+});
+export type SessionDetail = z.infer<typeof sessionDetailSchema>;
+
+const page = { offset: z.number(), hasMore: z.boolean(), truncated: z.boolean() };
+
+export const compartmentsSchema = z.object({
+  ...envelope,
+  ...page,
+  compartments: z.nullable(z.array(z.object({
+    id: z.number(),
+    sequence: z.number(),
+    startMessage: count,
+    endMessage: count,
+    startMessageId: text,
+    endMessageId: text,
+    startTime: text,
+    endTime: text,
+    title: z.string(),
+    content: z.string(),
+    p1: text,
+    p2: text,
+    p3: text,
+    p4: text,
+    importance: z.number(),
+    episodeType: text,
+    legacy: z.boolean(),
+    createdAt: text,
+    // A text of this entry was longer than the limit.
+    cut: z.boolean(),
+  }))),
+});
+export type Compartments = z.infer<typeof compartmentsSchema>;
+
+export const sessionFactsSchema = z.object({
+  ...envelope,
+  ...page,
+  facts: z.nullable(z.array(z.object({
+    id: z.number(), category: z.string(), content: z.string(), createdAt: text, updatedAt: text, cut: z.boolean(),
+  }))),
+});
+export type SessionFacts = z.infer<typeof sessionFactsSchema>;
+
+export const sessionNotesSchema = z.object({
+  ...envelope,
+  ...page,
+  notes: z.nullable(z.array(z.object({
+    id: z.number(), type: z.string(), status: z.string(), content: z.string(), surfaceCondition: text,
+    createdAt: text, updatedAt: text, lastCheckedAt: text, readyAt: text, readyReason: text, cut: z.boolean(),
+  }))),
+});
+export type SessionNotes = z.infer<typeof sessionNotesSchema>;
