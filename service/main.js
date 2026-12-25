@@ -1730,6 +1730,7 @@ var copy = {
     done: "Done",
     failed: "Failed",
     nothingNew: "Nothing new",
+    skipped: "Skipped",
     none: "No run yet",
     unavailable: "Unavailable",
     sections: "sections: {count}",
@@ -1759,6 +1760,7 @@ var copy = {
     done: "Completado",
     failed: "Fallido",
     nothingNew: "Nada nuevo",
+    skipped: "Omitido",
     none: "Sin ejecuciones",
     unavailable: "No disponible",
     sections: "secciones: {count}",
@@ -1788,6 +1790,7 @@ var copy = {
     done: "Terminé",
     failed: "Échec",
     nothingNew: "Rien de nouveau",
+    skipped: "Ignoré",
     none: "Aucune exécution",
     unavailable: "Indisponible",
     sections: "sections : {count}",
@@ -1817,6 +1820,7 @@ var copy = {
     done: "Fertig",
     failed: "Fehlgeschlagen",
     nothingNew: "Nichts Neues",
+    skipped: "Übersprungen",
     none: "Noch kein Lauf",
     unavailable: "Nicht verfügbar",
     sections: "Abschnitte: {count}",
@@ -1846,6 +1850,7 @@ var copy = {
     done: "完了",
     failed: "失敗",
     nothingNew: "新しい内容なし",
+    skipped: "スキップ",
     none: "未実行",
     unavailable: "利用不可",
     sections: "セクション: {count}",
@@ -1875,6 +1880,7 @@ var copy = {
     done: "완료",
     failed: "실패",
     nothingNew: "새 항목 없음",
+    skipped: "건너뜀",
     none: "실행 기록 없음",
     unavailable: "사용할 수 없음",
     sections: "섹션: {count}",
@@ -1904,6 +1910,7 @@ var copy = {
     done: "Gotowe",
     failed: "Błąd",
     nothingNew: "Nic nowego",
+    skipped: "Pominięto",
     none: "Brak uruchomień",
     unavailable: "Niedostępne",
     sections: "sekcje: {count}",
@@ -1933,6 +1940,7 @@ var copy = {
     done: "Concluído",
     failed: "Falhou",
     nothingNew: "Nada novo",
+    skipped: "Ignorado",
     none: "Nenhuma execução",
     unavailable: "Indisponível",
     sections: "seções: {count}",
@@ -1962,6 +1970,7 @@ var copy = {
     done: "Tamamlandı",
     failed: "Başarısız",
     nothingNew: "Yeni bir şey yok",
+    skipped: "Atlandı",
     none: "Henüz çalışmadı",
     unavailable: "Kullanılamıyor",
     sections: "bölüm: {count}",
@@ -1991,6 +2000,7 @@ var copy = {
     done: "Готово",
     failed: "Помилка",
     nothingNew: "Нічого нового",
+    skipped: "Пропущено",
     none: "Ще не запускалося",
     unavailable: "Недоступно",
     sections: "розділів: {count}",
@@ -2020,6 +2030,7 @@ var copy = {
     done: "完成",
     failed: "失败",
     nothingNew: "没有新内容",
+    skipped: "已跳过",
     none: "尚未运行",
     unavailable: "不可用",
     sections: "分段：{count}",
@@ -2049,6 +2060,7 @@ var copy = {
     done: "完成",
     failed: "失敗",
     nothingNew: "沒有新內容",
+    skipped: "已略過",
     none: "尚未執行",
     unavailable: "無法取得",
     sections: "區段：{count}",
@@ -3333,13 +3345,16 @@ var createRunNotifier = ({
     }
   };
   const scanDreams = (database) => {
-    if (!hasColumns(database, "dream_runs", ["id", "finished_at", "tasks_json", "tasks_failed"]))
+    if (!hasColumns(database, "dream_runs", ["id", "finished_at", "tasks_json", "tasks_succeeded", "tasks_failed"]))
       return;
-    const rows = database.prepare(`SELECT id, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
+    const rows = database.prepare(`SELECT id, tasks_succeeded, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
        FROM dream_runs WHERE id > ? AND finished_at >= ? ORDER BY id LIMIT ${MAX_ROWS}`).all(lastDreamId, startedAt);
     for (const row of rows) {
       lastDreamId = finiteNumber(row.id) ?? lastDreamId;
-      pending.dream.push({ failed: (finiteNumber(row.tasks_failed) ?? 0) > 0, detail: { tasks: taskNames(row.tasks_json) } });
+      const failed = (finiteNumber(row.tasks_failed) ?? 0) > 0;
+      if (!failed && (finiteNumber(row.tasks_succeeded) ?? 0) === 0)
+        continue;
+      pending.dream.push({ failed, detail: { tasks: taskNames(row.tasks_json) } });
     }
   };
   const scan = async (now) => {

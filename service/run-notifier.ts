@@ -56,14 +56,17 @@ export const createRunNotifier = ({
   };
 
   const scanDreams = (database: DatabaseSyncType): void => {
-    if (!hasColumns(database, 'dream_runs', ['id', 'finished_at', 'tasks_json', 'tasks_failed'])) return;
+    if (!hasColumns(database, 'dream_runs', ['id', 'finished_at', 'tasks_json', 'tasks_succeeded', 'tasks_failed'])) return;
     const rows = database.prepare(
-      `SELECT id, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
+      `SELECT id, tasks_succeeded, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
        FROM dream_runs WHERE id > ? AND finished_at >= ? ORDER BY id LIMIT ${MAX_ROWS}`,
     ).all(lastDreamId, startedAt);
     for (const row of rows) {
       lastDreamId = finiteNumber(row.id) ?? lastDreamId;
-      pending.dream.push({ failed: (finiteNumber(row.tasks_failed) ?? 0) > 0, detail: { tasks: taskNames(row.tasks_json) } });
+      const failed = (finiteNumber(row.tasks_failed) ?? 0) > 0;
+      // A run whose tasks were all skipped did no work: there is nothing to report.
+      if (!failed && (finiteNumber(row.tasks_succeeded) ?? 0) === 0) continue;
+      pending.dream.push({ failed, detail: { tasks: taskNames(row.tasks_json) } });
     }
   };
 

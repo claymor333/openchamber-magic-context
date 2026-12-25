@@ -65,6 +65,25 @@ describe('command result view', () => {
     assert.equal(commandSummary(state({ outcomes: null }), 'en'), null);
   });
 
+  test('shows a Dreamer run without a succeeded or failed task as skipped, not done', () => {
+    const skipped = state({
+      outcomes: {
+        ...outcomes, recomp: { latest: null }, history: { latest: null },
+        dream: { latest: { at: '2026-12-25T05:00:00.000Z', tasks: ['curate'], succeeded: 0, failed: 0 } },
+      },
+    });
+    assert.match(values(skipped)[2]!, /^Dreamer: curate · Skipped · /);
+    assert.match(commandSummary(skipped, 'en')!, /^Dreamer: Skipped · /);
+    const words = {
+      de: 'Übersprungen', es: 'Omitido', fr: 'Ignoré', ja: 'スキップ', ko: '건너뜀', pl: 'Pominięto',
+      'pt-BR': 'Ignorado', tr: 'Atlandı', uk: 'Пропущено', 'zh-CN': '已跳过', 'zh-TW': '已略過',
+    } as const;
+    for (const [locale, word] of Object.entries(words) as [keyof typeof words, string][]) {
+      assert.ok(commandLines(skipped, locale)[2]!.value.includes(`curate · ${word} · `), locale);
+      assert.ok(commandSummary(skipped, locale)!.includes(`: ${word} · `), locale);
+    }
+  });
+
   test('keeps the last good result of the same session when a read fails', async () => {
     const good = await loadCommandState(state({ outcomes: null }), 'ses_one', async () => ({ status: 200, body: JSON.stringify(outcomes) }));
     assert.deepEqual(good, state());

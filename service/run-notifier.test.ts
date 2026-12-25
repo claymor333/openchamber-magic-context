@@ -118,6 +118,24 @@ describe('Magic Context run notifications', () => {
     assert.equal(JSON.stringify(sent).includes('SECRET'), false);
   });
 
+  test('says nothing about a Dreamer run whose tasks were all skipped, alone or in a group', async () => {
+    const skipped = (at: number): string =>
+      `INSERT INTO dream_runs (project_path, finished_at, tasks_json, tasks_succeeded, tasks_failed)
+       VALUES ('git:one', ${at}, '[{"name":"curate","status":"skipped"}]', 0, 0);`;
+    const { write, sent, notifier } = await setup();
+    write(skipped(START + 1_000));
+    await notifier.tick(START + 2_000);
+    assert.deepEqual(sent, []);
+
+    write(skipped(START + 3_000) + dream(START + 4_000) + skipped(START + 5_000));
+    await notifier.tick(START + 6_000);
+    assert.deepEqual(sent, [{ title: 'Dreamer run finished', body: 'verify' }]);
+
+    write(dream(START + 7_000) + skipped(START + 8_000) + dream(START + 9_000, 1));
+    await notifier.tick(START + 70_000);
+    assert.deepEqual(sent[1], { title: 'Dreamer run failed', body: 'done: 1, failed: 1' });
+  });
+
   test('keeps working through a missing table and a locked database', async () => {
     const { databasePath, write, sent, notifier } = await setup(HISTORY_SCHEMA);
     await notifier.tick(START + 1_000);

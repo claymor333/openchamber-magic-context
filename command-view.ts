@@ -15,7 +15,7 @@ export const localeFor = (localeTag: string): Locale => {
 
 type Copy = {
   title: string; rebuild: string; history: string; dreamer: string; drops: string; embedded: string;
-  running: string; done: string; failed: string; nothingNew: string; none: string; unavailable: string;
+  running: string; done: string; failed: string; nothingNew: string; skipped: string; none: string; unavailable: string;
   sections: string; messages: string; taskCounts: string; note: string; noSession: string; noDatabase: string;
   stale: string; openDetails: string; recompRequested: string; wrapupRequested: string; embedRequested: string;
   rebuildDone: string; rebuildFailed: string; dreamDone: string; dreamFailed: string;
@@ -24,7 +24,7 @@ type Copy = {
 const copy: Record<Locale, Copy> = {
   en: {
     title: 'Command results', rebuild: 'Rebuild', history: 'History update', dreamer: 'Dreamer', drops: 'Queued drops', embedded: 'Embedded sections',
-    running: 'Running', done: 'Done', failed: 'Failed', nothingNew: 'Nothing new', none: 'No run yet', unavailable: 'Unavailable',
+    running: 'Running', done: 'Done', failed: 'Failed', nothingNew: 'Nothing new', skipped: 'Skipped', none: 'No run yet', unavailable: 'Unavailable',
     sections: 'sections: {count}', messages: 'messages {from}–{to}', taskCounts: 'done: {done}, failed: {failed}',
     note: 'OpenChamber cannot show the text of a /ctx-* command. These are the results that Magic Context saved.',
     noSession: 'Open a session to see its command results.', noDatabase: 'The Magic Context database is not available.',
@@ -34,7 +34,7 @@ const copy: Record<Locale, Copy> = {
   },
   es: {
     title: 'Resultados de comandos', rebuild: 'Reconstrucción', history: 'Actualización del historial', dreamer: 'Dreamer', drops: 'Descartes en cola', embedded: 'Secciones con embeddings',
-    running: 'En curso', done: 'Completado', failed: 'Fallido', nothingNew: 'Nada nuevo', none: 'Sin ejecuciones', unavailable: 'No disponible',
+    running: 'En curso', done: 'Completado', failed: 'Fallido', nothingNew: 'Nada nuevo', skipped: 'Omitido', none: 'Sin ejecuciones', unavailable: 'No disponible',
     sections: 'secciones: {count}', messages: 'mensajes {from}–{to}', taskCounts: 'completadas: {done}, fallidas: {failed}',
     note: 'OpenChamber no puede mostrar el texto de un comando /ctx-*. Estos son los resultados que guardó Magic Context.',
     noSession: 'Abre una sesión para ver sus resultados de comandos.', noDatabase: 'La base de datos de Magic Context no está disponible.',
@@ -44,7 +44,7 @@ const copy: Record<Locale, Copy> = {
   },
   fr: {
     title: 'Résultats des commandes', rebuild: 'Reconstruction', history: 'Mise à jour de l’historique', dreamer: 'Dreamer', drops: 'Suppressions en attente', embedded: 'Sections vectorisées',
-    running: 'En cours', done: 'Terminé', failed: 'Échec', nothingNew: 'Rien de nouveau', none: 'Aucune exécution', unavailable: 'Indisponible',
+    running: 'En cours', done: 'Terminé', failed: 'Échec', nothingNew: 'Rien de nouveau', skipped: 'Ignoré', none: 'Aucune exécution', unavailable: 'Indisponible',
     sections: 'sections : {count}', messages: 'messages {from}–{to}', taskCounts: 'réussies : {done}, échouées : {failed}',
     note: 'OpenChamber ne peut pas afficher le texte d’une commande /ctx-*. Voici les résultats enregistrés par Magic Context.',
     noSession: 'Ouvrez une session pour voir les résultats de ses commandes.', noDatabase: 'La base de données Magic Context est indisponible.',
@@ -54,7 +54,7 @@ const copy: Record<Locale, Copy> = {
   },
   de: {
     title: 'Befehlsergebnisse', rebuild: 'Neuaufbau', history: 'Verlaufsaktualisierung', dreamer: 'Dreamer', drops: 'Vorgemerkte Drops', embedded: 'Eingebettete Abschnitte',
-    running: 'Läuft', done: 'Fertig', failed: 'Fehlgeschlagen', nothingNew: 'Nichts Neues', none: 'Noch kein Lauf', unavailable: 'Nicht verfügbar',
+    running: 'Läuft', done: 'Fertig', failed: 'Fehlgeschlagen', nothingNew: 'Nichts Neues', skipped: 'Übersprungen', none: 'Noch kein Lauf', unavailable: 'Nicht verfügbar',
     sections: 'Abschnitte: {count}', messages: 'Nachrichten {from}–{to}', taskCounts: 'fertig: {done}, fehlgeschlagen: {failed}',
     note: 'OpenChamber kann den Text eines /ctx-*-Befehls nicht anzeigen. Dies sind die von Magic Context gespeicherten Ergebnisse.',
     noSession: 'Öffne eine Sitzung, um ihre Befehlsergebnisse zu sehen.', noDatabase: 'Die Magic-Context-Datenbank ist nicht verfügbar.',
@@ -64,7 +64,7 @@ const copy: Record<Locale, Copy> = {
   },
   ja: {
     title: 'コマンドの結果', rebuild: '再構築', history: '履歴の更新', dreamer: 'Dreamer', drops: '待機中の削除', embedded: '埋め込み済みセクション',
-    running: '実行中', done: '完了', failed: '失敗', nothingNew: '新しい内容なし', none: '未実行', unavailable: '利用不可',
+    running: '実行中', done: '完了', failed: '失敗', nothingNew: '新しい内容なし', skipped: 'スキップ', none: '未実行', unavailable: '利用不可',
     sections: 'セクション: {count}', messages: 'メッセージ {from}–{to}', taskCounts: '完了: {done}、失敗: {failed}',
     note: 'OpenChamber は /ctx-* コマンドの文章を表示できません。ここには Magic Context が保存した結果が表示されます。',
     noSession: 'セッションを開くとコマンドの結果が表示されます。', noDatabase: 'Magic Context のデータベースを利用できません。',
@@ -74,7 +74,7 @@ const copy: Record<Locale, Copy> = {
   },
   ko: {
     title: '명령 결과', rebuild: '재구성', history: '기록 업데이트', dreamer: 'Dreamer', drops: '대기 중인 삭제', embedded: '임베딩된 섹션',
-    running: '실행 중', done: '완료', failed: '실패', nothingNew: '새 항목 없음', none: '실행 기록 없음', unavailable: '사용할 수 없음',
+    running: '실행 중', done: '완료', failed: '실패', nothingNew: '새 항목 없음', skipped: '건너뜀', none: '실행 기록 없음', unavailable: '사용할 수 없음',
     sections: '섹션: {count}', messages: '메시지 {from}–{to}', taskCounts: '완료: {done}, 실패: {failed}',
     note: 'OpenChamber는 /ctx-* 명령의 텍스트를 표시할 수 없습니다. 아래는 Magic Context가 저장한 결과입니다.',
     noSession: '세션을 열면 명령 결과가 표시됩니다.', noDatabase: 'Magic Context 데이터베이스를 사용할 수 없습니다.',
@@ -84,7 +84,7 @@ const copy: Record<Locale, Copy> = {
   },
   pl: {
     title: 'Wyniki poleceń', rebuild: 'Przebudowa', history: 'Aktualizacja historii', dreamer: 'Dreamer', drops: 'Usunięcia w kolejce', embedded: 'Osadzone sekcje',
-    running: 'W toku', done: 'Gotowe', failed: 'Błąd', nothingNew: 'Nic nowego', none: 'Brak uruchomień', unavailable: 'Niedostępne',
+    running: 'W toku', done: 'Gotowe', failed: 'Błąd', nothingNew: 'Nic nowego', skipped: 'Pominięto', none: 'Brak uruchomień', unavailable: 'Niedostępne',
     sections: 'sekcje: {count}', messages: 'wiadomości {from}–{to}', taskCounts: 'ukończone: {done}, nieudane: {failed}',
     note: 'OpenChamber nie może pokazać tekstu polecenia /ctx-*. To wyniki zapisane przez Magic Context.',
     noSession: 'Otwórz sesję, aby zobaczyć wyniki jej poleceń.', noDatabase: 'Baza danych Magic Context jest niedostępna.',
@@ -94,7 +94,7 @@ const copy: Record<Locale, Copy> = {
   },
   'pt-BR': {
     title: 'Resultados dos comandos', rebuild: 'Reconstrução', history: 'Atualização do histórico', dreamer: 'Dreamer', drops: 'Descartes na fila', embedded: 'Seções com embeddings',
-    running: 'Em andamento', done: 'Concluído', failed: 'Falhou', nothingNew: 'Nada novo', none: 'Nenhuma execução', unavailable: 'Indisponível',
+    running: 'Em andamento', done: 'Concluído', failed: 'Falhou', nothingNew: 'Nada novo', skipped: 'Ignorado', none: 'Nenhuma execução', unavailable: 'Indisponível',
     sections: 'seções: {count}', messages: 'mensagens {from}–{to}', taskCounts: 'concluídas: {done}, com falha: {failed}',
     note: 'O OpenChamber não consegue mostrar o texto de um comando /ctx-*. Estes são os resultados salvos pelo Magic Context.',
     noSession: 'Abra uma sessão para ver os resultados dos comandos.', noDatabase: 'O banco de dados do Magic Context não está disponível.',
@@ -104,7 +104,7 @@ const copy: Record<Locale, Copy> = {
   },
   tr: {
     title: 'Komut sonuçları', rebuild: 'Yeniden oluşturma', history: 'Geçmiş güncellemesi', dreamer: 'Dreamer', drops: 'Sıradaki silmeler', embedded: 'Gömülü bölümler',
-    running: 'Çalışıyor', done: 'Tamamlandı', failed: 'Başarısız', nothingNew: 'Yeni bir şey yok', none: 'Henüz çalışmadı', unavailable: 'Kullanılamıyor',
+    running: 'Çalışıyor', done: 'Tamamlandı', failed: 'Başarısız', nothingNew: 'Yeni bir şey yok', skipped: 'Atlandı', none: 'Henüz çalışmadı', unavailable: 'Kullanılamıyor',
     sections: 'bölüm: {count}', messages: '{from}–{to} iletileri', taskCounts: 'tamamlanan: {done}, başarısız: {failed}',
     note: 'OpenChamber bir /ctx-* komutunun metnini gösteremez. Bunlar Magic Context’in kaydettiği sonuçlardır.',
     noSession: 'Komut sonuçlarını görmek için bir oturum açın.', noDatabase: 'Magic Context veritabanı kullanılamıyor.',
@@ -114,7 +114,7 @@ const copy: Record<Locale, Copy> = {
   },
   uk: {
     title: 'Результати команд', rebuild: 'Перебудова', history: 'Оновлення історії', dreamer: 'Dreamer', drops: 'Видалення в черзі', embedded: 'Вбудовані розділи',
-    running: 'Триває', done: 'Готово', failed: 'Помилка', nothingNew: 'Нічого нового', none: 'Ще не запускалося', unavailable: 'Недоступно',
+    running: 'Триває', done: 'Готово', failed: 'Помилка', nothingNew: 'Нічого нового', skipped: 'Пропущено', none: 'Ще не запускалося', unavailable: 'Недоступно',
     sections: 'розділів: {count}', messages: 'повідомлення {from}–{to}', taskCounts: 'виконано: {done}, з помилкою: {failed}',
     note: 'OpenChamber не може показати текст команди /ctx-*. Це результати, які зберіг Magic Context.',
     noSession: 'Відкрийте сеанс, щоб побачити результати його команд.', noDatabase: 'База даних Magic Context недоступна.',
@@ -124,7 +124,7 @@ const copy: Record<Locale, Copy> = {
   },
   'zh-CN': {
     title: '命令结果', rebuild: '重建', history: '历史更新', dreamer: 'Dreamer', drops: '排队中的删除', embedded: '已嵌入的分段',
-    running: '运行中', done: '完成', failed: '失败', nothingNew: '没有新内容', none: '尚未运行', unavailable: '不可用',
+    running: '运行中', done: '完成', failed: '失败', nothingNew: '没有新内容', skipped: '已跳过', none: '尚未运行', unavailable: '不可用',
     sections: '分段：{count}', messages: '消息 {from}–{to}', taskCounts: '完成：{done}，失败：{failed}',
     note: 'OpenChamber 无法显示 /ctx-* 命令的文字。以下是 Magic Context 保存的结果。',
     noSession: '打开一个会话即可查看其命令结果。', noDatabase: 'Magic Context 数据库不可用。',
@@ -134,7 +134,7 @@ const copy: Record<Locale, Copy> = {
   },
   'zh-TW': {
     title: '指令結果', rebuild: '重建', history: '歷史更新', dreamer: 'Dreamer', drops: '佇列中的刪除', embedded: '已嵌入的區段',
-    running: '執行中', done: '完成', failed: '失敗', nothingNew: '沒有新內容', none: '尚未執行', unavailable: '無法取得',
+    running: '執行中', done: '完成', failed: '失敗', nothingNew: '沒有新內容', skipped: '已略過', none: '尚未執行', unavailable: '無法取得',
     sections: '區段：{count}', messages: '訊息 {from}–{to}', taskCounts: '完成：{done}，失敗：{failed}',
     note: 'OpenChamber 無法顯示 /ctx-* 指令的文字。以下是 Magic Context 儲存的結果。',
     noSession: '開啟工作階段即可查看其指令結果。', noDatabase: 'Magic Context 資料庫無法使用。',
@@ -193,6 +193,7 @@ export const commandLines = (state: CommandState, locale: Locale): CommandLine[]
   const rebuild = recomp?.latest;
   const update = history?.latest;
   const dreamed = dream?.latest;
+  const allSkipped = dreamed ? dreamed.succeeded === 0 && dreamed.failed === 0 : false;
   return [
     rebuild
       ? line(text.rebuild, [
@@ -212,7 +213,7 @@ export const commandLines = (state: CommandState, locale: Locale): CommandLine[]
     dreamed
       ? line(text.dreamer, [
         dreamed.tasks.join(', ') || null,
-        fill(text.taskCounts, { done: dreamed.succeeded, failed: dreamed.failed }),
+        allSkipped ? text.skipped : fill(text.taskCounts, { done: dreamed.succeeded, failed: dreamed.failed }),
         timeText(dreamed.at, locale),
       ], dreamed.failed > 0 ? 'error' : 'normal')
       : missing(text.dreamer, dream ? text.none : text.unavailable),
@@ -242,7 +243,7 @@ export const commandSummary = (state: CommandState, locale: Locale): string | nu
   const runs = [
     outcomes.recomp?.latest && { label: text.rebuild, result: runText(outcomes.recomp.latest.status, text), at: outcomes.recomp.latest.at },
     outcomes.history?.latest && { label: text.history, result: runText(outcomes.history.latest.status, text), at: outcomes.history.latest.at },
-    outcomes.dream?.latest && { label: text.dreamer, result: outcomes.dream.latest.failed > 0 ? text.failed : text.done, at: outcomes.dream.latest.at },
+    outcomes.dream?.latest && { label: text.dreamer, result: outcomes.dream.latest.failed > 0 ? text.failed : outcomes.dream.latest.succeeded > 0 ? text.done : text.skipped, at: outcomes.dream.latest.at },
   ].flatMap((run) => run ? [run] : []).sort((left, right) => right.at.localeCompare(left.at));
   const [newest] = runs;
   return newest ? `${newest.label}: ${newest.result} · ${timeText(newest.at, locale)}`.slice(0, 60) : null;
