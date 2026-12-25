@@ -43,7 +43,7 @@ The dashboard's page also creates, renames, and deletes workspaces, adds and rem
 
 ## Project page
 
-A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar. The one tab is **Sessions**. The dashboard also has Memories, Dreamer, and Primers tabs there. As in the dashboard, opening another view, or this view again, goes back to the cards.
+A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar with **Sessions** and **Memories**. The dashboard also has Dreamer and Primers tabs there. As in the dashboard, opening another view, or this view again, goes back to the cards.
 
 ### Sessions
 
@@ -62,6 +62,12 @@ Selecting a session opens it on the whole page, with a back button, the title, a
 **Meta** shows the stored session values, the **Magic Context overhead** per subagent, and the **Context Token Breakdown** of the last request: system prompt, compartments, facts, memories, and the rest as conversation, with the total. As in the dashboard, facts are not estimated and show 0 tokens. Both parts come from the header's read.
 
 A part is read only when it is shown. Leaving the session removes what was read from the page. **Refresh** reads the open part again.
+
+### Memories
+
+The tab shows the project's memories that are not archived, under their categories. The categories are in name order, each with its number of memories. Each card has the memory's number and first 100 characters, its status, source, and importance, its scope when it is not the project, a **shareable** mark, how often it was seen and retrieved, when it last changed, and whether it has an embedding. Each category reads its own list, up to 200 memories at first. Credentials are hidden in the service before the text is sent.
+
+Memory text is read only while the tab is open. Selecting another tab or leaving the project or the page removes it. This tab does not edit: the dashboard's checkboxes and bulk actions are not here.
 
 ## Cache
 
