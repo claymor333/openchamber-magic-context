@@ -30,6 +30,18 @@ export const messagesPart: SessionPartFactory = ({ page, session, detail, compar
   const open = new Set<number>();
   /** The first page shows its newest message, as the dashboard does. */
   let atEnd = false;
+  /** While older messages are asked for: how many were on screen. */
+  let asked: number | null = null;
+  /**
+   * Older messages go in above the rest, so the page scrolls by their height and what was on screen
+   * stays. The height is measured when they are drawn, because the user can open a group before that.
+   */
+  const draw = (): void => {
+    const scrolled = document.scrollingElement;
+    const height = scrolled && asked !== null && (list.data?.items.length ?? 0) > asked ? scrolled.scrollHeight : null;
+    page.render();
+    if (scrolled && height !== null) scrolled.scrollTop += scrolled.scrollHeight - height;
+  };
   const list = createPaged<Message, SessionMessages>({
     request: (before) => page.get('/dashboard/sessions/messages', { session, ...before ? { before } : {} }),
     parse: (body) => parseDto(sessionMessagesSchema, body),
@@ -41,15 +53,13 @@ export const messagesPart: SessionPartFactory = ({ page, session, detail, compar
       atEnd = true;
       document.querySelector?.<HTMLElement>('[data-focus="messages-end"]')?.scrollIntoView?.({ block: 'end' });
     },
-  }, () => page.render());
+  }, draw);
 
-  /** Older messages go in above the rest, so the page scrolls by their height and what was on screen stays. */
   const older = async (): Promise<void> => {
-    const count = list.data?.items.length ?? 0;
-    const height = document.scrollingElement?.scrollHeight ?? 0;
+    if (list.loading) return;
+    asked = list.data?.items.length ?? 0;
     await list.more();
-    const scrolled = document.scrollingElement;
-    if (scrolled && (list.data?.items.length ?? 0) > count) scrolled.scrollTop += scrolled.scrollHeight - height;
+    asked = null;
   };
 
   const card = (message: Message, locale: Locale): HTMLElement => {

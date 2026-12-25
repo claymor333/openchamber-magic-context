@@ -67,6 +67,22 @@ describe('dashboard session messages', () => {
     assert.equal(scrolled.scrollTop, 40 + scrolled.scrollHeight - height);
   });
 
+  test('does not scroll by a group that the user opened while older messages were on the way', async () => {
+    const view = await openSession({ ...answers, '/dashboard/sessions/messages': (query) => query.before
+      ? messagePage([message(1), message(2)])
+      : messagePage([message(3, { compartment: 2 }), message(4, { compartment: 2 }), message(5)], 'msg_before') });
+    await view.click('part:messages');
+    const scrolled = { scrollTop: 40, get scrollHeight() { return 100 * view.byClass('card').length; } };
+    Object.assign(document, { scrollingElement: scrolled });
+    view.hold();
+    await view.click('messages-older');
+    await view.click('message-compartment:2');
+    const opened = scrolled.scrollHeight;
+    await view.release();
+    assert.ok(scrolled.scrollHeight > opened, 'the older messages made the page higher');
+    assert.equal(scrolled.scrollTop, 40 + scrolled.scrollHeight - opened);
+  });
+
   test('says when there is no message and when messages cannot be read', async () => {
     const empty = await openSession({ ...answers, '/dashboard/sessions/messages': () => messagePage([]) });
     await empty.click('part:messages');
