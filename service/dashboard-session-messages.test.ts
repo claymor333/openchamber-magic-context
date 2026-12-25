@@ -55,6 +55,18 @@ describe('dashboard session messages', () => {
     assert.equal(texts(view).length, 3);
   });
 
+  // The older messages go in above what is on screen, so the page has to scroll by their height.
+  test('keeps what was on screen in its place when older messages arrive', async () => {
+    const view = await openSession(answers);
+    await view.click('part:messages');
+    const scrolled = { scrollTop: 40, get scrollHeight() { return 100 * view.byClass('card').length; } };
+    Object.assign(document, { scrollingElement: scrolled });
+    const height = scrolled.scrollHeight;
+    await view.click('messages-older');
+    assert.ok(scrolled.scrollHeight > height, 'the older messages made the page higher');
+    assert.equal(scrolled.scrollTop, 40 + scrolled.scrollHeight - height);
+  });
+
   test('says when there is no message and when messages cannot be read', async () => {
     const empty = await openSession({ ...answers, '/dashboard/sessions/messages': () => messagePage([]) });
     await empty.click('part:messages');

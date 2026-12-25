@@ -43,6 +43,15 @@ export const messagesPart: SessionPartFactory = ({ page, session, detail, compar
     },
   }, () => page.render());
 
+  /** Older messages go in above the rest, so the page scrolls by their height and what was on screen stays. */
+  const older = async (): Promise<void> => {
+    const count = list.data?.items.length ?? 0;
+    const height = document.scrollingElement?.scrollHeight ?? 0;
+    await list.more();
+    const scrolled = document.scrollingElement;
+    if (scrolled && (list.data?.items.length ?? 0) > count) scrolled.scrollTop += scrolled.scrollHeight - height;
+  };
+
   const card = (message: Message, locale: Locale): HTMLElement => {
     const role = message.role.toLowerCase();
     const id = node('span', 'id-text', truncate(message.id, 16));
@@ -86,12 +95,12 @@ export const messagesPart: SessionPartFactory = ({ page, session, detail, compar
       if (before) return before;
       const { items, next } = list.data!;
       if (!items.length) return [emptyState('💬', t.messagesNone)];
-      const older = next ? button('btn sm mcp-older', list.loading ? t.sessionsLoadingMore : t.messagesOlder, 'messages-older', () => void list.more()) : null;
+      const load = next ? button('btn sm mcp-older', list.loading ? t.sessionsLoadingMore : t.messagesOlder, 'messages-older', () => void older()) : null;
       const end = node('div', 'mcp-end');
       end.setAttribute('data-focus', 'messages-end');
       return [
         ...list.failure ? [node('p', 'mcp-note', failureText(list.failure, locale))] : [],
-        ...older ? [older] : [],
+        ...load ? [load] : [],
         ...segments(items).flatMap((run) => run.compartment === null
           ? run.messages.map((message) => card(message, locale))
           : group(run.compartment, run.messages, locale)),
