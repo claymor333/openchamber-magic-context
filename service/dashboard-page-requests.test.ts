@@ -249,3 +249,92 @@ describe('dashboard page requests', () => {
     });
   }
 });
+
+describe('dashboard page requests of the Dreamer and Primers tabs and the Workspaces view', () => {
+  afterEach(() => mock.timers.reset());
+
+  const at = '2026-01-01T00:00:00.000Z';
+  const run = (id: number) => ({
+    id, identity: project.identity, projectName: 'alpha', startedAt: at, finishedAt: at, durationMs: 1, holderId: 'holder', tasksSucceeded: 1,
+    tasksFailed: 0, smartNotesSurfaced: 0, smartNotesPending: 0, memoryChanges: { written: 1, deleted: 0, archived: 0, merged: 0 }, tasks: [],
+  });
+  const answers = {
+    '/dashboard/dreamer': { ...envelope, lease: { holder: null, lastRunAt: null }, userConfig: 'ready', projects: [], truncated: false },
+    '/dashboard/dreamer/runs': { ...envelope, runs: [1, 2, 3, 4, 5].map(run), truncated: false },
+    '/dashboard/dreamer/changes': { ...envelope, changes: { written: [], archived: [], merged: [] }, approximate: false, truncated: false },
+    '/dashboard/primers': {
+      ...envelope, candidates: [], truncated: false,
+      primers: [{ id: 1, identity: project.identity, question: 'Primer question', answer: null, status: 'active', totalSupport: 1, lastObservedAt: null, answerRefreshedAt: null, createdAt: null }],
+    },
+    '/dashboard/workspaces': {
+      ...envelope, truncated: false,
+      workspaces: [{ id: 1, name: 'Workspace name', createdAt: null, updatedAt: null, shareCategories: [], members: [] }],
+    },
+  };
+
+  /** A page whose 4 places are all taken by reads of memory categories that the service holds. */
+  const busy = async (): Promise<Page> => {
+    const page = await openProject();
+    Object.assign(page.answers, answers);
+    page.held.add('/dashboard/memories');
+    await page.click('project-tab:memories');
+    assert.equal(page.holding(), 4);
+    page.requests();
+    return page;
+  };
+  const sent = (page: Page, ...paths: string[]) => page.requests().map((request) => request.path).filter((path) => paths.includes(path));
+
+  for (const [tab, paths, shows] of [
+    ['dreamer', ['/dashboard/dreamer', '/dashboard/dreamer/runs'], (page: Page) => assert.ok(page.find('run:1'), 'the run history')],
+    ['primers', ['/dashboard/primers'], (page: Page) => assert.match(page.text(), /Primer question/)],
+  ] as const) {
+    test(`keeps the ${tab} reads in the queue, and sends a dropped one when the user returns`, async () => {
+      const page = await busy();
+      await page.click(`project-tab:${tab}`);
+      assert.deepEqual(sent(page, ...paths), [], 'no place is free');
+      await page.click('project-tab:sessions');
+      await drain(page);
+      assert.deepEqual(sent(page, ...paths), [], 'the tab was left before a place was free');
+      await page.click(`project-tab:${tab}`);
+      assert.deepEqual(sent(page, ...paths), [...paths]);
+      shows(page);
+      assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
+    });
+  }
+
+  /** A run opens on a click on its row, which the fake DOM does not reach from the button inside it. */
+  const openRun = async (page: Page, id: number): Promise<void> => {
+    page.root.find((row) => row.className.startsWith('dream-run-flat-row') && row.find((inside) => inside.getAttribute('data-focus') === `run:${id}`) !== undefined)!.emit('click');
+    await page.wait(500);
+  };
+
+  test('keeps the reads of a run’s changes in the queue, and sends a dropped one when the run opens again', async () => {
+    const page = await openProject();
+    Object.assign(page.answers, answers);
+    await page.click('project-tab:dreamer');
+    page.held.add('/dashboard/dreamer/changes');
+    page.requests();
+    for (const id of [1, 2, 3, 4, 5]) await openRun(page, id);
+    assert.equal(sent(page, '/dashboard/dreamer/changes').length, 4, 'the fifth waits');
+    await page.click('project-tab:sessions');
+    await drain(page);
+    assert.equal(sent(page, '/dashboard/dreamer/changes').length, 0, 'the tab was left before a place was free');
+    await page.click('project-tab:dreamer');
+    await openRun(page, 5);
+    assert.deepEqual(page.requests().filter((request) => request.path === '/dashboard/dreamer/changes').map((request) => request.query.run), ['5']);
+  });
+
+  test('keeps the Workspaces read in the queue, and sends a dropped one when the user returns', async () => {
+    const page = await busy();
+    await page.open('workspaces');
+    assert.deepEqual(sent(page, '/dashboard/workspaces'), [], 'no place is free');
+    await page.open('logs');
+    await drain(page);
+    assert.deepEqual(sent(page, '/dashboard/workspaces'), [], 'the view was left before a place was free');
+    await page.open('workspaces');
+    assert.deepEqual(sent(page, '/dashboard/workspaces'), ['/dashboard/workspaces']);
+    assert.match(page.text(), /Workspace name/);
+    assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
+  });
+
+});
