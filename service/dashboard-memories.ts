@@ -6,7 +6,7 @@ import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import type { MemoryProjects, MemoryRecord, Memories, MemoryStats, Mural } from '../dashboard-records-shared.js';
 import type { ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
-import { hasColumns, openReadOnly, readBoth, readFrom } from './dashboard-db.js';
+import { eventLoopTurn, hasColumns, openReadOnly, readBoth, readFrom } from './dashboard-db.js';
 import { representative } from './dashboard-projects.js';
 import { readSessions, type SessionRow } from './dashboard-sessions.js';
 import { finiteNumber, loadSqlite, stringValue, tableColumns, timestamp } from './diagnostics.js';
@@ -157,25 +157,44 @@ const OPTIONAL = ['source_type', 'seen_count', 'retrieval_count', 'first_seen_at
 
 const asciiLower = (text: string): string => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
+type SearchText = { id: number; content: string; category: string };
+
+/** Memories that a search handles between two turns of the event loop. */
+const SEARCH_BATCH = 50;
+
+/** Every memory with its credentials hidden. A search sees only this, so it cannot be used to find one. */
+const searchTexts = async (database: DatabaseSync): Promise<SearchText[]> => {
+  const rows = database.prepare('SELECT id, content, category FROM memories').all();
+  const texts: SearchText[] = [];
+  for (const [index, row] of rows.entries()) {
+    if (index % SEARCH_BATCH === 0) await eventLoopTurn();
+    texts.push({ id: finiteNumber(row.id) ?? 0, content: safeText(row.content) ?? '', category: safeText(row.category) ?? '' });
+  }
+  return texts;
+};
+
 /**
  * IDs of all memories that match the words, best first, from a temporary index over the redacted text.
  * The stored index covers hidden credentials, so a search on it would tell whether a guess is right.
  * Empty when the index cannot be used.
  */
-const rankedIds = async (database: DatabaseSync, search: string): Promise<number[]> => {
+const rankedIds = async (database: DatabaseSync, texts: SearchText[], search: string): Promise<number[]> => {
   const sqlite = await loadSqlite();
   if (!sqlite) return [];
   const sql = stringValue(database.prepare("SELECT sql FROM sqlite_master WHERE name = 'memories_fts'").get()?.sql);
   if (!sql) return [];
   const tokenizer = /tokenize\s*=\s*'([A-Za-z0-9_ ]+)'/.exec(sql)?.[1] ?? 'unicode61';
-  const rows = database.prepare('SELECT id, content, category FROM memories').all();
   const index = new sqlite.DatabaseSync(':memory:');
   try {
     index.exec(`CREATE VIRTUAL TABLE search USING fts5(content, category, tokenize='${tokenizer}')`);
     const insert = index.prepare('INSERT INTO search (rowid, content, category) VALUES (?, ?, ?)');
     index.exec('BEGIN');
-    for (const row of rows) insert.run(finiteNumber(row.id) ?? 0, safeText(row.content) ?? '', safeText(row.category) ?? '');
+    for (const [position, text] of texts.entries()) {
+      if (position % SEARCH_BATCH === 0) await eventLoopTurn();
+      insert.run(text.id, text.content, text.category);
+    }
     index.exec('COMMIT');
+    await eventLoopTurn();
     const words = search.split(/\s+/).filter(Boolean).map((word) => `"${word.replaceAll('"', '""')}"`).join(' ');
     return index.prepare('SELECT rowid AS id FROM search WHERE search MATCH ? ORDER BY rank').all(words).map((row) => finiteNumber(row.id) ?? 0);
   } catch {
@@ -187,17 +206,19 @@ const rankedIds = async (database: DatabaseSync, search: string): Promise<number
 
 /** The IDs that match the text, in the order of the list. */
 const textIds = async (database: DatabaseSync, condition: Condition, search: string): Promise<number[]> => {
-  const rows = database.prepare(`SELECT id, content, category FROM memories ${where(condition)} ORDER BY updated_at DESC, id`)
-    .all(...condition.values);
+  const ordered = database.prepare(`SELECT id FROM memories ${where(condition)} ORDER BY updated_at DESC, id`)
+    .all(...condition.values).map((row) => finiteNumber(row.id) ?? 0);
+  const texts = await searchTexts(database);
   // As in the dashboard, very short searches and searches without a word match look for a substring.
   if (Buffer.byteLength(search) >= 3) {
-    const allowed = new Set(rows.map((row) => finiteNumber(row.id) ?? 0));
-    const ranked = (await rankedIds(database, search)).filter((id) => allowed.has(id));
+    const allowed = new Set(ordered);
+    const ranked = (await rankedIds(database, texts, search)).filter((id) => allowed.has(id));
     if (ranked.length) return ranked;
   }
   const needle = asciiLower(search);
-  return rows.filter((row) => [row.content, row.category].some((field) => asciiLower(safeText(field) ?? '').includes(needle)))
-    .map((row) => finiteNumber(row.id) ?? 0);
+  const matching = new Set(texts.filter((text) => [text.content, text.category].some((field) => asciiLower(field).includes(needle)))
+    .map((text) => text.id));
+  return ordered.filter((id) => matching.has(id));
 };
 
 /** The matching IDs of a search. A memory named by its ID comes first, if the filters allow it. */

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { memoriesSchema, memoryProjectsSchema, memoryStatsSchema, muralSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
-import { assertCutToHostLimit, directoryIdentity, insert, WIDE, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
+import { assertCutToHostLimit, directoryIdentity, insert, watchStatements, WIDE, removeRoots, temporaryRoot } from './dashboard-fixtures.js';
 import { memoryRoutes, readMemories, readMemoryProjects, readMemoryStats, readMural } from './dashboard-memories.js';
 
 afterEach(removeRoots);
@@ -313,5 +313,23 @@ describe('answer size', () => {
       for (let n = 1; n <= 200; n += 1) memory(db, n, { content: WIDE.repeat(20_000) });
     });
     assertCutToHostLimit(await readMemories(file, {}));
+  });
+});
+
+describe('memory search cost', () => {
+  test('reads every memory once for a search and lets other work run while it hides credentials', async () => {
+    const file = await store((db) => {
+      for (let n = 1; n <= 350; n += 1) memory(db, n);
+      db.exec("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')");
+    });
+    for (const search of ['zzqx', 'plain']) {
+      const watch = watchStatements();
+      const result = await readMemories(file, { search }).finally(watch.stop);
+      assert.equal(result.memories!.length, search === 'plain' ? 200 : 0);
+      const texts = watch.calls.filter((call) => /\bcontent\b/.test(call.sql) && !call.sql.includes(' IN ('));
+      assert.equal(texts.length, 1, texts.map((call) => call.sql).join(' | '));
+      const turns = watch.turns() - texts[0]!.turn;
+      assert.ok(turns >= 4, `${turns} turns after the memories were read`);
+    }
   });
 });
