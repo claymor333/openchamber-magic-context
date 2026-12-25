@@ -17,7 +17,11 @@ export const createMural = (page: Page, project: string) => {
   let drawn = '';
   const read = createResource<Mural>(
     () => page.get('/dashboard/memories/mural', { project }),
-    (body) => parseDto(muralSchema, body),
+    (body) => {
+      const answer = parseDto(muralSchema, body);
+      // A database without the mural table has no mural. Whether its memories can be read, their reads say.
+      return answer?.state === 'unsupported' ? { ...answer, state: 'ready' as const, mural: null } : answer;
+    },
     () => page.render(),
   );
 

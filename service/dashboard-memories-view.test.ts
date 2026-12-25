@@ -362,6 +362,15 @@ describe('dashboard memories', () => {
     assert.deepEqual(selectors(memoryStyles).filter((selector) => !own.test(selector) && classes(selector).some((name) => shared.has(name))), []);
   });
 
+  // The reader answers "unsupported" for a database without the mural table.
+  test('shows no mural and no notice for a database that cannot hold one', async () => {
+    const view = await openMemories({ '/dashboard/memories/mural': () => ({ ...envelope, state: 'unsupported', mural: null }) });
+    assert.doesNotMatch(view.text(), /Memory mural/);
+    assert.deepEqual(ids(view), ['#2', '#1', '#3']);
+    // The page writes its notice from the failures of these.
+    assert.deepEqual(view.view.resources().map((resource) => resource.failure).filter(Boolean), []);
+  });
+
   for (const [name, leave] of [
     ['another tab is opened', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('project-tab:sessions')],
     ['the project is left', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('project-back')],
