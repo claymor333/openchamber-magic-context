@@ -42,6 +42,10 @@ Selecting a session opens it on the whole page, with a back button, the title, a
 
 **Facts** lists the session's facts under their categories. **Notes** lists the session's active notes, and then the project's smart notes that are not dismissed, each with its trigger, status, and ready reason. The dashboard's Edit, Delete, and Dismiss buttons are not here.
 
+**Historian** is a table of the session's Historian, editor, and recomp runs, newest first: start, subagent (with **↳** for a child run and a **fallback** badge), provider and model, status, duration, tokens in and out (all four counts in the tooltip), and error. The dashboard shows an error in a card on hover. Here the **!** button opens it in a row below the run, so that touch and keyboard can read it too.
+
+**Meta** shows the stored session values, the **Magic Context overhead** per subagent, and the **Context Token Breakdown** of the last request: system prompt, compartments, facts, memories, and the rest as conversation, with the total. As in the dashboard, facts are not estimated and show 0 tokens. Both parts come from the header's read.
+
 A part is read only when it is shown. Leaving the session removes what was read from the page. **Refresh** reads the open part again.
 
 ## Cache

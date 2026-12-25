@@ -52,6 +52,30 @@ export const sessionStyles = `
 .mcp .mcp-status { text-transform: uppercase; background: var(--badge-neutral-bg); color: var(--badge-neutral-text); }
 .mcp .mcp-status.ready { background: var(--success); color: var(--on-accent); }
 .mcp .mcp-reason { font-size: 11px; font-style: italic; color: var(--text-secondary); overflow-wrap: anywhere; }
+.mcp .mcp-scroll { overflow-x: auto; min-width: 0; }
+.mcp .kv-table { width: 100%; border-collapse: collapse; }
+.mcp .kv-table th { padding: 4px 12px 6px 0; font-size: 11px; font-weight: 600; text-align: left; color: var(--text-secondary); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+.mcp .kv-table td:first-child { color: var(--text-secondary); padding-right: 12px; white-space: nowrap; width: 1%; }
+.mcp .historian-table th, .mcp .historian-table td { padding: 5px 10px 5px 0; vertical-align: top; }
+.mcp .historian-table td:nth-child(n+2):nth-child(-n+6) { white-space: nowrap; }
+.mcp .historian-table td.historian-error-cell { width: 1%; text-align: center; white-space: nowrap; }
+.mcp .historian-error-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
+.mcp .historian-error-text { position: sticky; left: 0; max-width: min(640px, 80vw); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--error-border); border-radius: var(--radius-md); background: var(--error-bg); color: var(--error-text); user-select: text; }
+.mcp .historian-fallback { margin-left: 5px; vertical-align: middle; }
+.mcp .mcp-breakdown { display: flex; height: 32px; border-radius: 8px; overflow: hidden; margin: 12px 0 20px; }
+.mcp .mcp-segment { display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 11px; font-weight: 600; }
+.mcp .mcp-tone.system { background: var(--chart-system); color: var(--chart-system-text); }
+.mcp .mcp-tone.compartments { background: var(--chart-compartments); color: var(--chart-compartments-text); }
+.mcp .mcp-tone.facts { background: var(--chart-facts); color: var(--chart-facts-text); }
+.mcp .mcp-tone.memories { background: var(--chart-memories); color: var(--chart-memories-text); }
+.mcp .mcp-tone.conversation { background: var(--chart-conversation); color: var(--chart-conversation-text); }
+.mcp .mcp-legend-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; }
+.mcp .mcp-swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 12px; }
+.mcp .mcp-legend-label { flex: 1; display: flex; gap: 4px; min-width: 0; }
+.mcp .mcp-legend-row .num { display: flex; gap: 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.mcp .mcp-legend-row.total { border-top: 1px solid var(--border); padding-top: 8px; margin-bottom: 0; font-weight: 600; }
+.mcp .mcp-muted { color: var(--text-muted); font-size: 12px; font-weight: 400; }
 @media (max-width: 600px) {
   .mcp .filter-bar, .mcp .mcp-tab > .list-gap, .mcp .section-header, .mcp .tab-pills, .mcp .mcp-part, .mcp .mcp-timeline { padding-left: 10px; padding-right: 10px; }
   .mcp .mcp-summary { margin-left: 10px; margin-right: 10px; }

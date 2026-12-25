@@ -7,6 +7,8 @@ import { append, button, node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
 import { compartmentsPart } from './session-compartments.js';
 import { factsPart, notesPart } from './session-facts-notes.js';
+import { historianPart } from './session-historian.js';
+import { metaPart } from './session-meta.js';
 import { emptyState, type PartContext, type SessionPart, type SessionPartFactory } from './session-part.js';
 import type { Session } from './controller-sessions.js';
 import type { Page } from './view.js';
@@ -14,7 +16,7 @@ import { harnessBadge } from './view-badges.js';
 import { truncate } from './view-sessions.js';
 
 /** The parts in the order of the dashboard. */
-const PARTS: SessionPartFactory[] = [compartmentsPart, factsPart, notesPart];
+const PARTS: SessionPartFactory[] = [compartmentsPart, factsPart, notesPart, historianPart, metaPart];
 
 export const createSession = (page: Page, row: Session, onBack: () => void) => {
   const element = node('div', 'mcp-session-view');
@@ -23,7 +25,7 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
     (body) => parseDto(sessionDetailSchema, body),
     () => page.render(),
   );
-  const context: PartContext = { page, session: row.id, detail: () => header.data?.session ?? null };
+  const context: PartContext = { page, session: row.id, header, detail: () => header.data?.session ?? null };
   const parts = PARTS.map((create) => create(context));
   let active: SessionPart = parts[0]!;
 

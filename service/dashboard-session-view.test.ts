@@ -16,7 +16,7 @@ describe('dashboard session view', () => {
     assert.match(view.text(), /OC2 alpha ses_one/);
     assert.equal(view.byClass('project-detail-title').length, 0, 'the project header hides');
     assert.equal(view.byClass('search-input').length, 0, 'the list is gone');
-    assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Facts (0)', 'Notes (2)']);
+    assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent), ['Compartments (2)', 'Facts (0)', 'Notes (2)', 'Historian (0)', 'Meta']);
   });
 
   test('goes back to the list without reading it again, and forgets the session', async () => {

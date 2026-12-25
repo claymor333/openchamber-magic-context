@@ -12,6 +12,8 @@ export type Detail = NonNullable<SessionDetail['session']>;
 export type PartContext = {
   page: Page;
   session: string;
+  /** The read behind `detail`, for the parts that show only what it holds. */
+  header: Resource<{ state: ReadState }>;
   /** Null until the header was read, or when there is no such session. */
   detail: () => Detail | null;
 };
