@@ -81,7 +81,7 @@ const taskCard = (task: DreamTask, runs: DreamRun[], locale: Locale): HTMLElemen
     foot.append(node('span', '', describeCron(task.schedule!, locale)));
     if (task.nextDueAt) {
       const at = Date.parse(task.nextDueAt);
-      foot.append(node('span', 'dreamer-task-card-next', ` · ${at > Date.now() ? distance(at, locale) : t.dreamerOverdue}`));
+      foot.append(node('span', 'dreamer-task-card-next', `· ${at > Date.now() ? distance(at, locale) : t.dreamerOverdue}`));
     }
   }
 

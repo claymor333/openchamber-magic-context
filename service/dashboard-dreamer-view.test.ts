@@ -130,7 +130,9 @@ describe('dashboard Dreamer tab', () => {
       'Verify all memories', 'Curate memories', 'Compress mural cues', 'Classify memories', 'Retrospective', 'Maintain docs', 'Evaluate smart notes',
       'Review user memories', 'Promote primers', 'Refresh primers']);
     assert.equal(texts(view, 'dreamer-task-card-desc')[0], 'Maps each memory to its backing files so verify knows what to re-check');
-    // The fake DOM puts a space between two elements, which already have one.
+    // As in the dashboard, no space comes before the dot: the time starts with it.
+    assert.deepEqual(texts(view, 'dreamer-task-card-next'), ['· in 5h', '· overdue']);
+    // The fake DOM puts a space between two elements, which the page does not have.
     assert.deepEqual(texts(view, 'dreamer-task-card-foot').map((foot) => foot.replace(/\s+/g, ' ')), [
       'Every day at 2:00 AM · in 5h', 'Every 15 minutes · overdue', 'Every Sunday at 4:00 AM', 'Every 6 hours at minute 30', 'Every hour',
       'Every hour at minute 5', 'Monthly on the 22nd at 3:00 AM', 'Disabled', 'Every minute', 'Every 2 hours', 'Every Sunday at 2:15 PM', '0 3 * 1-2 *',

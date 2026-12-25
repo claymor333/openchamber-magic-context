@@ -25,7 +25,7 @@ export const dreamerStyles = `
 .mcp .dreamer-task-card-name { font-family: var(--mono-font); font-size: 10px; color: var(--text-secondary); opacity: 0.7; overflow-wrap: anywhere; }
 .mcp .dreamer-task-card-desc { font-size: 11px; line-height: 1.45; color: var(--text-secondary); }
 .mcp .dreamer-task-card-foot { font-size: 11px; color: var(--text-secondary); margin-top: auto; }
-.mcp .dreamer-task-card-next { opacity: 0.75; white-space: pre-wrap; }
+.mcp .dreamer-task-card-next { opacity: 0.75; }
 .mcp .dreamer-task-card-disabled { font-style: italic; opacity: 0.7; }
 :root[data-theme="light"] .mcp .dreamer-task-card-name,
 :root[data-theme="light"] .mcp .dreamer-task-card-next,
