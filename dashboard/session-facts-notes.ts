@@ -4,7 +4,8 @@ import { sessionFactsSchema, sessionNotesSchema, type SessionFacts, type Session
 import { parseDto } from '../dashboard-shared.js';
 import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
-import { append, fill, node, relativeTime } from './dom.js';
+import { age } from './age.js';
+import { append, fill, node } from './dom.js';
 import { createPaged, type Paged } from './paged.js';
 import { emptyState, waiting, type SessionPartFactory } from './session-part.js';
 
@@ -64,7 +65,7 @@ export const notesPart: SessionPartFactory = ({ page, session, detail }) => {
   const smart = notes(true);
 
   const ownCard = (entry: Note, locale: Locale): HTMLElement => append(textCard('card', entry.content, entry.cut, locale),
-    node('div', 'card-meta', `#${entry.id} · ${relativeTime(entry.createdAt, locale)}`));
+    node('div', 'card-meta', `#${entry.id} · ${age(entry.createdAt, locale)}`));
 
   const smartCard = (entry: Note, locale: Locale): HTMLElement => {
     const ready = entry.status === 'ready';

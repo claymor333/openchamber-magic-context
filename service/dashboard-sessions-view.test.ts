@@ -20,12 +20,22 @@ const open = async (sessions: (query: Record<string, string>) => object | null) 
 const titles = (view: Awaited<ReturnType<typeof open>>) => view.byClass('mcp-session-title').map((element) => element.textContent);
 
 describe('dashboard session list', () => {
+  // formatRelativeTime of the dashboard: whole units, rounded down, in the largest one.
+  test('writes each age as the dashboard does', async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-10T12:00:00Z') });
+    const ago = (seconds: number) => new Date(Date.now() - seconds * 1_000).toISOString();
+    const ages = [5, 10 * 60 + 59, 5 * 3_600 + 3_599, 86_400, 3 * 86_400 - 1, -90, null];
+    const view = await open(() => list(ages.map((seconds, index) => session(`ses_${index}`, { lastActivity: seconds === null ? null : ago(seconds) }))));
+    assert.deepEqual(view.byClass('card-meta').map((element) => element.textContent.split('Last active: ')[1]),
+      ['5s ago', '10m ago', '5h ago', 'yesterday', '2d ago', 'in 1m', '—']);
+  });
+
   test('shows the harness, the title, the project, and the last activity of each session', async () => {
     const view = await open(() => list([session('ses_one'), session('ses_abcdefghij1234567890', { title: '', harness: 'opencode', subagent: true })]));
     assert.deepEqual(titles(view), ['Title of ses_one', 'ses_abcdefghij12345…']);
     assert.deepEqual(view.byClass('pill').map((pill) => `${pill.textContent}:${pill.getAttribute('title') ?? ''}`).slice(-3), ['OC2:OpenCode 2', 'OC:OpenCode', 'subagent:']);
     assert.deepEqual(view.byClass('id-text').map((element) => element.textContent), ['ses_abcdefghij1…']);
-    assert.match(view.text(), /alpha · Last active: 3 hr\. ago/);
+    assert.match(view.text(), /alpha · Last active: 3h ago/);
     assert.match(view.text(), /No more sessions/);
   });
 

@@ -47,7 +47,7 @@ A project page has a back button, which returns the keyboard focus to the projec
 
 ### Sessions
 
-The list shows the project's OpenCode sessions, newest activity first: the harness badge, the title (or the start of the ID, when there is none), a **subagent** badge, the project name, and the time of the last activity. Archived sessions are left out.
+The list shows the project's OpenCode sessions, newest activity first: the harness badge, the title (or the start of the ID, when there is none), a **subagent** badge, the project name, and the time of the last activity. Ages on the project page are written as the dashboard writes them: whole units, rounded down, such as **10m ago** or **yesterday**. Archived sessions are left out.
 
 The controls are a search over title, project name, and ID, which starts 300 ms after the last key and takes up to 200 characters; a harness menu (**All**, **OpenCode**, **OpenCode 2**); and **Subagents**, which adds subagent sessions. The dashboard also offers Pi and OMP, which this page does not read. The list loads 50 sessions, and the next 50 when its end comes into view. **Refresh** starts again with the first 50. Credentials in titles are hidden, and the search looks only at the hidden form.
 

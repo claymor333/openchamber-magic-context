@@ -46,7 +46,7 @@ describe('dashboard session facts and notes', () => {
   test('shows the session notes and then the smart notes with their trigger and status', async () => {
     const view = await openSession(answers);
     await view.click('part:notes');
-    assert.match(view.text(), /Note 5 #5 · 2 days ago Smart Notes \(2\) #7 Watch it Trigger: the release is out ready v2 was tagged #8 Wait for it Trigger: the file exists pending/);
+    assert.match(view.text(), /Note 5 #5 · 2d ago Smart Notes \(2\) #7 Watch it Trigger: the release is out ready v2 was tagged #8 Wait for it Trigger: the file exists pending/);
     assert.doesNotMatch(view.text(), /not shown/);
     assert.deepEqual(view.byClass('mcp-status').map((pill) => pill.className.includes('ready')), [true, false]);
     assert.doesNotMatch(view.text(), /Edit|Delete|Dismiss/);
