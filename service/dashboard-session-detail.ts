@@ -269,8 +269,8 @@ const countRequests = async (openCode: DatabaseSync, store: Store, sessionId: st
   const predicate = v2
     ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL"
     : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
-  const ids = openCode.prepare(`SELECT id FROM ${store.messages} WHERE session_id = ?${v2 ? " AND type = 'assistant'" : ''}`)
-    .all(sessionId).map((row) => stringValue(row.id));
+  // All of them: filtering here would read every row in one statement instead of only the index.
+  const ids = openCode.prepare(`SELECT id FROM ${store.messages} WHERE session_id = ?`).all(sessionId).map((row) => stringValue(row.id));
   let total = 0;
   for (let from = 0; from < ids.length; from += COUNT_BATCH) {
     await eventLoopTurn();

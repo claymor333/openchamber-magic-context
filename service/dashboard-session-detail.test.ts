@@ -213,8 +213,25 @@ describe('dashboard session detail', () => {
     const found = (await readSessionDetail(paths, 'ses_long').finally(watch.stop)).session!;
     assert.deepEqual([found.messagesCount, found.cacheEventsCount], [90, 63]);
     const counting = watch.calls.filter((call) => call.sql.includes('$.tokens'));
-    assert.deepEqual(counting.map((call) => JSON.parse(call.values[0] as string).length), [25, 25, 20]);
+    // Every message is listed, the 20 of the user too: 90 in all.
+    assert.deepEqual(counting.map((call) => JSON.parse(call.values[0] as string).length), [25, 25, 25, 15]);
     assert.ok(counting.every((call, index) => index === 0 || call.turn > counting[index - 1]!.turn), 'no turn between two batches');
+  });
+
+  test('lists the messages to count from an index, without reading their rows', async () => {
+    const paths = await stores((context, openCode) => {
+      // The two indexes that OpenCode 2 has on its messages.
+      openCode.exec(`CREATE INDEX by_type ON session_message (session_id, type, seq);
+        CREATE INDEX by_time ON session_message (session_id, time_created, id);`);
+      session(context, openCode, 'ses_a');
+    });
+    const watch = watchStatements();
+    await readSessionDetail(paths, 'ses_a').finally(watch.stop);
+    const list = watch.calls.find((call) => call.sql.startsWith('SELECT id FROM session_message'))!;
+    const openCode = new DatabaseSync(paths.openCodeDatabase, { readOnly: true });
+    const plan = openCode.prepare(`EXPLAIN QUERY PLAN ${list.sql}`).all('ses_a').map((row) => row.detail).join(' ');
+    openCode.close();
+    assert.match(plan, /USING COVERING INDEX/);
   });
 
   test('counts the requests of an OpenCode 1 session', async () => {
