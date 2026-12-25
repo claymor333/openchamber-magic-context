@@ -59,7 +59,7 @@ describe('dashboard session historian and meta', () => {
     }
     assert.match(text, /Magic Context overhead historian input: 24,800 · output: 1,900 · 2 calls/);
     assert.match(text, /Context Token Breakdown 20% 15% 60% System Prompt 2,000 \(20\.0%\) Compartments \(3\) 1,500 \(15\.0%\)/);
-    assert.match(text, /Facts \(2\) 0 \(0\.0%\) Memories \(9\) 500 \(5\.0%\) Conversation 6,000 \(60\.0%\) Total 10,000/);
+    assert.match(text, /Facts \(2\) 0 \(0\.0%\) Memories \(9\) 500 \(5\.0%\) Conversation 6,000 \(60\.0%\) Total Input Tokens 10,000/);
     assert.deepEqual(view.byClass('mcp-segment').map((segment) => segment.style.width), ['20%', '15%', '5%', '60%']);
   });
 
