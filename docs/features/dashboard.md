@@ -91,7 +91,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |
 | Logs | 512 KiB per read; 200 entries on the first read, 500 on the page; 65,536 characters per entry. |
-| Directives, candidates | newest 500 of each, and at most 5,000,000 characters of text. The counts stay exact, and the page says when the list is cut. |
+| Directives, candidates | newest 500 of each, and at most 7,500,000 bytes of entries as sent, because OpenChamber drops an answer over 8,000,000 bytes. Whole entries are left out, memories first in line. The counts stay exact, and the page says when the list is cut. |
 
 ## Credential redaction
 

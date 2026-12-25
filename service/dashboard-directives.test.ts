@@ -93,6 +93,27 @@ describe('dashboard database reads', () => {
     assert.deepEqual([result.memories.length, result.active, result.truncated], [500, 603, true]);
   });
 
+  test('keeps the answer under the byte limit of the host when characters take several bytes', async () => {
+    // The host drops an answer over 8,000,000 bytes. Both texts stay far below that in characters.
+    for (const [name, content] of [
+      ['three bytes a character', '€ '.repeat(20_000)],
+      ['six bytes a character once encoded', '\u0001'.repeat(20_000)],
+    ] as const) {
+      const file = await createContext();
+      const db = new DatabaseSync(file);
+      const memory = db.prepare("INSERT INTO user_memories VALUES (?, ?, 'active', 1, '[]', ?, 1)");
+      for (let id = 10; id < 110; id += 1) memory.run(id, content, 1_800_000_000_000 + id);
+      const candidate = db.prepare('INSERT INTO user_memory_candidates VALUES (?, ?, ?, 1, 2, ?)');
+      for (let id = 10; id < 110; id += 1) candidate.run(id, content, 'ses_fixture', 1_800_000_000_000 + id);
+      db.close();
+      const result = await readDirectives(file);
+      assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 8_000_000, `${name}: ${Buffer.byteLength(JSON.stringify(result))} bytes`);
+      // Whole entries are left out, the newest stay, and the counts stay exact.
+      assert.deepEqual([result.truncated, result.active, result.candidateTotal, result.memories[0]?.id], [true, 101, 101, 109], name);
+      assert.equal(result.memories[0]?.content, content, name);
+    }
+  });
+
   test('counts rows for the status line and leaves a missing table unknown', async () => {
     const file = await createContext();
     const result = await readDashboardStatus(file);

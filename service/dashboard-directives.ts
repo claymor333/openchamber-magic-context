@@ -7,8 +7,8 @@ import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostic
 import { redactSecretText } from './redaction.js';
 
 const MAX_ITEMS = 500;
-// The host drops an answer over 8,000,000 characters. Whole entries are left out before that.
-const MAX_TEXT_CHARACTERS = 5_000_000;
+// The host drops an answer over 8,000,000 bytes. Whole entries are left out before that.
+const MAX_ENTRY_BYTES = 7_500_000;
 
 const counted = (database: DatabaseSync, table: string): number | null => tableColumns(database, table).size
   ? finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count)
@@ -30,11 +30,12 @@ const newestRows = (database: DatabaseSync, table: string, columns: Set<string>,
 };
 
 export const readDirectives = async (databasePath: string, now = () => new Date()): Promise<Directives> => {
-  let characters = 0;
+  let bytes = 0;
   let truncated = false;
-  const fits = (content: string): boolean => {
-    characters += content.length;
-    if (characters <= MAX_TEXT_CHARACTERS) return true;
+  // As sent: JSON in UTF-8, where one character takes up to six bytes.
+  const fits = (entry: Directive | DirectiveCandidate): boolean => {
+    bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+    if (bytes <= MAX_ENTRY_BYTES) return true;
     truncated = true;
     return false;
   };
@@ -55,7 +56,7 @@ export const readDirectives = async (databasePath: string, now = () => new Date(
         createdAt: timestamp(row.created_at),
         updatedAt: timestamp(row.updated_at),
       }))
-      .filter((memory) => fits(memory.content));
+      .filter(fits);
 
     const candidateColumns = tableColumns(database, 'user_memory_candidates');
     let candidates: DirectiveCandidate[] | null = null;
@@ -72,7 +73,7 @@ export const readDirectives = async (databasePath: string, now = () => new Date(
           compartmentEnd: finiteNumber(row.source_compartment_end),
           createdAt: timestamp(row.created_at),
         }))
-        .filter((candidate) => fits(candidate.content));
+        .filter(fits);
     }
     const active = counts.get('active') ?? 0;
     const dismissed = counts.get('dismissed') ?? 0;

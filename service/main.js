@@ -4555,7 +4555,7 @@ var readProjectConfig = async (paths, id, now = () => new Date) => {
 // service/dashboard-directives.ts
 import { stat as stat2 } from "node:fs/promises";
 var MAX_ITEMS = 500;
-var MAX_TEXT_CHARACTERS = 5000000;
+var MAX_ENTRY_BYTES = 7500000;
 var counted = (database, table) => tableColumns(database, table).size ? finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count) : null;
 var idList = (value) => {
   if (typeof value !== "string")
@@ -4572,11 +4572,11 @@ var newestRows = (database, table, columns, wanted) => {
   return database.prepare(`SELECT ${fields} FROM ${table} ORDER BY created_at DESC, id DESC LIMIT ${MAX_ITEMS}`).all();
 };
 var readDirectives = async (databasePath, now = () => new Date) => {
-  let characters = 0;
+  let bytes = 0;
   let truncated = false;
-  const fits = (content) => {
-    characters += content.length;
-    if (characters <= MAX_TEXT_CHARACTERS)
+  const fits = (entry) => {
+    bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+    if (bytes <= MAX_ENTRY_BYTES)
       return true;
     truncated = true;
     return false;
@@ -4594,7 +4594,7 @@ var readDirectives = async (databasePath, now = () => new Date) => {
       sourceCandidateIds: idList(row.source_candidate_ids),
       createdAt: timestamp(row.created_at),
       updatedAt: timestamp(row.updated_at)
-    })).filter((memory) => fits(memory.content));
+    })).filter(fits);
     const candidateColumns = tableColumns(database, "user_memory_candidates");
     let candidates = null;
     let candidateTotal = null;
@@ -4607,7 +4607,7 @@ var readDirectives = async (databasePath, now = () => new Date) => {
         compartmentStart: finiteNumber(row.source_compartment_start),
         compartmentEnd: finiteNumber(row.source_compartment_end),
         createdAt: timestamp(row.created_at)
-      })).filter((candidate) => fits(candidate.content));
+      })).filter(fits);
     }
     const active = counts.get("active") ?? 0;
     const dismissed = counts.get("dismissed") ?? 0;
