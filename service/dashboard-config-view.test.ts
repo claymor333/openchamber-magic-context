@@ -1,17 +1,23 @@
 import assert from 'node:assert/strict';
-import { beforeEach, describe, test } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { after, beforeEach, describe, test } from 'node:test';
 import { renderConfigFile, renderConfigProjects } from '../dashboard/view-config.js';
+import { createStores, removeRoots } from './dashboard-fixtures.js';
+import { readUserConfig } from './dashboard-config.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
+
+after(async () => { await removeRoots(); });
 
 beforeEach(() => installFakeDocument());
 
-const row = (key: string, group: 'general' | 'memory' | 'history' | 'advanced', extra: Record<string, unknown> = {}) =>
+const row = (key: string, group: 'general' | 'context' | 'memory' | 'advanced', extra: Record<string, unknown> = {}) =>
   ({ key, group, show: 'value' as const, value: 'x', about: null as string | null, ...extra });
 const file = {
   state: 'ready' as const, path: '/home/x/.config/cortexkit/magic-context.jsonc', truncated: false,
   rows: [
     row('enabled', 'general', { show: 'default', value: 'true' }),
-    row('compaction.enabled', 'history', { value: 'false' }),
+    row('compaction.enabled', 'context', { value: 'false' }),
     row('memory.enabled', 'memory', { value: 'true' }),
     row('smart_notes.enabled', 'memory', { value: 'false' }),
     row('memory.injection_budget_tokens', 'memory', { show: 'unset', value: null, about: 'From the schema.' }),
@@ -27,7 +33,7 @@ describe('dashboard config page', () => {
   test('has the numbered sections of the dashboard, with smart notes on its own, and shows one', () => {
     const view = render();
     const items = withClass(view, 'config-section-item');
-    assert.deepEqual(items.map((item) => item.text), ['01 General', '02 History', '03 Memory & search', '04 Smart notes']);
+    assert.deepEqual(items.map((item) => item.text), ['01 General', '02 Context window', '03 Memory & search', '04 Smart notes']);
     assert.deepEqual(visible(view), ['General']);
     items[2]!.emit('click');
     assert.deepEqual(visible(view), ['Memory & search']);
@@ -116,5 +122,103 @@ describe('dashboard config help texts of the page', () => {
     const toggle = view.find((element) => element.className === 'config-help-button')!;
     assert.equal(toggle.getAttribute('aria-label'), 'Hilfe: Temporal Awareness');
     assert.equal(view.find((element) => element.tagName === 'a')!.text, 'Mehr erfahren ↗');
+  });
+});
+
+/** The rows that the service sends for a user file with this text. */
+const userRows = async (config: Record<string, unknown>) => {
+  const stores = await createStores();
+  const userFile = path.join(stores.root, 'magic-context.jsonc');
+  await fs.writeFile(userFile, JSON.stringify(config));
+  const view = await readUserConfig({ magicContextDatabase: stores.context, openCodeDatabase: stores.openCode, magicContextUserConfig: userFile });
+  return view.user;
+};
+
+/** The keys of each section, by the section's title. */
+const keysBySection = (view: FakeElement): Record<string, string[]> => Object.fromEntries(panels(view).map((panel) =>
+  [panel.find((element) => element.tagName === 'h2')!.textContent, withClass(panel, 'config-field-key').map((element) => element.textContent)]));
+
+const harnessKeys = (harness: string, qualifier: string) => ['historian', 'dreamer'].flatMap((agent) =>
+  ['model', qualifier, 'fallback_models'].map((name) => `${agent}.${harness}.${name}`));
+
+describe('config sections of dashboard v0.21.7', () => {
+  test('holds in each section the settings of the dashboard in its order, and the rest in Other settings', async () => {
+    const view = renderConfigFile(await userRows({ dreamer: { opencode: { tasks: { verify: { model: 'a/b' } } } }, made_up: 1 }), 'en') as unknown as FakeElement;
+    const sections = keysBySection(view);
+    assert.deepEqual(withClass(view, 'config-section-item').map((item) => item.text), ['01 General', '02 Context window', '03 History',
+      '04 Memory & search', '05 Background models', '06 Dreamer schedule', '07 Prompt surface', '08 Smart notes', '09 Advanced', '10 Other settings']);
+    assert.deepEqual(sections.General, ['enabled', 'allow_home_project', 'language', 'toast_duration_ms']);
+    assert.deepEqual(sections['Context window'], ['cache_ttl', 'execute_threshold_percentage', 'execute_threshold_tokens',
+      'execute_threshold_tokens.default', 'output_reserve', 'keep_reasoning_tokens', 'protected_tokens', 'compaction.enabled', 'protected_tools']);
+    assert.deepEqual(sections.History, ['history_budget_percentage', 'historian_timeout_ms', 'commit_cluster_trigger.enabled',
+      'commit_cluster_trigger.min_clusters', 'temporal_awareness', 'caveman_text_compression.enabled']);
+    assert.deepEqual(sections['Memory & search'], ['mural.enabled', 'memory.enabled', 'memory.injection_budget_tokens', 'memory.auto_promote',
+      'memory.retrieval_count_promotion_threshold', 'embedding.provider', 'embedding.local_dtype', 'memory.auto_search.enabled',
+      'memory.auto_search.score_threshold', 'memory.auto_search.min_prompt_chars', 'memory.git_commit_indexing.enabled']);
+    assert.deepEqual(sections['Background models'], [...harnessKeys('opencode', 'variant'), ...harnessKeys('pi', 'thinking_level'),
+      ...harnessKeys('omp', 'thinking_level')]);
+    assert.deepEqual(sections['Dreamer schedule'], ['dreamer.disable', 'dreamer.inject_docs', 'dreamer.tasks.map-memories.schedule',
+      'dreamer.tasks.verify.schedule', 'dreamer.opencode.tasks.verify.model', 'dreamer.tasks.verify-broad.schedule', 'dreamer.tasks.curate.schedule',
+      'dreamer.tasks.compress-cues.schedule', 'dreamer.tasks.classify-memories.schedule', 'dreamer.tasks.retrospective.schedule',
+      'dreamer.tasks.maintain-docs.schedule', 'dreamer.tasks.evaluate-smart-notes.schedule', 'dreamer.tasks.review-user-memories.schedule',
+      'dreamer.tasks.review-user-memories.promotion_threshold', 'dreamer.tasks.promote-primers.schedule',
+      'dreamer.tasks.promote-primers.promotion_threshold', 'dreamer.tasks.refresh-primers.schedule']);
+    assert.deepEqual(sections['Prompt surface'], ['prompt_surface.default', 'prompt_surface.models', 'prompt_surface.guidance_override_path',
+      'prompt_surface.tool_descriptions', 'system_prompt_injection.enabled']);
+    assert.deepEqual(sections['Smart notes'], ['smart_notes.enabled']);
+    assert.deepEqual(sections.Advanced, ['auto_update', 'keep_subagents', 'todowrite.enabled', 'storage.enforce_private_permissions',
+      'pi.subagent_extensions', 'sqlite.cache_size_mb', 'sqlite.mmap_size_mb']);
+    for (const key of ['transform_mode', 'mural.model', 'rerank.provider', 'historian.temperature', 'smart_notes.retina_handoff',
+      'caveman_text_compression.min_chars', 'memory.git_commit_indexing.since_days', 'todowrite.overlay', 'made_up']) {
+      assert.ok(sections['Other settings']!.includes(key), key);
+    }
+    const all = Object.values(sections).flat();
+    assert.equal(all.length, (await userRows({ dreamer: { opencode: { tasks: { verify: { model: 'a/b' } } } }, made_up: 1 })).rows.length);
+    assert.equal(new Set(all).size, all.length);
+  });
+
+  test('shows the sub-settings that the dashboard shows for the chosen provider and switches', async () => {
+    const view = renderConfigFile(await userRows({
+      embedding: { provider: 'openai-compatible' }, todowrite: { enabled: true }, caveman_text_compression: { enabled: true },
+      commit_cluster_trigger: { enabled: false }, memory: { auto_search: { enabled: false }, git_commit_indexing: { enabled: true } },
+    }), 'en') as unknown as FakeElement;
+    const sections = keysBySection(view);
+    assert.deepEqual(sections.History!.slice(2), ['commit_cluster_trigger.enabled', 'temporal_awareness', 'caveman_text_compression.enabled',
+      'caveman_text_compression.min_chars']);
+    assert.deepEqual(sections['Memory & search']!.slice(5), ['embedding.provider', 'embedding.model', 'embedding.endpoint', 'embedding.api_key',
+      'memory.auto_search.enabled', 'memory.git_commit_indexing.enabled', 'memory.git_commit_indexing.since_days', 'memory.git_commit_indexing.max_commits']);
+    assert.ok(sections.Advanced!.includes('todowrite.overlay'));
+    for (const key of ['embedding.local_dtype', 'commit_cluster_trigger.min_clusters', 'memory.auto_search.score_threshold']) {
+      assert.ok(sections['Other settings']!.includes(key), key);
+    }
+  });
+});
+
+describe('config values as dashboard v0.21.7 shows them', () => {
+  const rows = (...list: ReturnType<typeof row>[]) =>
+    renderConfigFile({ state: 'ready', path: '/x/magic-context.jsonc', truncated: false, rows: list }, 'en') as unknown as FakeElement;
+  const shown = (view: FakeElement) => withClass(view, 'config-control').map((control) =>
+    [...withClass(control, 'toggle-label'), ...withClass(control, 'config-value')].map((element) => element.text).join(' '));
+  const switched = (view: FakeElement) => withClass(view, 'toggle-slider').filter((element) => element.className.includes(' on')).length;
+
+  test('writes a switch as Enabled or Disabled and names its default', () => {
+    const view = rows(
+      row('enabled', 'general', { show: 'default', value: 'true' }),
+      row('allow_home_project', 'general', { show: 'default', value: 'false' }),
+      row('memory.enabled', 'memory', { value: 'false' }),
+    );
+    assert.deepEqual(shown(view), ['Enabled Default: on', 'Disabled Default: off', 'Disabled']);
+    assert.equal(switched(view), 1);
+  });
+
+  test('reads dreamer.disable inverted and knows that auto update is on by default', () => {
+    assert.deepEqual(shown(rows(row('dreamer.disable', 'general', { value: 'true' }))), ['Disabled']);
+    assert.deepEqual(shown(rows(row('dreamer.disable', 'general', { show: 'unset', value: null }))), ['Enabled Default: on']);
+    assert.deepEqual(shown(rows(row('auto_update', 'advanced', { show: 'unset', value: null }))), ['Enabled Default: on']);
+  });
+
+  test('names the output language', () => {
+    assert.deepEqual(shown(rows(row('language', 'general', { value: 'de' }))), ['German (de)']);
+    assert.deepEqual(shown(rows(row('language', 'general', { value: 'not a code' }))), ['not a code']);
   });
 });

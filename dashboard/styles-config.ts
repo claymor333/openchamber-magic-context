@@ -35,6 +35,7 @@ export const configStyles = `
 .mc-config .config-value { min-width: 0; font-family: var(--mono-font); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mc-config .unset .config-value { color: var(--text-secondary); }
 .mc-config .config-inherited { font-size: 11px; color: var(--text-quiet); }
+.mc-config .toggle-label .config-inherited { display: block; margin-top: 4px; font-size: 10px; color: var(--text-secondary); }
 .mc-config .config-hint { font-size: 11px; }
 .mc-config .config-field-header { position: relative; }
 .mc-config .config-help-button { width: 17px; height: 17px; padding: 0; border: 1px solid var(--border-light); border-radius: 50%; background: transparent; font-family: var(--sans-font); font-size: 11px; color: var(--text-secondary); cursor: pointer; }

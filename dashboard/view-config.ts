@@ -1,19 +1,13 @@
 import type { Locale } from '../command-view.js';
-import { CONFIG_GROUP_IDS, type ConfigFileState, type ConfigFileView, type ConfigOverview, type ConfigRow } from '../dashboard-shared.js';
+import { type ConfigFileState, type ConfigFileView, type ConfigOverview, type ConfigRow } from '../dashboard-shared.js';
 import { CONFIG_FIELDS, CONFIG_HELP, PROTECTED_TOOLS_DETAILS, RESTART_SETTINGS } from './config-fields.js';
+import { sectionsOf, switchState, type Section } from './config-layout.js';
 import { copy, type Copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
 
 const STATE_TEXT: Record<Exclude<ConfigFileState, 'ready'>, keyof Copy> = {
   absent: 'configAbsent', unreadable: 'configUnreadable', too_large: 'configTooLarge', cannot_parse: 'configCannotParse', refused: 'configRefused',
 };
-
-/** The sections of the dashboard, in its order. Smart notes has its own, out of the memory group. */
-const SECTIONS = ['general', 'context', 'history', 'memory', 'models', 'schedule', 'prompt', 'smartNotes', 'advanced'] as const;
-type Section = typeof SECTIONS[number];
-
-const sectionOf = (row: ConfigRow): Section =>
-  row.key === 'smart_notes' || row.key.startsWith('smart_notes.') ? 'smartNotes' : CONFIG_GROUP_IDS.includes(row.group) ? row.group : 'advanced';
 
 /** What the user chose on this page. It stays when the file is drawn again. */
 export type ConfigPageState = { section: string; keys: boolean };
@@ -29,18 +23,25 @@ const labelOf = (key: string): string => CONFIG_FIELDS[key]?.[0] ?? key.split('.
 export const emptyState = (icon: string, text: string, ...hints: string[]): HTMLElement =>
   append(node('div', 'empty-state'), node('span', 'empty-state-icon', icon), node('span', '', text), ...hints.map((hint) => node('span', 'config-hint', hint)));
 
+/** The dashboard names languages in English, like the rest of its settings. */
+const languages = new Intl.DisplayNames(['en'], { type: 'language' });
+const languageName = (code: string): string => /^[a-z]{2}$/.test(code) ? `${languages.of(code)} (${code})` : code;
+
 /** The value as the dashboard's control shows it, but it cannot be changed. */
 const control = (row: ConfigRow, t: Copy): HTMLElement => {
-  const badge = { set: t.configSetHidden, unknown: t.configUnknown, unset: t.configNotSet, default: t.configDefault, value: '' }[row.show];
-  const boolean = row.value === 'true' || row.value === 'false';
-  const element = node('div', `config-control ${boolean ? 'config-switched' : 'config-input'}`);
-  if (boolean) {
-    const slider = node('span', row.value === 'true' ? 'toggle-slider on' : 'toggle-slider');
+  const state = switchState(row);
+  if (state !== null) {
+    const slider = node('span', state ? 'toggle-slider on' : 'toggle-slider');
     slider.setAttribute('aria-hidden', 'true');
-    element.append(slider);
+    const byDefault = row.show === 'default' || row.show === 'unset';
+    return append(node('div', 'config-control config-switched'), slider,
+      append(node('span', 'toggle-label', state ? t.configEnabled : t.configDisabled),
+        byDefault ? node('span', 'config-inherited', state ? t.configDefaultOn : t.configDefaultOff) : null));
   }
-  return append(element,
-    row.value === null ? null : node('code', 'config-value', row.value),
+  const badge = { set: t.configSetHidden, unknown: t.configUnknown, unset: t.configNotSet, default: t.configDefault, value: '' }[row.show];
+  const value = row.value !== null && row.key === 'language' ? languageName(row.value) : row.value;
+  return append(node('div', 'config-control config-input'),
+    value === null ? null : node('code', 'config-value', value),
     badge ? node('span', 'config-inherited', badge) : null);
 };
 
@@ -140,8 +141,7 @@ export const renderConfigFile = (
   if (file.truncated) editor.append(node('p', 'note', t.truncated));
   if (!file.rows.length) return append(editor, node('p', 'empty-state', t.configEmpty));
 
-  const present = SECTIONS.map((section) => ({ section, rows: file.rows.filter((row) => sectionOf(row) === section) }))
-    .filter((entry) => entry.rows.length);
+  const present = sectionsOf(file.rows, scope);
   const active = present.find((entry) => entry.section === ui.section)?.section ?? present[0]!.section;
   const index = node('nav', 'config-section-index');
   index.setAttribute('aria-label', t.configEyebrow);

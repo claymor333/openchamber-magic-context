@@ -127,7 +127,7 @@ describe('dashboard config view', () => {
     assert.ok(view.find((element) => element.textContent === 'Memory & search'));
     assert.ok(view.find((element) => element.textContent === '<b>m</b>'));
     assert.match(view.text, /embedding\.api_key set, hidden/);
-    assert.match(view.text, /memory\.enabled true default/);
+    assert.match(view.text, /memory\.enabled Enabled Default: on/);
     assert.equal(view.find((element) => element.textContent === 'General'), undefined);
     assert.match(fake(renderConfigFile({ state: 'refused', path: '', rows: [], truncated: false }, 'en')).text, /symbolic link/);
   });
