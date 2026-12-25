@@ -369,3 +369,22 @@ export const sessionNotesSchema = z.object({
   }))),
 });
 export type SessionNotes = z.infer<typeof sessionNotesSchema>;
+
+export const sessionMessagesSchema = z.object({
+  ...envelope,
+  session: z.string(),
+  // Oldest first. Null: the messages could not be read. Empty for an unknown session.
+  messages: z.nullable(z.array(z.object({
+    id: z.string(),
+    time: text,
+    role: z.string(),
+    // At most 500 characters, with credentials hidden.
+    text: z.string(),
+    cut: z.boolean(),
+    // The sequence number of the compartment that covers this message.
+    compartment: count,
+  }))),
+  // The `before` value of the next older page. Null: there is none.
+  older: text,
+});
+export type SessionMessages = z.infer<typeof sessionMessagesSchema>;
