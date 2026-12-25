@@ -115,6 +115,15 @@ describe('dashboard dreamer state', () => {
     assert.deepEqual([second.state, second.projects[0].configState, tasksOf(second.projects[0], 'verify').schedule], ['partial', 'refused', null]);
   });
 
+  test('hides the smart-note task when the user turns smart notes off', async () => {
+    const names = async (userConfig: string) => (await readDreamer(await stores({ userConfig, fill: (db) => task(db, {}) })))
+      .projects[0].tasks.map((entry: { task: string }) => entry.task);
+    const off = await names('{ "smart_notes": { "enabled": false } }');
+    assert.deepEqual([off.length, off.includes('evaluate-smart-notes')], [11, false]);
+    assert.equal((await names('{ "smart_notes": { "enabled": true } }')).length, 12);
+    assert.equal((await names('{ "smart_notes": { "enabled": "no" } }')).length, 12);
+  });
+
   test('shows missing tables as unavailable', async () => {
     const result = await readDreamer(await stores({ schema: 'CREATE TABLE other (id INTEGER)' }));
     assert.deepEqual([result.state, result.lease, result.projects], ['unsupported', null, null]);

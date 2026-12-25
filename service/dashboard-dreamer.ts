@@ -1,5 +1,5 @@
 // The Dreamer view: lease, tracked projects with their task schedules, run history, and the memories
-// that a run changed. Queries, order, limits, and labels follow the Magic Context dashboard v0.20.0
+// that a run changed. Queries, order, limits, and labels follow the Magic Context dashboard v0.21.7
 // (src-tauri/src/db.rs and components/DreamerPanel).
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -31,8 +31,11 @@ const TASK_DEFAULTS: Record<string, string> = {
   'refresh-primers': '0 3 * * *',
 };
 
-/** v0.20.0: every task. v0.21.7 differs: `smart_notes.enabled: false` in the user file hides `evaluate-smart-notes`. */
-const visibleTasks = (_userConfig: Record<string, unknown>): string[] => Object.keys(TASK_DEFAULTS);
+/** `smart_notes.enabled: false` in the user file hides the task that evaluates smart notes. */
+const visibleTasks = (userConfig: Record<string, unknown>): string[] => {
+  const off = isObject(userConfig.smart_notes) && userConfig.smart_notes.enabled === false;
+  return Object.keys(TASK_DEFAULTS).filter((task) => !off || task !== 'evaluate-smart-notes');
+};
 
 export type DreamerPaths = { magicContextDatabase: string; openCodeDatabase: string; magicContextUserConfig?: string };
 
