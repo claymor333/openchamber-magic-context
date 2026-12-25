@@ -9,6 +9,7 @@ import { createResource, type Resource } from './resource.js';
 import { renderConfigFile, renderConfigProjects } from './view-config.js';
 import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns, type CacheHarness, type ChartSession } from './view-cache.js';
 import { cardsFitting } from './cache-format.js';
+import { eventsDue, pollInterval } from './cache-poll.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
 import { filterLogs, logCaption, mergeLogs, readPlace, renderLogEntries, showPlace, type LogFilter, type Place } from './view-logs.js';
 import { renderProjects } from './view-projects.js';
@@ -171,13 +172,27 @@ const cacheView = (): View => {
     renderActive();
   }).observe(cards);
 
+  /** Events are read again only when the selected session moved, as the dashboard does. */
+  let seen = '';
+  const poll = async (): Promise<void> => {
+    await sessions.reload();
+    if (!selected) return;
+    const card = (sessions.data as CacheSessions | null)?.sessions.find((candidate) => candidate.id === selected);
+    const activity = card ? `${selected} ${limit} ${card.lastActivity}` : '';
+    const sinceRead = Date.now() - (events.readAt?.getTime() ?? 0);
+    if (!eventsDue({ loading: events.loading, hasData: Boolean(events.data), activity, seen, sinceRead })) return;
+    await events.reload();
+    if (!events.failure) seen = activity;
+  };
+
   const view: View = {
     id: 'cache',
     label: () => copy[locale].tabCache,
     element,
     resources: () => selected ? [sessions, events] : [sessions],
-    refreshMs: 10_000,
+    get refreshMs() { return pollInterval(document.hasFocus()); },
     paused: () => paused,
+    poll,
     render,
   };
   return view;
@@ -441,7 +456,10 @@ const start = (): void => {
   stop();
   if (document.visibilityState !== 'visible') return;
   timer = window.setInterval(() => {
-    if (active.refreshMs && Date.now() - loadedAt >= active.refreshMs && !active.paused?.()) void loadView(active);
+    if (!active.refreshMs || Date.now() - loadedAt < active.refreshMs || active.paused?.()) return;
+    if (!active.poll) return void loadView(active);
+    loadedAt = Date.now();
+    void active.poll();
   }, 500);
 };
 

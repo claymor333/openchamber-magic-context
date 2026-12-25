@@ -3998,6 +3998,20 @@ var candidates = (magicContext, openCode) => {
   }
   return found.sort((a, b) => b.activity - a.activity || b.id.localeCompare(a.id));
 };
+var cards = new Map;
+var CARDS_KEPT = 100;
+var cardOf = (magicContext, openCode, paths, candidate, window2) => {
+  const key = JSON.stringify([paths.openCodeDatabase, candidate.store.harness, candidate.id, candidate.activity, window2]);
+  let card = cards.get(key);
+  if (!card) {
+    const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window2);
+    card = { ...cardSummary(loaded.events), complete: loaded.complete };
+    cards.set(key, card);
+    if (cards.size > CARDS_KEPT)
+      cards.delete(cards.keys().next().value);
+  }
+  return card;
+};
 var readCacheSessions = async (paths, subagents, window2, harness = null, now = () => new Date) => {
   const { state, value } = await readBoth(paths, (magicContext, openCode) => {
     const found = candidates(magicContext, openCode);
@@ -4010,15 +4024,15 @@ var readCacheSessions = async (paths, subagents, window2, harness = null, now = 
         break;
       if (harness && candidate.store.harness !== harness || candidate.subagent && !subagents || firstRequest(openCode, candidate.store, candidate.id) === null)
         continue;
-      const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window2);
-      complete &&= loaded.complete;
+      const { complete: whole, ...summary } = cardOf(magicContext, openCode, paths, candidate, window2);
+      complete &&= whole;
       sessions.push({
         id: candidate.id,
         harness: candidate.store.harness,
         title: redactSecretText(candidate.title),
         subagent: candidate.subagent,
         lastActivity: candidate.activity > 0 ? new Date(candidate.activity).toISOString() : null,
-        ...cardSummary(loaded.events)
+        ...summary
       });
     }
     return { sessions, complete };

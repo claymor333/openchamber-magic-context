@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { cardsFitting, formatDateTime, formatTokensShort } from '../dashboard/cache-format.js';
+import { eventsDue, pollInterval } from '../dashboard/cache-poll.js';
 import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns } from '../dashboard/view-cache.js';
 import type { CacheCard, CacheEvent } from '../dashboard-shared.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
@@ -41,6 +42,25 @@ describe('cache view formats', () => {
     assert.deepEqual([1_700, 1_684, 1_683, 940, 600, 2_500].map(cardsFitting), [9, 9, 8, 5, 3, 10]);
     assert.equal(cardsFitting(360), 10);
     assert.equal(cardsFitting(0), 10);
+  });
+});
+
+// The dashboard's lib/live-poll.ts, and its rule to read events only after a session moved.
+describe('cache view live refresh', () => {
+  test('reads each second with the focus and each ten seconds without it', () => {
+    assert.deepEqual([pollInterval(true), pollInterval(false)], [1_000, 10_000]);
+  });
+
+  test('reads the steps again only after the selected session moved', () => {
+    const now = { loading: false, hasData: true, activity: 'b 200 t1', seen: 'b 200 t1', sinceRead: 0 };
+    assert.equal(eventsDue(now), false);
+    assert.equal(eventsDue({ ...now, activity: 'b 200 t2' }), true);
+    assert.equal(eventsDue({ ...now, hasData: false }), true);
+    // A running read must not count as the newer one.
+    assert.equal(eventsDue({ ...now, activity: 'b 200 t2', loading: true }), false);
+    // A selected session that left the list cannot say whether it moved.
+    assert.equal(eventsDue({ ...now, activity: '' }), false);
+    assert.equal(eventsDue({ ...now, activity: '', sinceRead: 10_000 }), true);
   });
 });
 

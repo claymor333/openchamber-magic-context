@@ -230,6 +230,22 @@ describe('cache session list', () => {
     data.close();
   });
 
+  // The page asks each second while it has the focus, so an unchanged session must cost no read of its steps.
+  test('reads a session\'s card again only when the session moved or the window changed', async () => {
+    const data = await harness();
+    data.session('a');
+    data.step('a', { read: 100, input: 100, time: 1_000 });
+    const ratio = async () => (await data.list()).sessions[0]?.ratio;
+    const rewrite = (read: number) => data.exec(`UPDATE session_message SET data = json_set(data, '$.tokens.cache.read', ${read})`);
+    assert.equal(await ratio(), 0.5);
+    rewrite(300);
+    assert.equal(await ratio(), 0.5);
+    assert.equal((await readCacheSessions(data.paths, false, 400)).sessions[0]?.ratio, 0.75);
+    data.exec('UPDATE session_message SET time_updated = 2000');
+    assert.equal(await ratio(), 0.75);
+    data.close();
+  });
+
   test('shows ten sessions', async () => {
     const data = await harness();
     for (let index = 0; index < 12; index += 1) {

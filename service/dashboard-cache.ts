@@ -202,6 +202,25 @@ const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candida
   return found.sort((a, b) => b.activity - a.activity || b.id.localeCompare(a.id));
 };
 
+type Card = ReturnType<typeof cardSummary> & { complete: boolean };
+
+// The page asks each second, so the steps of a session are read again only after it moved.
+const cards = new Map<string, Card>();
+const CARDS_KEPT = 100;
+
+const cardOf = (magicContext: DatabaseSync, openCode: DatabaseSync, paths: CachePaths, candidate: Candidate, window: number): Card => {
+  const key = JSON.stringify([paths.openCodeDatabase, candidate.store.harness, candidate.id, candidate.activity, window]);
+  let card = cards.get(key);
+  if (!card) {
+    const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window);
+    card = { ...cardSummary(loaded.events), complete: loaded.complete };
+    cards.set(key, card);
+    // A map keeps its insertion order, so the first key is the oldest.
+    if (cards.size > CARDS_KEPT) cards.delete(cards.keys().next().value!);
+  }
+  return card;
+};
+
 export const readCacheSessions = async (paths: CachePaths, subagents: boolean, window: number, harness: Harness | null = null, now = () => new Date()): Promise<CacheSessions> => {
   const { state, value } = await readBoth(paths, (magicContext, openCode) => {
     const found = candidates(magicContext, openCode);
@@ -211,8 +230,8 @@ export const readCacheSessions = async (paths: CachePaths, subagents: boolean, w
     for (const candidate of found) {
       if (sessions.length === LISTED_SESSIONS) break;
       if ((harness && candidate.store.harness !== harness) || (candidate.subagent && !subagents) || firstRequest(openCode, candidate.store, candidate.id) === null) continue;
-      const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window);
-      complete &&= loaded.complete;
+      const { complete: whole, ...summary } = cardOf(magicContext, openCode, paths, candidate, window);
+      complete &&= whole;
       sessions.push({
         id: candidate.id,
         harness: candidate.store.harness,
@@ -220,7 +239,7 @@ export const readCacheSessions = async (paths: CachePaths, subagents: boolean, w
         subagent: candidate.subagent,
         // OpenCode stores milliseconds.
         lastActivity: candidate.activity > 0 ? new Date(candidate.activity).toISOString() : null,
-        ...cardSummary(loaded.events),
+        ...summary,
       });
     }
     return { sessions, complete };

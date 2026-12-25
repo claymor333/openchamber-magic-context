@@ -2,7 +2,7 @@
 
 ## Magic Context dashboard v0.20.0
 
-The Cache view of the dashboard page copies layout, styles, labels, icons, number and time formats, and cache rules from the Magic Context dashboard (`packages/dashboard`): `dashboard/view-cache.ts`, `dashboard/cache-format.ts`, `dashboard-cache-model.ts`, `service/dashboard-cache.ts`, and the `.mcd` styles in `dashboard/index.html`.
+The Cache view of the dashboard page copies layout, styles, labels, icons, number and time formats, and cache rules from the Magic Context dashboard (`packages/dashboard`): `dashboard/view-cache.ts`, `dashboard/cache-format.ts`, `dashboard/cache-poll.ts`, `dashboard-cache-model.ts`, `service/dashboard-cache.ts`, and the `.mcd` styles in `dashboard/index.html`.
 
     MIT License
     
