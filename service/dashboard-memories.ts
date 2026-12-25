@@ -8,7 +8,7 @@ import type { ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
 import { hasColumns, openReadOnly, readBoth, readFrom } from './dashboard-db.js';
 import { representative } from './dashboard-projects.js';
-import { readSessions } from './dashboard-sessions.js';
+import { readSessions, type SessionRow } from './dashboard-sessions.js';
 import { finiteNumber, loadSqlite, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
 
@@ -76,8 +76,8 @@ export type ProjectIndex = {
   directories: Map<string, string>;
 };
 
-export const readProjectIndex = (magicContext: DatabaseSync, openCode: DatabaseSync): ProjectIndex | null => {
-  const sessions = readSessions(magicContext, openCode);
+export const readProjectIndex = (magicContext: DatabaseSync, openCode: DatabaseSync,
+  sessions: SessionRow[] | null = readSessions(magicContext, openCode)): ProjectIndex | null => {
   if (!sessions) return null;
   const identityByDirectory = new Map<string, string>();
   const found = new Map<string, Set<string>>();

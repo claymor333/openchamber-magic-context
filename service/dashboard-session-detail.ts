@@ -27,6 +27,8 @@ const HEADING_CHARACTERS = 24;
 const COUNT_BATCH = 25;
 /** Entries of a page between two turns of the event loop. Hiding credentials in long texts takes time. */
 const ENTRY_BATCH = 10;
+/** Sessions that a search looks at between two turns of the event loop. */
+const SEARCH_BATCH = 100;
 
 const answer = <T extends object>(state: ReadState, data: T, now: () => Date) =>
   ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state, ...data });
@@ -56,7 +58,7 @@ const displayName = (session: SessionRow): string => {
 export type SessionQuery = { harness?: string; project?: string; search?: string; subagents?: boolean; offset?: number };
 
 /** The choices of the project filter: projects with memories, Dreamer work or a workspace membership. */
-const projectChoices = (magicContext: DatabaseSync, openCode: DatabaseSync): NonNullable<Sessions['projects']> | null => {
+const projectChoices = (magicContext: DatabaseSync, openCode: DatabaseSync, sessions: SessionRow[]): NonNullable<Sessions['projects']> | null => {
   if (!hasColumns(tableColumns(magicContext, 'memories'), 'project_path')) return null;
   const found = new Set<string>();
   for (const table of ['memories', 'task_schedule_state', 'dream_runs', 'workspace_members']) {
@@ -66,7 +68,7 @@ const projectChoices = (magicContext: DatabaseSync, openCode: DatabaseSync): Non
       if (stored) found.add(identityOf(stored));
     }
   }
-  const index = readProjectIndex(magicContext, openCode);
+  const index = readProjectIndex(magicContext, openCode, sessions);
   return [...found].sort(compareText).map((identity) => {
     const named = index?.projects.get(identity);
     return {
@@ -79,22 +81,33 @@ const projectChoices = (magicContext: DatabaseSync, openCode: DatabaseSync): Non
 
 export const readSessionList = async (paths: Paths, query: SessionQuery = {}, now = () => new Date()): Promise<Sessions> => {
   const offset = query.offset ?? 0;
-  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+  const { state, value } = await readBoth(paths, async (magicContext, openCode) => {
     const sessions = readSessions(magicContext, openCode);
     if (!sessions) return null;
+    await eventLoopTurn();
     const search = query.search?.trim().toLowerCase();
-    const rows = sessions
+    const shown = (session: SessionRow) => ({ session, title: redactSecretText(session.title), name: displayName(session) });
+    let rows = sessions
       .filter((session) => !session.archived
         && (!query.harness || session.harness === query.harness)
         && (query.project === undefined || session.identity === query.project)
         && (query.subagents || !session.subagent))
-      .map((session) => ({ session, title: redactSecretText(session.title), name: displayName(session) }))
+      .sort((a, b) => b.updatedAt - a.updatedAt || compareText(b.id, a.id));
+    if (search) {
       // Search sees the shown texts only, so it cannot be used to find a hidden credential.
-      .filter((row) => !search || `${row.title} ${row.name} ${row.session.id}`.toLowerCase().includes(search))
-      .sort((a, b) => b.session.updatedAt - a.session.updatedAt || compareText(b.session.id, a.session.id));
+      const matches: SessionRow[] = [];
+      for (const [index, session] of rows.entries()) {
+        if (index % SEARCH_BATCH === 0) await eventLoopTurn();
+        const { title, name } = shown(session);
+        if (`${title} ${name} ${session.id}`.toLowerCase().includes(search)) matches.push(session);
+      }
+      rows = matches;
+    }
+    const page = rows.slice(offset, offset + SESSION_PAGE).map(shown);
+    await eventLoopTurn();
     return {
       total: rows.length,
-      sessions: rows.slice(offset, offset + SESSION_PAGE).map(({ session, title, name }) => ({
+      sessions: page.map(({ session, title, name }) => ({
         id: session.id,
         harness: session.harness,
         title,
@@ -103,7 +116,7 @@ export const readSessionList = async (paths: Paths, query: SessionQuery = {}, no
         lastActivity: session.updatedAt > 0 ? new Date(session.updatedAt).toISOString() : null,
         subagent: session.subagent,
       })),
-      projects: projectChoices(magicContext, openCode),
+      projects: projectChoices(magicContext, openCode, sessions),
     };
   });
   return answer(value && value.projects === null ? 'partial' : state, {

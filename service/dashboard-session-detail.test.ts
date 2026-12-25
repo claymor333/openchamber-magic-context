@@ -103,6 +103,16 @@ describe('dashboard session list', () => {
     assert.deepEqual((await readSessionList(await listed())).projects, [{ identity: GIT, label: 'Alpha', path: '/srv/alpha' }]);
   });
 
+  test('reads the session tables once and lets other work run between the list and the filter choices', async () => {
+    const paths = await listed();
+    const watch = watchStatements();
+    const result = await readSessionList(paths, {}).finally(watch.stop);
+    assert.deepEqual(result.projects?.map((project) => project.identity), [GIT]);
+    const reads = watch.calls.filter((call) => call.sql.includes('FROM session_v2 s'));
+    assert.equal(reads.length, 1);
+    assert.ok(watch.calls.find((call) => call.sql.includes('FROM memories'))!.turn > reads[0]!.turn, 'no turn after the sessions were read');
+  });
+
   test('returns pages of 50', async () => {
     const paths = await stores((context, openCode) => {
       for (let n = 1; n <= 51; n += 1) session(context, openCode, `ses_${String(n).padStart(2, '0')}`, { time_updated: T + n });
