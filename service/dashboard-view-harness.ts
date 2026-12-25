@@ -13,9 +13,12 @@ const observers: Array<{ callback: (entries: Array<{ isIntersecting: boolean }>)
 let endVisible = false;
 
 class FakeObserver {
+  /** The options of the last observer, which say how far ahead of the screen it looks. */
+  static options: object | undefined;
   private entry: (typeof observers)[number];
 
-  constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+  constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void, options?: object) {
+    FakeObserver.options = options;
     this.entry = { callback, target: null, visible: false };
   }
 
@@ -36,6 +39,8 @@ class FakeObserver {
 export const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 8; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 };
+
+export const observerOptions = (): object | undefined => FakeObserver.options;
 
 /**
  * `answer` gives the body for a request, or null for a failed read. A test that sets `hold` answers

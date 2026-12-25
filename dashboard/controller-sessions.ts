@@ -53,7 +53,8 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
     if (typeof IntersectionObserver === 'undefined') return;
     observer ??= new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) void list.more();
-    }, { rootMargin: '200px' });
+    // `scrollMargin` is for the content of a wide page, which scrolls. Not every type library has it yet.
+    }, { rootMargin: '200px', scrollMargin: '200px' } as IntersectionObserverInit);
     observer.unobserve(end);
     observer.observe(end);
   };

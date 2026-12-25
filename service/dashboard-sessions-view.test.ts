@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, mock, test } from 'node:test';
 import { projectsView } from '../dashboard/controller-projects.js';
-import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+import { envelope, observerOptions, openView, settle, type Ask } from './dashboard-view-harness.js';
 
 afterEach(() => mock.timers.reset());
 
@@ -124,6 +124,12 @@ describe('dashboard session list', () => {
     assert.match(view.text(), /No more sessions/);
     await view.scrollToEnd();
     assert.deepEqual(view.asked(), []);
+  });
+
+  // On a wide page the content scrolls. A margin of the screen alone does not reach into it.
+  test('looks 200 px ahead of the end also inside a scroller of the page', async () => {
+    await open(() => list([session('ses_a')], { hasMore: true }));
+    assert.deepEqual(observerOptions(), { rootMargin: '200px', scrollMargin: '200px' });
   });
 
   test('starts again at the first page on Refresh, and says when the list was cut', async () => {
