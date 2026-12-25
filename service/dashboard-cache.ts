@@ -1,0 +1,226 @@
+// The Cache view: recent OpenCode sessions and the cache health of their model requests. The rules
+// follow the Magic Context dashboard v0.20.0 (src-tauri/src/db.rs). From message rows only IDs,
+// times, and token, model and finish fields are read.
+import type { DatabaseSync } from 'node:sqlite';
+import { cardSummary } from '../dashboard-cache-model.js';
+import type { CacheEvent, CacheEvents, CacheSessions, ReadState, Severity } from '../dashboard-shared.js';
+import { hasColumns, readBoth } from './dashboard-db.js';
+import { STORES } from './dashboard-sessions.js';
+import { finiteNumber, stringValue, tableColumns, type DataPaths } from './diagnostics.js';
+import { redactSecretText } from './redaction.js';
+
+type CachePaths = Pick<DataPaths, 'magicContextDatabase' | 'openCodeDatabase'>;
+type Store = (typeof STORES)[number];
+type Decision = { decision: string; reason: string | null; emergency: boolean };
+
+const LISTED_SESSIONS = 10;
+/** A smaller prompt by this many tokens means that Magic Context reclaimed context. */
+const DROP_TOKENS = 15_000;
+
+const readableStores = (openCode: DatabaseSync): Array<Store & { sessionColumns: Set<string>; messageColumns: Set<string> }> => STORES
+  .map((store) => ({ ...store, sessionColumns: tableColumns(openCode, store.sessions), messageColumns: tableColumns(openCode, store.messages) }))
+  .filter((store) => hasColumns(store.sessionColumns, 'id', 'time_updated')
+    && hasColumns(store.messageColumns, 'id', 'session_id', 'time_created', 'data', ...store.harness === 'opencode2' ? ['type', 'seq'] : []));
+
+/** Which rows of the message table are model requests with token counts. */
+const requests = (store: Store): string => store.harness === 'opencode2'
+  ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL"
+  : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
+
+const firstRequest = (openCode: DatabaseSync, store: Store, sessionId: string): number | null => finiteNumber(openCode.prepare(
+  `SELECT time_created FROM ${store.messages} WHERE session_id = ? AND ${requests(store)} ORDER BY ${store.harness === 'opencode2' ? 'seq' : 'time_created'} LIMIT 1`,
+).get(sessionId)?.time_created);
+
+/** Rows of this harness win. Without any, rows of the other OpenCode harness apply. */
+const ofHarness = <T extends Record<string, unknown>>(rows: T[], harness: string): T[] => {
+  const exact = rows.filter((row) => row.harness === harness);
+  return exact.length ? exact : rows.filter((row) => row.harness === 'opencode' || row.harness === 'opencode2');
+};
+
+const attribution = (magicContext: DatabaseSync, harness: string, sessionId: string) => {
+  const columns = tableColumns(magicContext, 'transform_decisions');
+  const readable = hasColumns(columns, 'session_id', 'harness', 'message_id', 'decision', 'materialize_reason', 'emergency');
+  const decisions = new Map<string, Decision>();
+  if (readable) {
+    const rows = magicContext.prepare('SELECT harness, message_id, decision, materialize_reason, emergency FROM transform_decisions WHERE session_id = ?').all(sessionId);
+    for (const row of ofHarness(rows, harness)) {
+      decisions.set(stringValue(row.message_id) ?? '', {
+        decision: stringValue(row.decision) ?? '',
+        reason: stringValue(row.materialize_reason),
+        emergency: Boolean(finiteNumber(row.emergency)),
+      });
+    }
+  }
+  const meta = tableColumns(magicContext, 'session_meta');
+  let limit = 0;
+  let failed = false;
+  if (hasColumns(meta, 'session_id', 'harness', 'last_usage_context_limit')) {
+    const rows = magicContext.prepare('SELECT harness, last_usage_context_limit AS context_limit FROM session_meta WHERE session_id = ? AND last_usage_context_limit > 0').all(sessionId);
+    limit = finiteNumber(ofHarness(rows, harness)[0]?.context_limit) ?? 0;
+  }
+  if (hasColumns(meta, 'session_id', 'harness', 'last_transform_error')) {
+    // Only whether an error was recorded. Its text is never read.
+    const rows = magicContext.prepare("SELECT harness FROM session_meta WHERE session_id = ? AND TRIM(COALESCE(last_transform_error, '')) != ''").all(sessionId);
+    failed = ofHarness(rows, harness).length > 0;
+  }
+  return { decisions, limit, failed, complete: readable };
+};
+
+const decisionCause = (decision: Decision | undefined): string | null => {
+  if (!decision) return null;
+  if (decision.decision === 'error') return 'transform_failed';
+  if (decision.emergency) return 'pressure_refold';
+  if (decision.reason !== null) return redactSecretText(decision.reason);
+  return decision.decision === 'execute' ? 'execute' : null;
+};
+
+/** The newest `window` requests of a session, oldest first, each graded against the one before it. */
+const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, store: Store, sessionId: string, window: number): { events: CacheEvent[]; complete: boolean } => {
+  const v2 = store.harness === 'opencode2';
+  const rows = openCode.prepare(`
+    SELECT id, time_created AS time,
+      CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
+      CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
+      CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
+      CAST(json_extract(data, '$.finish') AS TEXT) AS finish,
+      ${v2 ? 'NULL' : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
+      CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
+      CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model
+    FROM ${store.messages} WHERE session_id = ? AND ${requests(store)}
+    ORDER BY time_created DESC LIMIT ?
+  `).all(sessionId, window).reverse();
+  const { decisions, limit, failed, complete } = attribution(magicContext, store.harness, sessionId);
+  const first = firstRequest(openCode, store, sessionId);
+  const events: CacheEvent[] = rows.map((row) => ({
+    id: stringValue(row.id) ?? '',
+    time: finiteNumber(row.time) ?? 0,
+    input: finiteNumber(row.input) ?? 0,
+    read: finiteNumber(row.read) ?? 0,
+    write: finiteNumber(row.write) ?? 0,
+    hit: 0,
+    severity: 'stable',
+    cause: null,
+    turn: '',
+    limit: 0,
+    estimated: false,
+    drop: false,
+    provider: stringValue(row.provider),
+    model: stringValue(row.model),
+  }));
+  // A session without a single cache read reports no cache figures, so nothing can be graded.
+  const reportsCache = events.some((event) => event.read > 0);
+  const largest = events.reduce((most, event) => Math.max(most, event.input + event.read + event.write), 0);
+  let turn = '';
+  let continues = false;
+  events.forEach((event, index) => {
+    const row = rows[index]!;
+    const previous = events[index - 1];
+    const promptTokens = event.input + event.read + event.write;
+    // OpenCode 1 records the user message of each step. OpenCode 2 records how a step ended.
+    turn = stringValue(row.parent) ?? (continues && turn ? turn : event.id);
+    continues = ['tool-calls', 'toolUse', 'tool_use'].includes(stringValue(row.finish) ?? '');
+    event.turn = turn;
+    event.limit = limit || largest;
+    event.estimated = !limit && largest > 0;
+    event.hit = promptTokens > 0 ? event.read / promptTokens : 0;
+    const decided = decisionCause(decisions.get(event.id));
+    const bustCause = decided ?? (failed ? 'transform_failed' : 'unattributed');
+    let severity: Severity = 'stable';
+    let cause: string | null = null;
+    if (!reportsCache) {
+      severity = 'unknown';
+    } else if (!previous) {
+      if (first !== null && event.time <= first) [severity, cause] = ['info', 'first_message'];
+    } else if (previous.read > 0) {
+      // The next request should read what was read before plus what was added to the cache.
+      const expected = previous.read + (previous.write > 0 ? previous.write : previous.input);
+      const retained = event.read === 0 ? 0 : event.read / expected;
+      event.hit = retained;
+      severity = event.read === 0 ? 'full_bust' : retained >= 0.95 ? 'stable' : retained >= 0.80 ? 'warning' : 'bust';
+      if (severity === 'bust' || severity === 'full_bust') cause = bustCause;
+      else if (severity === 'warning') cause = decided;
+    }
+    event.drop = Boolean(previous) && previous!.input + previous!.read + previous!.write - promptTokens >= DROP_TOKENS;
+    if (event.drop) cause ??= decided;
+    event.severity = severity;
+    event.cause = cause;
+  });
+  return { events, complete };
+};
+
+const answer = <T extends object>(state: ReadState, data: T, now: () => Date) =>
+  ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state, ...data });
+
+export const readCacheEvents = async (paths: CachePaths, sessionId: string, window: number, now = () => new Date()): Promise<CacheEvents> => {
+  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+    const stores = readableStores(openCode);
+    if (!stores.length) return null;
+    const store = stores.find((candidate) => openCode.prepare(`SELECT 1 FROM ${candidate.sessions} WHERE id = ?`).get(sessionId));
+    return store ? sessionEvents(magicContext, openCode, store, sessionId, window) : { events: [], complete: true };
+  });
+  return answer(value && !value.complete ? 'partial' : state, { session: sessionId, events: value?.events ?? [] }, now);
+};
+
+type Candidate = { store: Store; id: string; title: string; activity: number; subagent: boolean };
+
+const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candidate[] | null => {
+  const stores = readableStores(openCode);
+  if (!stores.length) return null;
+  const meta = tableColumns(magicContext, 'session_meta');
+  const flagged = new Set(hasColumns(meta, 'session_id', 'harness', 'is_subagent')
+    ? magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id))
+    : []);
+  const owned = new Set<string>();
+  const found: Candidate[] = [];
+  for (const store of stores) {
+    const has = (name: string) => store.sessionColumns.has(name);
+    // OpenCode 2 updates its session row only at a new prompt. The newest message follows a running turn.
+    const activity = store.harness === 'opencode2' && store.messageColumns.has('time_updated')
+      ? `MAX(s.time_updated, COALESCE((SELECT m.time_updated FROM ${store.messages} m WHERE m.session_id = s.id ORDER BY m.seq DESC LIMIT 1), 0))`
+      : 's.time_updated';
+    const rows = openCode.prepare(`
+      SELECT s.id AS id, ${has('title') ? 's.title' : 'NULL'} AS title, ${has('parent_id') ? 's.parent_id' : 'NULL'} AS parent_id,
+        ${has('time_archived') ? 's.time_archived' : 'NULL'} AS archived, ${activity} AS activity
+      FROM ${store.sessions} s
+    `).all();
+    for (const row of rows) {
+      const id = stringValue(row.id);
+      if (!id || owned.has(id)) continue;
+      owned.add(id);
+      if (row.archived !== null) continue;
+      found.push({
+        store,
+        id,
+        title: stringValue(row.title) ?? '',
+        activity: finiteNumber(row.activity) ?? 0,
+        subagent: flagged.has(id) || Boolean(stringValue(row.parent_id)),
+      });
+    }
+  }
+  return found.sort((a, b) => b.activity - a.activity || b.id.localeCompare(a.id));
+};
+
+export const readCacheSessions = async (paths: CachePaths, subagents: boolean, window: number, now = () => new Date()): Promise<CacheSessions> => {
+  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+    const found = candidates(magicContext, openCode);
+    if (!found) return null;
+    const sessions: CacheSessions['sessions'] = [];
+    let complete = true;
+    for (const candidate of found) {
+      if (sessions.length === LISTED_SESSIONS) break;
+      if ((candidate.subagent && !subagents) || firstRequest(openCode, candidate.store, candidate.id) === null) continue;
+      const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window);
+      complete &&= loaded.complete;
+      sessions.push({
+        id: candidate.id,
+        title: redactSecretText(candidate.title),
+        subagent: candidate.subagent,
+        // OpenCode stores milliseconds.
+        lastActivity: candidate.activity > 0 ? new Date(candidate.activity).toISOString() : null,
+        ...cardSummary(loaded.events),
+      });
+    }
+    return { sessions, complete };
+  });
+  return answer(value && !value.complete ? 'partial' : state, { sessions: value?.sessions ?? [] }, now);
+};

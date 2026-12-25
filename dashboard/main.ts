@@ -2,10 +2,11 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
 import { localeFor, type Locale } from '../command-view.js';
-import { directivesSchema, parseDto, projectsSchema, statusSchema, type Directives, type Projects } from '../dashboard-shared.js';
+import { cacheEventsSchema, cacheSessionsSchema, directivesSchema, parseDto, projectsSchema, statusSchema, type CacheEvent, type CacheEvents, type CacheSessions, type Directives, type Projects } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, byteSize, clockTime, fill, node } from './dom.js';
+import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus } from './dom.js';
 import { createResource, type Resource } from './resource.js';
+import { renderCacheCards, renderSession, sessionTitle } from './view-cache.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
 import { renderProjects } from './view-projects.js';
 import type { View } from './view.js';
@@ -37,6 +38,130 @@ const projectsView = (): View => {
   return { id: 'projects', label: () => copy[locale].tabProjects, element, resources: () => [resource], refreshMs: null, render };
 };
 
+const cacheView = (): View => {
+  let selected = '';
+  let expanded = new Set<string>();
+  let step = '';
+  let limit = 200;
+  let subagents = false;
+  let paused = false;
+  let drawn = '';
+  const element = node('div', 'mc-view');
+  const cards = node('div', 'mc-view');
+  const session = node('div', 'mc-view');
+
+  const sessions = createResource(
+    () => get('/dashboard/cache/sessions', { limit: String(limit), ...subagents ? { subagents: '1' } : {} }),
+    (body) => parseDto(cacheSessionsSchema, body),
+    () => onSessions(),
+  );
+  const events = createResource(
+    () => get('/dashboard/cache/events', { session: selected, limit: String(limit) }),
+    (body) => parseDto(cacheEventsSchema, body),
+    () => renderActive(),
+  );
+
+  const select = (sessionId: string): void => {
+    if (sessionId === selected) return;
+    selected = sessionId;
+    expanded = new Set();
+    step = '';
+    events.reset();
+    renderActive();
+    if (selected) void events.reload();
+  };
+  const onSessions = (): void => {
+    const first = (sessions.data as CacheSessions | null)?.sessions[0]?.id;
+    if (!selected && first) select(first);
+    else renderActive();
+  };
+  const reloadAll = (): void => {
+    events.reset();
+    renderActive();
+    void loadView(view);
+  };
+
+  const subagentToggle = button('mc-choice', '', 'cache-subagents', () => {
+    subagents = !subagents;
+    selected = '';
+    sessions.reset();
+    reloadAll();
+  });
+  const pause = button('mc-choice', '', 'cache-pause', () => {
+    paused = !paused;
+    renderActive();
+  });
+  const windowSelect = node('select', 'mc-input mc-select') as HTMLSelectElement;
+  windowSelect.addEventListener('change', () => {
+    limit = Number(windowSelect.value);
+    sessions.reset();
+    reloadAll();
+  });
+  element.append(append(node('div', 'mc-toolbar'), subagentToggle, windowSelect, pause), cards, session);
+
+  const show = (event: CacheEvent): void => {
+    step = event.id;
+    expanded = new Set(expanded).add(event.turn);
+    renderActive();
+    const target = session.querySelector<HTMLElement>(`[data-step="${CSS.escape(event.id)}"]`)
+      ?? session.querySelector<HTMLElement>(`[data-turn="${CSS.escape(event.turn)}"]`);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  /** Replaces a part and keeps how far its rows were scrolled. A timeline at its newest end stays there. */
+  const redraw = (part: HTMLElement, child: HTMLElement): void => {
+    const before = part.querySelector<HTMLElement>('[data-scroll]');
+    const left = before && before.scrollLeft + before.clientWidth < before.scrollWidth - 2 ? before.scrollLeft : null;
+    replaceKeepingFocus(part, child);
+    const after = part.querySelector<HTMLElement>('[data-scroll]');
+    if (after) after.scrollLeft = left ?? (after.getAttribute('data-scroll') === 'timeline' ? after.scrollWidth : 0);
+  };
+
+  const render = (): void => {
+    const t = copy[locale];
+    subagentToggle.textContent = t.showSubagents;
+    subagentToggle.setAttribute('aria-pressed', String(subagents));
+    pause.textContent = paused ? t.resume : t.pause;
+    if (windowSelect.getAttribute('data-locale') !== locale) {
+      windowSelect.setAttribute('data-locale', locale);
+      windowSelect.setAttribute('aria-label', fill(t.recentWindow, { count: '' }).replace(/[:：]\s*$/, ''));
+      windowSelect.replaceChildren(...[200, 400, 600, 800, 1000].map((count) => {
+        const option = node('option', '', fill(t.recentWindow, { count: new Intl.NumberFormat(locale).format(count) })) as HTMLOptionElement;
+        option.value = String(count);
+        return option;
+      }));
+      windowSelect.value = String(limit);
+    }
+    const list = (sessions.data as CacheSessions | null)?.sessions;
+    const loaded = (events.data as CacheEvents | null)?.events;
+    // The page reads every few seconds. It redraws only when something changed, so reading is not disturbed.
+    const signature = JSON.stringify([locale, selected, [...expanded], step, list ?? null, loaded ?? null]);
+    if (signature === drawn) return;
+    drawn = signature;
+    redraw(cards, list ? renderCacheCards(list, selected, locale, select) : node('div'));
+    redraw(session, loaded ? renderSession(sessionTitle(list, selected), loaded, { selected, expanded, step }, locale, {
+      select,
+      toggle: (turn) => {
+        expanded = new Set(expanded);
+        if (!expanded.delete(turn)) expanded.add(turn);
+        renderActive();
+      },
+      show,
+    }) : node('div'));
+  };
+
+  const view: View = {
+    id: 'cache',
+    label: () => copy[locale].tabCache,
+    element,
+    resources: () => selected ? [sessions, events] : [sessions],
+    refreshMs: 10_000,
+    paused: () => paused,
+    render,
+  };
+  return view;
+};
+
 const directivesView = (): View => {
   let filter: DirectiveFilter = 'all';
   const element = node('div', 'mc-view');
@@ -51,7 +176,7 @@ const directivesView = (): View => {
   return { id: 'directives', label: () => copy[locale].tabDirectives, element, resources: () => [resource], refreshMs: null, render };
 };
 
-const views: View[] = [projectsView(), directivesView()];
+const views: View[] = [projectsView(), cacheView(), directivesView()];
 let active = views[0]!;
 let loadedAt = 0;
 let timer = 0;

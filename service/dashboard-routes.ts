@@ -1,16 +1,32 @@
 // The fixed read-only routes of the dashboard page. No route accepts a path.
+import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
 import { readDashboardStatus, readDirectives } from './dashboard-directives.js';
 import { readProjects } from './dashboard-projects.js';
 import type { ServiceConfig } from './config.js';
 
 type Route = {
   params: Record<string, (value: string) => boolean>;
+  required?: string[];
   read: (config: ServiceConfig, query: Record<string, string>) => Promise<object>;
 };
+
+const CACHE_WINDOWS = ['200', '400', '600', '800', '1000'];
 
 const routes: Record<string, Route> = {
   '/dashboard/status': { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
   '/dashboard/projects': { params: {}, read: (config) => readProjects(config.paths) },
+  '/dashboard/cache/sessions': {
+    params: { subagents: (value) => value === '1', limit: (value) => CACHE_WINDOWS.includes(value) },
+    read: (config, query) => readCacheSessions(config.paths, query.subagents === '1', Number(query.limit ?? CACHE_WINDOWS[0])),
+  },
+  '/dashboard/cache/events': {
+    params: {
+      session: (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value),
+      limit: (value) => CACHE_WINDOWS.includes(value),
+    },
+    required: ['session'],
+    read: (config, query) => readCacheEvents(config.paths, query.session!, Number(query.limit ?? CACHE_WINDOWS[0])),
+  },
   '/dashboard/directives': { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) },
 };
 
@@ -23,6 +39,7 @@ export const dashboardRoute = (url: URL, config: ServiceConfig): (() => Promise<
     if (!Object.hasOwn(route.params, key) || Object.hasOwn(query, key) || !route.params[key]!(value)) return 'invalid';
     query[key] = value;
   }
+  if (route.required?.some((key) => !Object.hasOwn(query, key))) return 'invalid';
   // A broken configuration must not make the service read the default files instead.
   if (config.state === 'invalid') {
     return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: 'error' });

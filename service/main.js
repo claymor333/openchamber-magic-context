@@ -3422,8 +3422,22 @@ var createRunNotifier = ({
 import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 
-// service/dashboard-directives.ts
-import { stat as stat2 } from "node:fs/promises";
+// dashboard-cache-model.ts
+var prompt = (event) => event.input + event.read + event.write;
+var isBust = (severity) => severity === "bust" || severity === "full_bust";
+var cardSummary = (events) => {
+  let read = 0;
+  let total = 0;
+  for (const event of events) {
+    read += event.read;
+    total += prompt(event);
+  }
+  const busts = events.filter((event) => isBust(event.severity)).length;
+  if (!events.some((event) => event.read > 0))
+    return { events: events.length, busts, ratio: null, neutral: true };
+  const neutral = new Set(events.map((event) => event.turn)).size === 1 && events.some((event) => event.severity === "info");
+  return { events: events.length, busts, ratio: read / total, neutral };
+};
 
 // service/dashboard-db.ts
 var openReadOnly = async (filePath) => {
@@ -3467,6 +3481,79 @@ var readBoth = async (paths, read) => {
   }
 };
 var hasColumns2 = (columns, ...wanted) => wanted.every((column) => columns.has(column));
+
+// service/dashboard-sessions.ts
+var STORES = [
+  { harness: "opencode2", sessions: "session_v2", messages: "session_message" },
+  { harness: "opencode", sessions: "session", messages: "message" }
+];
+var identityLookup = (magicContext) => {
+  if (!hasColumns2(tableColumns(magicContext, "session_projects"), "session_id", "harness", "project_path"))
+    return null;
+  const exact = new Map;
+  const any = new Map;
+  for (const row of magicContext.prepare("SELECT session_id, harness, project_path FROM session_projects").all()) {
+    const id = stringValue(row.session_id);
+    const identity = stringValue(row.project_path);
+    if (!id || !identity)
+      continue;
+    exact.set(`${stringValue(row.harness)}
+${id}`, identity);
+    if (!any.has(id))
+      any.set(id, identity);
+  }
+  return (harness, id) => exact.get(`${harness}
+${id}`) ?? any.get(id) ?? "";
+};
+var subagents = (magicContext) => {
+  if (!hasColumns2(tableColumns(magicContext, "session_meta"), "session_id", "harness", "is_subagent"))
+    return new Set;
+  return new Set(magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id) ?? ""));
+};
+var readSessions = (magicContext, openCode) => {
+  const identityOf = identityLookup(magicContext);
+  if (!identityOf)
+    return null;
+  const subagentIds = subagents(magicContext);
+  const projects = hasColumns2(tableColumns(openCode, "project"), "id", "name", "worktree");
+  const owned = new Set;
+  const sessions = [];
+  let readable = false;
+  for (const store of STORES) {
+    const columns = tableColumns(openCode, store.sessions);
+    if (!hasColumns2(columns, "id", "directory", "time_updated"))
+      continue;
+    readable = true;
+    const field = (name) => columns.has(name) ? `s.${name}` : "NULL";
+    const rows = openCode.prepare(`
+      SELECT s.id AS id, ${field("title")} AS title, s.directory AS directory, s.time_updated AS updated,
+        ${field("time_archived")} AS archived, ${field("parent_id")} AS parent_id,
+        ${projects && columns.has("project_id") ? "p.name" : "NULL"} AS name,
+        ${projects && columns.has("project_id") ? "p.worktree" : "NULL"} AS worktree
+      FROM ${store.sessions} s ${projects && columns.has("project_id") ? "LEFT JOIN project p ON p.id = s.project_id" : ""}
+    `).all();
+    for (const row of rows) {
+      const id = stringValue(row.id);
+      if (!id || owned.has(id))
+        continue;
+      owned.add(id);
+      sessions.push({
+        id,
+        harness: store.harness,
+        title: stringValue(row.title) ?? "",
+        projectName: stringValue(row.name) ?? "",
+        worktree: stringValue(row.worktree) ?? "",
+        directory: stringValue(row.directory) ?? "",
+        updatedAt: finiteNumber(row.updated) ?? 0,
+        archived: row.archived !== null,
+        parentId: stringValue(row.parent_id) ?? "",
+        identity: identityOf(store.harness, id),
+        subagent: subagentIds.has(id)
+      });
+    }
+  }
+  return readable ? sessions : null;
+};
 
 // service/redaction.ts
 var SECRET_WORDS = [
@@ -3676,7 +3763,201 @@ function redactSecretText(value) {
   return applyPatterns(applyPatterns(withoutBlocks, SECRET_TEXT_PATTERNS), EXTRA_PATTERNS).replace(LONG_STRING, hideLongString);
 }
 
+// service/dashboard-cache.ts
+var LISTED_SESSIONS = 10;
+var DROP_TOKENS = 15000;
+var readableStores = (openCode) => STORES.map((store) => ({ ...store, sessionColumns: tableColumns(openCode, store.sessions), messageColumns: tableColumns(openCode, store.messages) })).filter((store) => hasColumns2(store.sessionColumns, "id", "time_updated") && hasColumns2(store.messageColumns, "id", "session_id", "time_created", "data", ...store.harness === "opencode2" ? ["type", "seq"] : []));
+var requests = (store) => store.harness === "opencode2" ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL" : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
+var firstRequest = (openCode, store, sessionId) => finiteNumber(openCode.prepare(`SELECT time_created FROM ${store.messages} WHERE session_id = ? AND ${requests(store)} ORDER BY ${store.harness === "opencode2" ? "seq" : "time_created"} LIMIT 1`).get(sessionId)?.time_created);
+var ofHarness = (rows, harness) => {
+  const exact = rows.filter((row) => row.harness === harness);
+  return exact.length ? exact : rows.filter((row) => row.harness === "opencode" || row.harness === "opencode2");
+};
+var attribution = (magicContext, harness, sessionId) => {
+  const columns = tableColumns(magicContext, "transform_decisions");
+  const readable = hasColumns2(columns, "session_id", "harness", "message_id", "decision", "materialize_reason", "emergency");
+  const decisions = new Map;
+  if (readable) {
+    const rows = magicContext.prepare("SELECT harness, message_id, decision, materialize_reason, emergency FROM transform_decisions WHERE session_id = ?").all(sessionId);
+    for (const row of ofHarness(rows, harness)) {
+      decisions.set(stringValue(row.message_id) ?? "", {
+        decision: stringValue(row.decision) ?? "",
+        reason: stringValue(row.materialize_reason),
+        emergency: Boolean(finiteNumber(row.emergency))
+      });
+    }
+  }
+  const meta = tableColumns(magicContext, "session_meta");
+  let limit = 0;
+  let failed = false;
+  if (hasColumns2(meta, "session_id", "harness", "last_usage_context_limit")) {
+    const rows = magicContext.prepare("SELECT harness, last_usage_context_limit AS context_limit FROM session_meta WHERE session_id = ? AND last_usage_context_limit > 0").all(sessionId);
+    limit = finiteNumber(ofHarness(rows, harness)[0]?.context_limit) ?? 0;
+  }
+  if (hasColumns2(meta, "session_id", "harness", "last_transform_error")) {
+    const rows = magicContext.prepare("SELECT harness FROM session_meta WHERE session_id = ? AND TRIM(COALESCE(last_transform_error, '')) != ''").all(sessionId);
+    failed = ofHarness(rows, harness).length > 0;
+  }
+  return { decisions, limit, failed, complete: readable };
+};
+var decisionCause = (decision) => {
+  if (!decision)
+    return null;
+  if (decision.decision === "error")
+    return "transform_failed";
+  if (decision.emergency)
+    return "pressure_refold";
+  if (decision.reason !== null)
+    return redactSecretText(decision.reason);
+  return decision.decision === "execute" ? "execute" : null;
+};
+var sessionEvents = (magicContext, openCode, store, sessionId, window2) => {
+  const v2 = store.harness === "opencode2";
+  const rows = openCode.prepare(`
+    SELECT id, time_created AS time,
+      CAST(json_extract(data, '$.tokens.input') AS INTEGER) AS input,
+      CAST(json_extract(data, '$.tokens.cache.read') AS INTEGER) AS read,
+      CAST(json_extract(data, '$.tokens.cache.write') AS INTEGER) AS write,
+      CAST(json_extract(data, '$.finish') AS TEXT) AS finish,
+      ${v2 ? "NULL" : "CAST(json_extract(data, '$.parentID') AS TEXT)"} AS parent,
+      CAST(COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS TEXT) AS provider,
+      CAST(COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.id')) AS TEXT) AS model
+    FROM ${store.messages} WHERE session_id = ? AND ${requests(store)}
+    ORDER BY time_created DESC LIMIT ?
+  `).all(sessionId, window2).reverse();
+  const { decisions, limit, failed, complete } = attribution(magicContext, store.harness, sessionId);
+  const first = firstRequest(openCode, store, sessionId);
+  const events = rows.map((row) => ({
+    id: stringValue(row.id) ?? "",
+    time: finiteNumber(row.time) ?? 0,
+    input: finiteNumber(row.input) ?? 0,
+    read: finiteNumber(row.read) ?? 0,
+    write: finiteNumber(row.write) ?? 0,
+    hit: 0,
+    severity: "stable",
+    cause: null,
+    turn: "",
+    limit: 0,
+    estimated: false,
+    drop: false,
+    provider: stringValue(row.provider),
+    model: stringValue(row.model)
+  }));
+  const reportsCache = events.some((event) => event.read > 0);
+  const largest = events.reduce((most, event) => Math.max(most, event.input + event.read + event.write), 0);
+  let turn = "";
+  let continues = false;
+  events.forEach((event, index) => {
+    const row = rows[index];
+    const previous = events[index - 1];
+    const promptTokens = event.input + event.read + event.write;
+    turn = stringValue(row.parent) ?? (continues && turn ? turn : event.id);
+    continues = ["tool-calls", "toolUse", "tool_use"].includes(stringValue(row.finish) ?? "");
+    event.turn = turn;
+    event.limit = limit || largest;
+    event.estimated = !limit && largest > 0;
+    event.hit = promptTokens > 0 ? event.read / promptTokens : 0;
+    const decided = decisionCause(decisions.get(event.id));
+    const bustCause = decided ?? (failed ? "transform_failed" : "unattributed");
+    let severity = "stable";
+    let cause = null;
+    if (!reportsCache) {
+      severity = "unknown";
+    } else if (!previous) {
+      if (first !== null && event.time <= first)
+        [severity, cause] = ["info", "first_message"];
+    } else if (previous.read > 0) {
+      const expected = previous.read + (previous.write > 0 ? previous.write : previous.input);
+      const retained = event.read === 0 ? 0 : event.read / expected;
+      event.hit = retained;
+      severity = event.read === 0 ? "full_bust" : retained >= 0.95 ? "stable" : retained >= 0.8 ? "warning" : "bust";
+      if (severity === "bust" || severity === "full_bust")
+        cause = bustCause;
+      else if (severity === "warning")
+        cause = decided;
+    }
+    event.drop = Boolean(previous) && previous.input + previous.read + previous.write - promptTokens >= DROP_TOKENS;
+    if (event.drop)
+      cause ??= decided;
+    event.severity = severity;
+    event.cause = cause;
+  });
+  return { events, complete };
+};
+var answer = (state, data, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state, ...data });
+var readCacheEvents = async (paths, sessionId, window2, now = () => new Date) => {
+  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+    const stores = readableStores(openCode);
+    if (!stores.length)
+      return null;
+    const store = stores.find((candidate) => openCode.prepare(`SELECT 1 FROM ${candidate.sessions} WHERE id = ?`).get(sessionId));
+    return store ? sessionEvents(magicContext, openCode, store, sessionId, window2) : { events: [], complete: true };
+  });
+  return answer(value && !value.complete ? "partial" : state, { session: sessionId, events: value?.events ?? [] }, now);
+};
+var candidates = (magicContext, openCode) => {
+  const stores = readableStores(openCode);
+  if (!stores.length)
+    return null;
+  const meta = tableColumns(magicContext, "session_meta");
+  const flagged = new Set(hasColumns2(meta, "session_id", "harness", "is_subagent") ? magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id)) : []);
+  const owned = new Set;
+  const found = [];
+  for (const store of stores) {
+    const has = (name) => store.sessionColumns.has(name);
+    const activity = store.harness === "opencode2" && store.messageColumns.has("time_updated") ? `MAX(s.time_updated, COALESCE((SELECT m.time_updated FROM ${store.messages} m WHERE m.session_id = s.id ORDER BY m.seq DESC LIMIT 1), 0))` : "s.time_updated";
+    const rows = openCode.prepare(`
+      SELECT s.id AS id, ${has("title") ? "s.title" : "NULL"} AS title, ${has("parent_id") ? "s.parent_id" : "NULL"} AS parent_id,
+        ${has("time_archived") ? "s.time_archived" : "NULL"} AS archived, ${activity} AS activity
+      FROM ${store.sessions} s
+    `).all();
+    for (const row of rows) {
+      const id = stringValue(row.id);
+      if (!id || owned.has(id))
+        continue;
+      owned.add(id);
+      if (row.archived !== null)
+        continue;
+      found.push({
+        store,
+        id,
+        title: stringValue(row.title) ?? "",
+        activity: finiteNumber(row.activity) ?? 0,
+        subagent: flagged.has(id) || Boolean(stringValue(row.parent_id))
+      });
+    }
+  }
+  return found.sort((a, b) => b.activity - a.activity || b.id.localeCompare(a.id));
+};
+var readCacheSessions = async (paths, subagents, window2, now = () => new Date) => {
+  const { state, value } = await readBoth(paths, (magicContext, openCode) => {
+    const found = candidates(magicContext, openCode);
+    if (!found)
+      return null;
+    const sessions = [];
+    let complete = true;
+    for (const candidate of found) {
+      if (sessions.length === LISTED_SESSIONS)
+        break;
+      if (candidate.subagent && !subagents || firstRequest(openCode, candidate.store, candidate.id) === null)
+        continue;
+      const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window2);
+      complete &&= loaded.complete;
+      sessions.push({
+        id: candidate.id,
+        title: redactSecretText(candidate.title),
+        subagent: candidate.subagent,
+        lastActivity: candidate.activity > 0 ? new Date(candidate.activity).toISOString() : null,
+        ...cardSummary(loaded.events)
+      });
+    }
+    return { sessions, complete };
+  });
+  return answer(value && !value.complete ? "partial" : state, { sessions: value?.sessions ?? [] }, now);
+};
+
 // service/dashboard-directives.ts
+import { stat as stat2 } from "node:fs/promises";
 var MAX_ITEMS = 500;
 var MAX_TEXT_CHARACTERS = 5000000;
 var counted = (database, table) => tableColumns(database, table).size ? finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count) : null;
@@ -3770,81 +4051,6 @@ var readDashboardStatus = async (databasePath, now = () => new Date) => {
 import { createHash as createHash2 } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import path3 from "node:path";
-
-// service/dashboard-sessions.ts
-var STORES = [
-  { harness: "opencode2", sessions: "session_v2", messages: "session_message" },
-  { harness: "opencode", sessions: "session", messages: "message" }
-];
-var identityLookup = (magicContext) => {
-  if (!hasColumns2(tableColumns(magicContext, "session_projects"), "session_id", "harness", "project_path"))
-    return null;
-  const exact = new Map;
-  const any = new Map;
-  for (const row of magicContext.prepare("SELECT session_id, harness, project_path FROM session_projects").all()) {
-    const id = stringValue(row.session_id);
-    const identity = stringValue(row.project_path);
-    if (!id || !identity)
-      continue;
-    exact.set(`${stringValue(row.harness)}
-${id}`, identity);
-    if (!any.has(id))
-      any.set(id, identity);
-  }
-  return (harness, id) => exact.get(`${harness}
-${id}`) ?? any.get(id) ?? "";
-};
-var subagents = (magicContext) => {
-  if (!hasColumns2(tableColumns(magicContext, "session_meta"), "session_id", "harness", "is_subagent"))
-    return new Set;
-  return new Set(magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id) ?? ""));
-};
-var readSessions = (magicContext, openCode) => {
-  const identityOf = identityLookup(magicContext);
-  if (!identityOf)
-    return null;
-  const subagentIds = subagents(magicContext);
-  const projects = hasColumns2(tableColumns(openCode, "project"), "id", "name", "worktree");
-  const owned = new Set;
-  const sessions = [];
-  let readable = false;
-  for (const store of STORES) {
-    const columns = tableColumns(openCode, store.sessions);
-    if (!hasColumns2(columns, "id", "directory", "time_updated"))
-      continue;
-    readable = true;
-    const field = (name) => columns.has(name) ? `s.${name}` : "NULL";
-    const rows = openCode.prepare(`
-      SELECT s.id AS id, ${field("title")} AS title, s.directory AS directory, s.time_updated AS updated,
-        ${field("time_archived")} AS archived, ${field("parent_id")} AS parent_id,
-        ${projects && columns.has("project_id") ? "p.name" : "NULL"} AS name,
-        ${projects && columns.has("project_id") ? "p.worktree" : "NULL"} AS worktree
-      FROM ${store.sessions} s ${projects && columns.has("project_id") ? "LEFT JOIN project p ON p.id = s.project_id" : ""}
-    `).all();
-    for (const row of rows) {
-      const id = stringValue(row.id);
-      if (!id || owned.has(id))
-        continue;
-      owned.add(id);
-      sessions.push({
-        id,
-        harness: store.harness,
-        title: stringValue(row.title) ?? "",
-        projectName: stringValue(row.name) ?? "",
-        worktree: stringValue(row.worktree) ?? "",
-        directory: stringValue(row.directory) ?? "",
-        updatedAt: finiteNumber(row.updated) ?? 0,
-        archived: row.archived !== null,
-        parentId: stringValue(row.parent_id) ?? "",
-        identity: identityOf(store.harness, id),
-        subagent: subagentIds.has(id)
-      });
-    }
-  }
-  return readable ? sessions : null;
-};
-
-// service/dashboard-projects.ts
 var MAX_CARDS = 200;
 var identityOfStored = (value) => /^(git|dir):/.test(value) ? value : `dir:${createHash2("md5").update(path3.resolve(value)).digest("hex").slice(0, 12)}`;
 var memoryCounts = (magicContext) => {
@@ -3952,9 +4158,22 @@ var readProjects = async (paths, now = () => new Date) => {
 };
 
 // service/dashboard-routes.ts
+var CACHE_WINDOWS = ["200", "400", "600", "800", "1000"];
 var routes = {
   "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
   "/dashboard/projects": { params: {}, read: (config) => readProjects(config.paths) },
+  "/dashboard/cache/sessions": {
+    params: { subagents: (value) => value === "1", limit: (value) => CACHE_WINDOWS.includes(value) },
+    read: (config, query) => readCacheSessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]))
+  },
+  "/dashboard/cache/events": {
+    params: {
+      session: (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value),
+      limit: (value) => CACHE_WINDOWS.includes(value)
+    },
+    required: ["session"],
+    read: (config, query) => readCacheEvents(config.paths, query.session, Number(query.limit ?? CACHE_WINDOWS[0]))
+  },
   "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
 };
 var dashboardRoute = (url, config) => {
@@ -3967,6 +4186,8 @@ var dashboardRoute = (url, config) => {
       return "invalid";
     query[key] = value;
   }
+  if (route.required?.some((key) => !Object.hasOwn(query, key)))
+    return "invalid";
   if (config.state === "invalid") {
     return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: "error" });
   }

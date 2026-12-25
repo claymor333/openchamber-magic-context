@@ -4,7 +4,7 @@ The extension has a full-screen page with read-only views of Magic Context data.
 
 ## Views and refreshing
 
-The page shows one view at a time and reads only that view. **Refresh** reads it again. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
+The page shows one view at a time and reads only that view. **Refresh** reads it again. The Cache view also reads again every 10 seconds until **Pause**. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
 
 A line below the tabs says when the view was read. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
 
@@ -26,6 +26,25 @@ The counting rules are those of the Magic Context dashboard v0.20.0:
 
 Only OpenCode sessions are read. Claude Code, Codex, and Pi sessions are not.
 
+## Cache
+
+Cards show the 10 OpenCode sessions with the newest activity that made at least one model request. Archived sessions are left out. Subagent sessions are left out until **Show subagents** is on. A card shows the session title and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+
+The selected session shows its newest model, the context use against the context window, a timeline with one bar per model request, and the list of turns. **Recent steps** sets how many of the newest requests are loaded: 200, 400, 600, 800, or 1,000. Selecting a bar shows its turn in the list. The arrow, Home, and End keys move between bars.
+
+The rules are those of the Magic Context dashboard v0.20.0:
+
+- A request is compared with the one before it. The expected cache read is the earlier read plus the earlier cache write, or plus the earlier uncached input when nothing was written.
+- A step is **Stable** when it reads at least 95% of that, **Warning** from 80%, **Bust** below 80%, and **Full bust** when it reads nothing.
+- A step's cache hit is the share of the expected read. It can be slightly over 100%. Without an earlier cache read, it is the share of the prompt that came from the cache.
+- A session with no cache read at all is shown as **No cache data** and is not graded.
+- A prompt that is at least 15,000 tokens smaller than the one before marks **Context reclaimed**.
+- The cause comes from `transform_decisions`: a failed transform, emergency compaction, or the recorded reason. A bust with no record is **Unattributed cache bust**. All causes that v0.20.0 names have a translated name. Others show as Magic Context recorded them.
+- The context window is `session_meta.last_usage_context_limit`. Without it, the largest loaded prompt stands in and the page says so.
+- A turn starts at a user message. On OpenCode 2 it starts after a step that did not end in a tool call. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step.
+
+A turn that began before the loaded steps shows only its loaded steps.
+
 ## User directives
 
 The view shows the global directives that Magic Context learned about the user (`user_memories`): full text, status, promotion time, source candidate IDs, and creation time, newest first, with an All / Active / Dismissed filter. Below them are the candidates (`user_memory_candidates`) with their session and compartment range.
@@ -37,6 +56,8 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Read | Limit |
 | --- | --- |
 | Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |
+| Cache cards | 10 sessions, each over the selected number of requests. |
+| Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Directives, candidates | newest 500 of each, and at most 5,000,000 characters of text. The counts stay exact, and the page says when the list is cut. |
 
 ## Credential redaction

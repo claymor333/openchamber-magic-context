@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { supportedLocales } from '../command-view.js';
 import { copy } from '../dashboard/copy.js';
 import { createResource } from '../dashboard/resource.js';
+import { renderCacheCards, renderSession, renderTimeline } from '../dashboard/view-cache.js';
 import { renderDirectives } from '../dashboard/view-directives.js';
 import { renderProjects } from '../dashboard/view-projects.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
@@ -110,6 +111,53 @@ describe('dashboard projects view', () => {
     assert.match(view.text, /Sessions: 3/);
     assert.ok(view.find((element) => element.textContent === 'Team <b>'));
     assert.match(view.text, /2 of 2 projects/);
+  });
+});
+
+describe('dashboard cache view', () => {
+  const event = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, time: 1_000, input: 100, read: 900, write: 0, hit: 0.9, severity: 'stable' as const, cause: null, turn: id, limit: 10_000, estimated: false, drop: false, provider: 'anthropic', model: 'model-a', ...extra,
+  });
+  const events = [
+    event('m1', { turn: 't1', severity: 'info', cause: 'first_message' }),
+    event('m2', { turn: 't1', severity: 'bust', cause: 'a_reason_added_later', read: 100 }),
+    event('m3', { drop: true }),
+  ];
+  const handlers = { select: () => undefined, toggle: () => undefined, show: () => undefined };
+  const fake = (element: HTMLElement) => element as unknown as FakeElement;
+
+  test('marks the selected card and says when nothing was read from the cache', () => {
+    let chosen = '';
+    const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `<i>${id}</i>`, subagent: false, lastActivity: null, events: 2, busts: 1, ratio: 0.5, neutral: false, ...extra });
+    const view = fake(renderCacheCards([card('ses_a'), card('ses_b', { ratio: null, busts: 0 })], 'ses_a', 'en', (id) => { chosen = id; }));
+    const [first, second] = view.findAll((element) => element.tagName === 'button');
+    assert.deepEqual([first?.getAttribute('aria-pressed'), second?.getAttribute('aria-pressed')], ['true', 'false']);
+    assert.match(first!.text, /<i>ses_a<\/i>.*50\.0%.*Events: 2.*Busts: 1/);
+    assert.match(second!.text, /—.*no cache reads/);
+    second!.emit('click');
+    assert.equal(chosen, 'ses_b');
+  });
+
+  test('groups steps into turns that open, with causes in the page language or as recorded', () => {
+    const closed = fake(renderSession('Title', events, { selected: 's', expanded: new Set(), step: '' }, 'de', handlers));
+    const turn = closed.find((element) => element.getAttribute('aria-expanded') !== null)!;
+    assert.equal(turn.getAttribute('aria-expanded'), 'false');
+    assert.equal(closed.findAll((element) => element.getAttribute('data-step') !== null).length, 0);
+    // The turn takes its tone and cause from the worst step.
+    assert.ok(closed.find((element) => element.textContent === 'Ursache: a_reason_added_later'));
+    const open = fake(renderSession('Title', events, { selected: 's', expanded: new Set(['t1']), step: 'm1' }, 'de', handlers));
+    assert.deepEqual(open.findAll((element) => element.getAttribute('data-step') !== null).map((element) => element.getAttribute('data-step')), ['m2', 'm1']);
+    assert.ok(open.find((element) => element.textContent === 'Ursache: Erste Nachricht (neue Sitzung)'));
+  });
+
+  test('draws one bar per step, with one tab stop', () => {
+    let shown = '';
+    const view = fake(renderTimeline(events, '', 'en', (step) => { shown = step.id; }));
+    const bars = view.findAll((element) => element.tagName === 'button');
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('tabindex')), ['-1', '-1', '0']);
+    assert.match(bars[2]!.getAttribute('aria-label')!, /Context reclaimed/);
+    bars[1]!.emit('click');
+    assert.equal(shown, 'm2');
   });
 });
 
