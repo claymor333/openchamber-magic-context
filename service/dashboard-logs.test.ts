@@ -106,4 +106,33 @@ describe('log view', () => {
     const logs = await readLogs(paths, null);
     assert.deepEqual([logs.state, logs.path, logs.entries.length], ['ready', fallback, 1]);
   });
+
+  // Root can read everything, so the permission cases need an ordinary account.
+  test('passes over a default log that it may not read, and reports an error when no other exists', { skip: process.getuid?.() === 0 }, async () => {
+    const root = await temporaryRoot();
+    const locked = path.join(root, 'locked');
+    const hidden = path.join(locked, 'one.log');
+    const closed = path.join(root, 'two.log');
+    const open = path.join(root, 'three.log');
+    await fs.mkdir(locked);
+    await fs.writeFile(hidden, line(1, 'in a locked folder'));
+    await fs.writeFile(closed, line(1, 'a locked file'));
+    await fs.writeFile(open, line(1, 'readable'));
+    await fs.utimes(open, new Date(1_000), new Date(1_000));
+    await fs.chmod(locked, 0o000);
+    await fs.chmod(closed, 0o000);
+    try {
+      for (const unreadable of [hidden, closed]) {
+        const logs = await readLogs({ magicContextLog: unreadable, magicContextLogFallbacks: [open] }, null);
+        assert.deepEqual([logs.state, logs.path], ['ready', open], unreadable);
+        // Nothing else to read: an error, not an empty or missing log.
+        const none = await readLogs({ magicContextLog: unreadable, magicContextLogFallbacks: [path.join(root, 'none.log')] }, null);
+        assert.equal(none.state, 'error', unreadable);
+        assert.equal((await readLogs({ magicContextLog: unreadable }, null)).state, 'error', `${unreadable} alone`);
+      }
+    } finally {
+      await fs.chmod(locked, 0o700);
+      await fs.chmod(closed, 0o600);
+    }
+  });
 });

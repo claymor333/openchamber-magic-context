@@ -4666,18 +4666,28 @@ var parseCursor = (cursor) => {
 };
 var currentLog = async (paths, cursor) => {
   const candidates = [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
+  const several = candidates.length > 1;
   const uid = process.getuid?.();
   const found = [];
+  let failure = null;
   for (const file of candidates) {
-    const info = await fs4.stat(file).catch((error) => {
-      if (error.code === "ENOENT")
-        return null;
-      throw error;
-    });
-    if (info?.isFile() && (candidates.length === 1 || uid === undefined || info.uid === uid)) {
+    try {
+      const info = await fs4.stat(file);
+      if (!info.isFile() || several && uid !== undefined && info.uid !== uid)
+        continue;
+      if (several)
+        await fs4.access(file, fs4.constants.R_OK);
       found.push({ file, identity: `${info.dev}-${info.ino}`, modified: info.mtimeMs });
+    } catch (error) {
+      if (error.code === "ENOENT")
+        continue;
+      if (!several)
+        throw error;
+      failure = error;
     }
   }
+  if (!found.length && failure)
+    throw failure;
   const newest = [...found].sort((a, b) => b.modified - a.modified)[0];
   const current = found.find((entry) => entry.identity === cursor?.identity);
   return current && newest && newest.modified - current.modified <= SWITCH_MS ? current.file : newest?.file ?? null;

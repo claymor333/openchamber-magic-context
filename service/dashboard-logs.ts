@@ -95,21 +95,31 @@ const parseCursor = (cursor: string | null): Cursor | null => {
   return match ? { identity: match[1]!, offset: Number(match[2]) } : null;
 };
 
-/** The log that the last read used, unless another default log of this account is clearly newer. */
+/**
+ * The log that the last read used, unless another default log of this account is clearly newer.
+ * With several default places, one that cannot be read is passed over. It is an error only when
+ * no other log is left.
+ */
 const currentLog = async (paths: LogPaths, cursor: Cursor | null): Promise<string | null> => {
   const candidates = [paths.magicContextLog, ...paths.magicContextLogFallbacks ?? []];
+  const several = candidates.length > 1;
   const uid = process.getuid?.();
   const found: Array<{ file: string; identity: string; modified: number }> = [];
+  let failure: unknown = null;
   for (const file of candidates) {
-    const info = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    // The temp folder is shared between accounts; another account's log is not ours.
-    if (info?.isFile() && (candidates.length === 1 || uid === undefined || info.uid === uid)) {
+    try {
+      const info = await fs.stat(file);
+      // The temp folder is shared between accounts; another account's log is not ours.
+      if (!info.isFile() || (several && uid !== undefined && info.uid !== uid)) continue;
+      if (several) await fs.access(file, fs.constants.R_OK);
       found.push({ file, identity: `${info.dev}-${info.ino}`, modified: info.mtimeMs });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      if (!several) throw error;
+      failure = error;
     }
   }
+  if (!found.length && failure) throw failure;
   const newest = [...found].sort((a, b) => b.modified - a.modified)[0];
   const current = found.find((entry) => entry.identity === cursor?.identity);
   return current && newest && newest.modified - current.modified <= SWITCH_MS ? current.file : newest?.file ?? null;
