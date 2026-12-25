@@ -200,6 +200,8 @@ The log text is read only while this view is open. It never enters notifications
 
 The service reads the configured Magic Context database read-only, with `PRAGMA query_only`. Each view has its own fixed routes, and no route accepts a path.
 
+OpenCode or Magic Context can hold a database for a moment, for example while SQLite rebuilds the index of a write-ahead log that was left behind. A read then waits up to 200 ms, once, however many databases it opens. A database that is still busy shows as unavailable until the next read.
+
 | Read | Limit |
 | --- | --- |
 | Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |

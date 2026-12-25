@@ -3,6 +3,7 @@ import type { CommandOutcomes } from '../shared.js';
 import {
   OPENCODE_HARNESSES, fileState, finiteNumber, loadSqlite, projectIdentity, stringValue, tableColumns, timestamp,
 } from './diagnostics.js';
+import { openDatabase } from './database-wait.js';
 
 // A rebuild writes one row for each pass. Passes further apart than this are separate runs.
 const PASS_GAP_MS = 30 * 60_000;
@@ -169,8 +170,7 @@ export const readCommandOutcomes = async ({
   if (state !== 'ready') return result(state === 'missing' ? 'missing' : 'error');
   let database: DatabaseSyncType | null = null;
   try {
-    database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
-    database.exec('PRAGMA query_only = ON');
+    database = openDatabase(sqlite, databasePath);
     return result('ready', {
       recomp: rebuildOutcome(database, sessionId, now),
       history: historyOutcome(database, sessionId),

@@ -25,7 +25,7 @@ Each provider reports ready, partial, missing, unsupported, error, or not-yet-ob
 
 ## Data and privacy
 
-The service reads the Magic Context and OpenCode SQLite databases read-only. It returns counts and token metadata only. The live RPC credential remains service-side, RPC calls are restricted to two hard-coded read-only methods, and the panel cannot supply database paths or arbitrary RPC destinations. It does not return conversation text, memory contents, RPC free-form strings, or raw log lines. See the [README](../../README.md) for default paths and explicit non-default path configuration.
+The service reads the Magic Context and OpenCode SQLite databases read-only. When a database is busy, a read waits up to 200 ms before it reports the database as unavailable. It returns counts and token metadata only. The live RPC credential remains service-side, RPC calls are restricted to two hard-coded read-only methods, and the panel cannot supply database paths or arbitrary RPC destinations. It does not return conversation text, memory contents, RPC free-form strings, or raw log lines. See the [README](../../README.md) for default paths and explicit non-default path configuration.
 
 The service runs on the OpenChamber server host. The SDK's current project directory and session ID are validated and used only to scope project RPC discovery and session data; the service resolves the directory's real path (symlinks followed), because Magic Context names its RPC discovery folder after it, and does not read the project's files. It also reads the folder named after the spelling as given, which Magic Context 0.44.4 and earlier used. With a remote OpenChamber server, data belongs to that server's user and machine, not the browser device.
 

@@ -2,6 +2,7 @@ import { stat } from 'node:fs';
 import type { DatabaseSync as DatabaseSyncType, SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import * as z from 'zod/mini';
 import { defaultDataPaths, type DataPaths } from './config.js';
+import { asOneRead, openDatabase } from './database-wait.js';
 import { readLiveSidebar } from './magic-context-rpc.js';
 import type {
   CacheCause,
@@ -262,8 +263,7 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
   if (pathState !== 'ready') return { state: pathState, counts: null, context: null, causes: new Map(), transformDecisionsCapability: 'unavailable' };
   let database: DatabaseSyncType | null = null;
   try {
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-    database.exec('PRAGMA query_only = ON');
+    database = openDatabase(sqlite, filePath);
     const tables = tableNames(database);
     const counts: NonNullable<DatabaseDiagnostics['magicContext']['counts']> = {
       compartments: tables.has('compartments') ? countRows(database, 'compartments', sessionId) : null,
@@ -419,8 +419,7 @@ const openCodeDatabase = async (filePath: string, sessionId: string | null, sqli
   if (pathState !== 'ready') return { state: pathState, lastInputTokens: null, events: [] };
   let database: DatabaseSyncType | null = null;
   try {
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-    database.exec('PRAGMA query_only = ON');
+    database = openDatabase(sqlite, filePath);
     return openCodeCacheEvents(database, sessionId);
   } catch {
     return { state: 'error', lastInputTokens: null, events: [] };
@@ -555,7 +554,7 @@ export const buildSnapshot = async ({
     directory
       ? readLiveSidebar({ storageDir: paths.magicContextStorageDir, directory, sessionId, now })
       : Promise.resolve({ status: noProjectStatus(now().toISOString()), sidebar: null }),
-    readDatabaseProviders({ sessionId, paths, now }),
+    asOneRead(() => readDatabaseProviders({ sessionId, paths, now })),
   ]);
   return {
     schemaVersion: 2,

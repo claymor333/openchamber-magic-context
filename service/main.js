@@ -258,6 +258,41 @@ var cardSummary = (events) => {
 import { statSync } from "node:fs";
 import { stat as stat2 } from "node:fs/promises";
 
+// service/database-wait.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var BUSY_WAIT_MS = 200;
+var SQLITE_BUSY = 5;
+var reads = new AsyncLocalStorage;
+var asOneRead = (read) => reads.run({ left: BUSY_WAIT_MS }, read);
+var openDatabase = (sqlite, filePath) => {
+  const database = new sqlite.DatabaseSync(filePath, { readOnly: true });
+  try {
+    database.exec("PRAGMA query_only = ON");
+    const firstRead = () => {
+      database.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get();
+    };
+    try {
+      firstRead();
+    } catch (error) {
+      const wait = reads.getStore() ?? { left: BUSY_WAIT_MS };
+      if (((error.errcode ?? 0) & 255) !== SQLITE_BUSY || wait.left <= 0)
+        throw error;
+      database.exec(`PRAGMA busy_timeout = ${wait.left}`);
+      const started = performance.now();
+      try {
+        firstRead();
+      } finally {
+        wait.left = Math.max(0, wait.left - Math.ceil(performance.now() - started));
+        database.exec("PRAGMA busy_timeout = 0");
+      }
+    }
+    return database;
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+};
+
 // service/diagnostics.ts
 import { stat } from "node:fs";
 
@@ -2351,8 +2386,7 @@ var contextDatabase = async (filePath, sessionId, messageIds, sqlite) => {
     return { state: pathState, counts: null, context: null, causes: new Map, transformDecisionsCapability: "unavailable" };
   let database = null;
   try {
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-    database.exec("PRAGMA query_only = ON");
+    database = openDatabase(sqlite, filePath);
     const tables = tableNames(database);
     const counts = {
       compartments: tables.has("compartments") ? countRows(database, "compartments", sessionId) : null,
@@ -2501,8 +2535,7 @@ var openCodeDatabase = async (filePath, sessionId, sqlite) => {
     return { state: pathState, lastInputTokens: null, events: [] };
   let database = null;
   try {
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-    database.exec("PRAGMA query_only = ON");
+    database = openDatabase(sqlite, filePath);
     return openCodeCacheEvents(database, sessionId);
   } catch {
     return { state: "error", lastInputTokens: null, events: [] };
@@ -2602,7 +2635,7 @@ var buildSnapshot = async ({
   }
   const [live, databases] = await Promise.all([
     directory ? readLiveSidebar({ storageDir: paths.magicContextStorageDir, directory, sessionId, now }) : Promise.resolve({ status: noProjectStatus(now().toISOString()), sidebar: null }),
-    readDatabaseProviders({ sessionId, paths, now })
+    asOneRead(() => readDatabaseProviders({ sessionId, paths, now }))
   ]);
   return {
     schemaVersion: 2,
@@ -2628,13 +2661,9 @@ var openReadOnly = async (filePath) => {
   const state = await fileState(filePath);
   if (state !== "ready")
     return { state: state === "missing" ? "missing" : "error" };
-  let database = null;
   try {
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-    database.exec("PRAGMA query_only = ON");
-    return { state: "ready", database };
+    return { state: "ready", database: openDatabase(sqlite, filePath) };
   } catch {
-    database?.close();
     return { state: "error" };
   }
 };
@@ -2706,9 +2735,8 @@ var readBothKept = async (paths, read) => {
       let kept = connections.get(filePath);
       if (!kept || replaced(kept, now.files)) {
         drop(filePath);
-        kept = { database: new sqlite.DatabaseSync(filePath, { readOnly: true }), files: now.files };
+        kept = { database: openDatabase(sqlite, filePath), files: now.files };
         connections.set(filePath, kept);
-        kept.database.exec("PRAGMA query_only = ON");
       }
       databases.push(kept.database);
     }
@@ -3420,7 +3448,7 @@ var directCacheReads = {
 };
 var serveCacheReads = (port, reads) => {
   port.on("message", ({ id, kind, args }) => {
-    reads[kind](...args).then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
+    asOneRead(() => reads[kind](...args)).then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
   });
 };
 var createThreadedCacheReads = (entry) => {
@@ -4182,8 +4210,7 @@ var readCommandOutcomes = async ({
     return result(state === "missing" ? "missing" : "error");
   let database = null;
   try {
-    database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
-    database.exec("PRAGMA query_only = ON");
+    database = openDatabase(sqlite, databasePath);
     return result("ready", {
       recomp: rebuildOutcome(database, sessionId, now),
       history: historyOutcome(database, sessionId),
@@ -7429,7 +7456,7 @@ var dashboardRoute = (url, config, cache = directReads) => {
   if (config.state === "invalid") {
     return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: "error" });
   }
-  return () => route.threaded ? cache.route(url.pathname, query, config) : route.read(config, query, cache);
+  return () => asOneRead(() => route.threaded ? cache.route(url.pathname, query, config) : route.read(config, query, cache));
 };
 
 // service/server.ts

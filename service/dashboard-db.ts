@@ -3,6 +3,7 @@ import { statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ReadState } from '../dashboard-shared.js';
+import { openDatabase } from './database-wait.js';
 import { fileState, loadSqlite } from './diagnostics.js';
 
 type Opened = { state: 'ready'; database: DatabaseSync } | { state: 'missing' | 'unsupported' | 'error'; database?: undefined };
@@ -12,13 +13,9 @@ export const openReadOnly = async (filePath: string): Promise<Opened> => {
   if (!sqlite) return { state: 'unsupported' };
   const state = await fileState(filePath);
   if (state !== 'ready') return { state: state === 'missing' ? 'missing' : 'error' };
-  let database: DatabaseSync | null = null;
   try {
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
-    database.exec('PRAGMA query_only = ON');
-    return { state: 'ready', database };
+    return { state: 'ready', database: openDatabase(sqlite, filePath) };
   } catch {
-    database?.close();
     return { state: 'error' };
   }
 };
@@ -119,9 +116,8 @@ export const readBothKept = async <T>(
       let kept = connections.get(filePath);
       if (!kept || replaced(kept, now.files)) {
         drop(filePath);
-        kept = { database: new sqlite.DatabaseSync(filePath, { readOnly: true }), files: now.files };
+        kept = { database: openDatabase(sqlite, filePath), files: now.files };
         connections.set(filePath, kept);
-        kept.database.exec('PRAGMA query_only = ON');
       }
       databases.push(kept.database);
     }

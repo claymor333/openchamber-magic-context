@@ -2,6 +2,7 @@
 // each second, so on the thread of the service they would hold up a Sidebar request.
 import { Worker, type MessagePort } from 'node:worker_threads';
 import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
+import { asOneRead } from './database-wait.js';
 import type { CacheReads } from './dashboard-routes.js';
 
 /** What the service starts its second thread with, so that the entry file serves reads there. */
@@ -19,7 +20,7 @@ type Answer = { id: number; body?: object };
 /** The side of the second thread. */
 export const serveCacheReads = (port: MessagePort, reads: CacheReads): void => {
   port.on('message', ({ id, kind, args }: Ask) => {
-    void (reads[kind] as (...values: unknown[]) => Promise<object>)(...args)
+    void asOneRead(() => (reads[kind] as (...values: unknown[]) => Promise<object>)(...args))
       .then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
   });
 };
