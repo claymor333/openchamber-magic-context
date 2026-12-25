@@ -199,7 +199,7 @@ export const renderCacheToolbar = (state: ToolbarState, locale: Locale, handlers
 
 const figureTone = (card: ListedCard): string => card.ratio === null ? 'muted' : card.neutral ? 'neutral' : card.ratio >= 0.9 ? 'green' : card.ratio >= 0.5 ? 'amber' : 'red';
 
-export const renderCacheCards = (cards: ListedCard[], selected: string, locale: Locale, onSelect: (sessionId: string, harness: Harness) => void): HTMLElement => {
+export const renderCacheCards = (cards: ListedCard[], selected: { id: string; harness: Harness }, locale: Locale, onSelect: (sessionId: string, harness: Harness) => void): HTMLElement => {
   const t = copy[locale];
   const format = formats(locale);
   const section = node('div', 'cache-section');
@@ -207,8 +207,9 @@ export const renderCacheCards = (cards: ListedCard[], selected: string, locale: 
   const row = node('div', 'cache-card-row');
   row.setAttribute('data-scroll', 'cards');
   for (const card of cards) {
-    const active = card.id === selected;
-    const choice = button(active ? 'cache-card active' : 'cache-card', '', `cache-session-${card.id}`, () => onSelect(card.id, card.harness));
+    // Two tools can use the same session ID.
+    const active = card.id === selected.id && card.harness === selected.harness;
+    const choice = button(active ? 'cache-card active' : 'cache-card', '', `cache-session-${card.harness}:${card.id}`, () => onSelect(card.id, card.harness));
     choice.setAttribute('aria-pressed', String(active));
     const tooltip = card.title ? `${card.title}\n${card.id}` : card.id;
     const summary = card.ratio === null ? t.cardNoReads : card.neutral ? t.cardCold : t.cardRatio;

@@ -78,6 +78,8 @@ export const cacheView: ViewFactory = (page) => {
     return [...openCode, ...others].sort(newestFirst);
   };
 
+  /** Two tools can use the same session ID, so a session is named by both. */
+  const isSelected = (card: ListedCard): boolean => card.id === selected && card.harness === selectedHarness;
   const select = (sessionId: string, of: Harness): void => {
     if (sessionId === selected && of === selectedHarness) return;
     selected = sessionId;
@@ -93,10 +95,13 @@ export const cacheView: ViewFactory = (page) => {
     // The newest session of all is known only when no list is still being read.
     if (list && !lists().some((resource) => resource.loading)) {
       const top = list.find((card) => !card.subagent) ?? list[0];
-      const gone = refiltered && !list.some((card) => card.id === selected);
+      const gone = refiltered && !list.some(isSelected);
       refiltered = false;
       // With no session to select, the view still has to say what the read found.
-      if ((!selected || gone) && (top?.id ?? '') !== selected) return select(top?.id ?? '', top?.harness ?? 'opencode2');
+      // `select` does nothing when the newest session is the selected one.
+      if (!selected || gone) {
+        if (top || selected) return select(top?.id ?? '', top?.harness ?? 'opencode2');
+      }
     }
     page.render();
   };
@@ -158,13 +163,14 @@ export const cacheView: ViewFactory = (page) => {
   const render = (): void => {
     const list = listed();
     const loaded = events.data?.events;
-    const card = list?.find((candidate) => candidate.id === selected);
+    const card = list?.find(isSelected);
     if (card) shown = { id: card.id, title: card.title, harness: card.harness };
-    else if (shown.id !== selected) shown = { id: selected, harness: selectedHarness, title: '' };
+    else if (shown.id !== selected || shown.harness !== selectedHarness) shown = { id: selected, harness: selectedHarness, title: '' };
     const state = { limit, harness, unmanaged, subagents, paused };
     redraw(toolbar, state, () => renderCacheToolbar(state, page.locale(), handlers));
     const count = cardsFitting(fits);
-    redraw(cards, [list, selected, count], () => renderCacheCards(list?.slice(0, count) ?? [], selected, page.locale(), select));
+    redraw(cards, [list, selected, selectedHarness, count], () =>
+      renderCacheCards(list?.slice(0, count) ?? [], { id: selected, harness: selectedHarness }, page.locale(), select));
     const read = lists().includes(tools) ? tools.data : null;
     const pending = Boolean(read?.pendingFiles);
     const truncated = Boolean(read?.truncated);
@@ -195,7 +201,7 @@ export const cacheView: ViewFactory = (page) => {
   const poll = async (): Promise<void> => {
     await Promise.all(lists().map((resource) => resource.reload()));
     if (!selected) return;
-    const card = listed()?.find((candidate) => candidate.id === selected);
+    const card = listed()?.find(isSelected);
     const activity = card ? `${selected} ${limit} ${card.lastActivity}` : '';
     const sinceRead = Date.now() - (events.readAt?.getTime() ?? 0);
     if (!eventsDue({ loading: events.loading, hasData: Boolean(events.data), activity, seen, sinceRead })) return;

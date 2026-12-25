@@ -148,12 +148,12 @@ describe('cache session cards', () => {
       const toolbar = fake(renderCacheToolbar({ ...toolbarState, unmanaged }, 'en', toolbarHandlers));
       assert.equal(toolbar.find((node) => node.getAttribute('data-focus') === 'cache-unmanaged')?.getAttribute('aria-pressed'), String(unmanaged));
     }
-    assert.equal(byClass(fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode' })], 'ses_a', 'en', nothing)), 'cache-card').length, 2);
+    assert.equal(byClass(fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode' })], { id: 'ses_a', harness: 'opencode2' }, 'en', nothing)), 'cache-card').length, 2);
   });
 
   test('show the badge before the ID, and events and busts on one line', () => {
     let chosen = '';
-    const view = fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode', ratio: null, busts: 1, events: 1 })], 'ses_a', 'en', (id) => { chosen = id; }));
+    const view = fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode', ratio: null, busts: 1, events: 1 })], { id: 'ses_a', harness: 'opencode2' }, 'en', (id) => { chosen = id; }));
     assert.equal(view.find((node) => node.className === 'section-eyebrow')?.textContent, 'Recent sessions');
     const [first, second] = byClass(view, 'cache-card');
     assert.equal(first!.getAttribute('aria-pressed'), 'true');

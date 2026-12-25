@@ -58,7 +58,7 @@ describe('Claude Code and Codex in the Cache view', () => {
   test('reads an OpenCode session from its own route when its card is chosen', async () => {
     const view = await openView(cacheView, service());
     view.asked();
-    await view.click('cache-session-ses_oc');
+    await view.click('cache-session-opencode2:ses_oc');
     assert.deepEqual(view.asked(), [{ path: '/dashboard/cache/events', query: { session: 'ses_oc', limit: '200' } }]);
   });
 
@@ -87,7 +87,7 @@ describe('Claude Code and Codex in the Cache view', () => {
     // Without a folder, the card is named by its session.
     assert.deepEqual(names(view), ['folder-cc-one', 'An OpenCode title', 'folder-cx-one', 'cx-other']);
     assert.deepEqual(cards(view).map((card) => inside(card, 'cache-card-unmanaged')?.textContent ?? null), [null, null, null, 'unmanaged']);
-    await view.click('cache-session-cx-other');
+    await view.click('cache-session-codex:cx-other');
     assert.equal(view.byClass('ctx-drop-line')[0]!.getAttribute('aria-label'), 'Prompt tokens dropped — jump to step');
   });
 
@@ -103,6 +103,20 @@ describe('Claude Code and Codex in the Cache view', () => {
     const view = await openView(cacheView, service({ state: 'missing' }));
     assert.deepEqual(names(view), ['An OpenCode title']);
     assert.deepEqual(view.view.resources().map((resource) => resource.failure), [null, null, null]);
+  });
+
+  test('tells the sessions of two tools with the same ID apart, as dashboard v0.21.7 does', async () => {
+    const twins = [toolCard('claude_code', 'twin', 3), toolCard('codex', 'twin', 1)];
+    const view = await openView(cacheView, (ask) => ask.path === '/dashboard/cache/tools'
+      ? { ...envelope, sessions: twins.filter((card) => !ask.query.harness || card.harness === ask.query.harness), unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0, truncated: false }
+      : service()(ask));
+    const pressed = () => cards(view).map((card) => card.getAttribute('aria-pressed'));
+    const steps = () => view.asked().filter(({ path }) => path.endsWith('events')).map(({ query }) => query.harness);
+    assert.deepEqual([pressed(), steps()], [['true', 'false', 'false'], ['claude_code']]);
+    await view.click('cache-session-codex:twin');
+    assert.deepEqual([pressed(), steps()], [['false', 'false', 'true'], ['codex']]);
+    await choose(view, 'Claude Code');
+    assert.deepEqual([pressed(), steps()], [['true'], ['claude_code']]);
   });
 
   test('says that files are still unread, and does not claim that there are no events', async () => {

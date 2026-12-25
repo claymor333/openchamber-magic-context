@@ -104,7 +104,7 @@ The view looks and behaves like the Cache Diagnostics page of the Magic Context 
 
 From top to bottom: the title **Cache Diagnostics** with the controls, **Recent sessions**, **Cache hit timeline**, and **Turns**. The controls are **Recent: 200** to **Recent: 1000**, **Harness: All**, **Show unmanaged**, **Show subagents**, the **Live** state, and **Pause**.
 
-**Recent sessions** shows one row of cards: as many as fit at 180 px each, from 1 to 10. A narrow page shows 10 cards and scrolls them sideways. The cards are the sessions with the newest activity that made at least one model request, of OpenCode, Claude Code, and Codex together. Archived OpenCode sessions are left out. Subagent sessions of OpenCode are left out until **Show subagents** is on. **Harness** limits the list to OpenCode, OpenCode 2, Claude Code, or Codex. A card shows the session title, the harness badge and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+**Recent sessions** shows one row of cards: as many as fit at 180 px each, from 1 to 10. A narrow page shows 10 cards and scrolls them sideways. The cards are the sessions with the newest activity that made at least one model request, of OpenCode, Claude Code, and Codex together. Archived OpenCode sessions are left out. Subagent sessions of OpenCode are left out until **Show subagents** is on. **Harness** limits the list to OpenCode, OpenCode 2, Claude Code, or Codex. The selected session is known by its tool and its ID, since two tools can use the same ID. A card shows the session title, the harness badge and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
 
 ### Claude Code and Codex
 
