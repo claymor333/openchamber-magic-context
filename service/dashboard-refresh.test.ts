@@ -88,3 +88,69 @@ describe('a paused view', () => {
     });
   }
 });
+
+// How the timer of the page applies the refresh rules to the view on screen.
+describe('timed reads of the Cache view', () => {
+  const lists = () => page.asked().filter((path) => path === '/dashboard/cache/sessions').length;
+  const focused = async () => {
+    await openCache();
+    page.focus(true);
+    page.asked();
+  };
+
+  test('come each second with the focus and each ten seconds without it', async () => {
+    await focused();
+    await page.wait(10_000);
+    assert.equal(lists(), 10);
+    page.focus(false);
+    await page.wait(30_000);
+    assert.equal(lists(), 3);
+  });
+
+  test('stop while the page is hidden', async () => {
+    await focused();
+    await page.visible(false);
+    await page.wait(30_000);
+    assert.deepEqual(page.asked(), []);
+    await page.visible(true);
+    assert.equal(lists(), 1);
+  });
+
+  test('stop at Pause and start again at Resume', async () => {
+    await focused();
+    await page.click('cache-pause');
+    await page.wait(30_000);
+    assert.deepEqual(page.asked(), []);
+    await page.click('cache-pause');
+    await page.wait(2_000);
+    assert.ok(lists() >= 1);
+  });
+
+  test('stop when another tab is opened', async () => {
+    await focused();
+    await page.open('projects');
+    page.asked();
+    await page.wait(30_000);
+    assert.deepEqual(page.asked(), []);
+  });
+
+  test('do not ask again while an answer is still on its way', async () => {
+    await focused();
+    page.held.add('/dashboard/cache/sessions');
+    await page.wait(10_000);
+    assert.equal(lists(), 1);
+    await page.release();
+    await page.wait(2_000);
+    assert.ok(lists() >= 1);
+  });
+
+  test('do not ask for the steps again while they are still on their way', async () => {
+    page = await openPage();
+    page.held.add('/dashboard/cache/events');
+    await page.start();
+    await page.open('cache');
+    page.focus(true);
+    await page.wait(10_000);
+    assert.equal(page.asked().filter((path) => path === '/dashboard/cache/events').length, 1);
+  });
+});
