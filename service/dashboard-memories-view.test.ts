@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, mock, test } from 'node:test';
 import { projectsView } from '../dashboard/controller-projects.js';
+import { memoryStyles } from '../dashboard/styles-memories.js';
+import { sessionStyles } from '../dashboard/styles-sessions.js';
 import { card as project, sessions } from './dashboard-session-harness.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
 
@@ -317,6 +319,18 @@ describe('dashboard memories', () => {
     assert.doesNotMatch(none.text(), /Memory mural/);
     const failed = await openMemories({ '/dashboard/memories/mural': () => null });
     assert.match(failed.text(), /Memory mural ▾ Mural image is unavailable\./);
+  });
+
+  // The styles of all tabs are active together, so a rule of this tab must not reach the Sessions tab.
+  test('changes nothing that the Sessions tab styles', () => {
+    const selectors = (css: string) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]+\{/g, '').matchAll(/([^{}]+)\{/g)]
+      .flatMap((rule) => rule[1]!.split(',').map((selector) => selector.trim()));
+    const classes = (selector: string) => selector.match(/\.[a-z][\w-]*/g) ?? [];
+    const shared = new Set(selectors(sessionStyles).flatMap(classes));
+    shared.delete('.mcp');
+    // Inside the panel, or on a heading that is a button: neither is in the Sessions tab.
+    const own = /^\.mcp (\.slide-panel |button\.category-header\.clickable|\.category-header\.clickable)/;
+    assert.deepEqual(selectors(memoryStyles).filter((selector) => !own.test(selector) && classes(selector).some((name) => shared.has(name))), []);
   });
 
   for (const [name, leave] of [

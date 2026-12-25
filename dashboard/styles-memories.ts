@@ -1,5 +1,5 @@
 // Styles of the Memories tab, from the dashboard's styles.css. The shared parts of the project page are
-// in styles-project.ts, and the filter bar in styles-sessions.ts.
+// in styles-project.ts, and the filter bar and the table of fields in styles-sessions.ts.
 export const memoryStyles = `
 .mcp .memory-card { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; font: inherit; color: inherit; }
 .mcp .memory-card-body { flex: 1 1 auto; min-width: 0; }
@@ -27,9 +27,7 @@ export const memoryStyles = `
 .mcp .slide-panel > * + * { margin-top: 16px; }
 .mcp .mcp-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .mcp .mcp-panel-title { font-size: 15px; font-weight: 600; margin: 0; }
-.mcp .kv-table { width: 100%; border-collapse: collapse; }
-.mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: top; }
-.mcp .kv-table td:first-child { color: var(--text-secondary); padding-right: 12px; white-space: nowrap; width: 1%; }
+.mcp .slide-panel .kv-table td { vertical-align: top; }
 .mcp .mcp-memory-full { background: var(--bg-base); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; font-family: var(--mono-font); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 .mcp .memory-mural-section { padding: 0 20px 12px; }
 .mcp .mcp-mural { margin-top: 6px; padding: 12px; }
