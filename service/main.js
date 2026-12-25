@@ -3111,6 +3111,47 @@ var attribution = (magicContext, harness, sessionId) => {
   }
   return { decisions, limit, failed, complete: readable };
 };
+var REBUILD_REASONS = new Set([
+  "system_hash",
+  "model_change",
+  "project_memory_epoch",
+  "ttl_idle",
+  "explicit_flush",
+  "user_flush",
+  "fit_retry",
+  "pending_materialization",
+  "variant_change",
+  "recomp",
+  "boundary_repair",
+  "host_history_change",
+  "thinking_hold",
+  "mutation_drift",
+  "max_mutation_id",
+  "first_render",
+  "pressure_refold",
+  "upgrade_state",
+  "cached_m1_missing",
+  "project_change",
+  "compartment_render_epoch",
+  "m1_delta",
+  "ttl_expiry",
+  "epoch_change",
+  "coverage_fold",
+  "profile_transition",
+  "host_compaction",
+  "tag_identity_repair",
+  "latest_turn_thinking_removed"
+]);
+var FROZEN_RELEASE = "lkg_frozen_release:";
+var changedPrompt = ({ decision, reason }) => {
+  if (decision === "execute")
+    return true;
+  if (reason === null)
+    return false;
+  if (reason.startsWith(FROZEN_RELEASE))
+    return !reason.slice(FROZEN_RELEASE.length).split(";").includes("first_changed=none");
+  return REBUILD_REASONS.has(reason);
+};
 var decisionCause = (decision) => {
   if (!decision)
     return null;
@@ -3118,6 +3159,8 @@ var decisionCause = (decision) => {
     return "transform_failed";
   if (decision.emergency)
     return "pressure_refold";
+  if (!changedPrompt(decision))
+    return null;
   if (decision.reason !== null)
     return redactSecretText(decision.reason);
   return decision.decision === "execute" ? "execute" : null;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { cardsFitting, formatDateTime, formatTokensShort } from '../dashboard/cache-format.js';
 import { eventsDue, pollInterval } from '../dashboard/cache-poll.js';
-import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns } from '../dashboard/view-cache.js';
+import { causeText, renderCacheCards, renderCacheToolbar, renderChart, renderTurns } from '../dashboard/view-cache.js';
+import { copy } from '../dashboard/copy.js';
 import type { CacheCard, CacheEvent } from '../dashboard-shared.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
@@ -25,6 +26,13 @@ const texts = (element: FakeElement, name: string) => byClass(element, name).map
 const nothing = () => undefined;
 const toolbarHandlers = { limit: nothing, harness: nothing, unmanaged: nothing, subagents: nothing, pause: nothing };
 const toolbarState = { limit: 200, harness: '' as const, unmanaged: false, subagents: false, paused: false };
+
+describe('cache view causes', () => {
+  test('words the causes of dashboard v0.21.7', () => {
+    assert.deepEqual(['tag_identity_repair', 'latest_turn_thinking_removed'].map((cause) => causeText(cause, copy.en)),
+      ['Tag identity repair', 'Rejected thinking removed']);
+  });
+});
 
 describe('cache view formats', () => {
   test('writes times as month, day and 24-hour clock', () => {

@@ -1,6 +1,6 @@
 // MIT License, Copyright (c) 2025 Ufuk Altinok, for the ported rules. See THIRD_PARTY_NOTICES.md.
 // The Cache view: recent OpenCode sessions and the cache health of their model requests. The rules
-// follow the Magic Context dashboard v0.20.0 (src-tauri/src/db.rs). From message rows only IDs,
+// follow the Magic Context dashboard v0.21.7 (src-tauri/src/db.rs). From message rows only IDs,
 // times, and token, model and finish fields are read.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { cardSummary } from '../dashboard-cache-model.js';
@@ -69,10 +69,28 @@ const attribution = (magicContext: DatabaseSync, harness: string, sessionId: str
   return { decisions, limit, failed, complete: readable };
 };
 
+/** Every reason that Magic Context records when it rebuilds the prompt. */
+const REBUILD_REASONS = new Set(['system_hash', 'model_change', 'project_memory_epoch', 'ttl_idle', 'explicit_flush', 'user_flush',
+  'fit_retry', 'pending_materialization', 'variant_change', 'recomp', 'boundary_repair', 'host_history_change', 'thinking_hold',
+  'mutation_drift', 'max_mutation_id', 'first_render', 'pressure_refold', 'upgrade_state', 'cached_m1_missing', 'project_change',
+  'compartment_render_epoch', 'm1_delta', 'ttl_expiry', 'epoch_change', 'coverage_fold', 'profile_transition', 'host_compaction',
+  'tag_identity_repair', 'latest_turn_thinking_removed']);
+/** Written when the host stops replaying its last good request. `first_changed=` names the first block that differs. */
+const FROZEN_RELEASE = 'lkg_frozen_release:';
+
+/** Not every recorded pass changed what the provider was sent, so not every one can explain a cache loss. */
+const changedPrompt = ({ decision, reason }: Decision): boolean => {
+  if (decision === 'execute') return true;
+  if (reason === null) return false;
+  if (reason.startsWith(FROZEN_RELEASE)) return !reason.slice(FROZEN_RELEASE.length).split(';').includes('first_changed=none');
+  return REBUILD_REASONS.has(reason);
+};
+
 const decisionCause = (decision: Decision | undefined): string | null => {
   if (!decision) return null;
   if (decision.decision === 'error') return 'transform_failed';
   if (decision.emergency) return 'pressure_refold';
+  if (!changedPrompt(decision)) return null;
   if (decision.reason !== null) return redactSecretText(decision.reason);
   return decision.decision === 'execute' ? 'execute' : null;
 };

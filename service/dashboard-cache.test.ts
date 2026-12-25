@@ -116,7 +116,49 @@ describe('cache bust causes', () => {
     data.decide('a', busts[4]!, { decision: 'execute' });
     const { events } = await data.events('a');
     assert.deepEqual(events.filter((event) => event.severity === 'bust').map((event) => event.cause),
-      ['transform_failed', 'pressure_refold', 'ttl_idle', 'a_reason_added_later', 'execute', 'unattributed']);
+      ['transform_failed', 'pressure_refold', 'ttl_idle', 'unattributed', 'execute', 'unattributed']);
+    data.close();
+  });
+
+  // Every Rust-mode pass writes a row, also a pass that served the bytes the provider already had.
+  // Dashboard v0.21.7 names a cause only from a pass that changed the prompt.
+  test('take no cause from a recorded pass that did not change the prompt', async () => {
+    const data = await harness();
+    data.session('a');
+    data.step('a', { read: 1_000 });
+    const rows = [
+      { decision: 'passthrough', reason: 'pending_rewrite' },
+      { decision: 'defer' },
+      { reason: 'lkg_frozen_release:lkg_restart_head_changed;first_changed=none' },
+      { reason: 'lkg_frozen_release:lkg_restart_head_changed;first_changed=3' },
+      { reason: 'lkg_frozen_release:lkg_restart_rebuild' },
+      { reason: 'tag_identity_repair' },
+      { reason: 'latest_turn_thinking_removed' },
+      { decision: 'execute', reason: 'a_reason_added_later' },
+      { emergency: 1 },
+    ];
+    for (const row of rows) {
+      data.decide('a', data.step('a', { read: 100 }), row);
+      data.step('a', { read: 1_000 });
+    }
+    const { events } = await data.events('a');
+    assert.deepEqual(events.filter((event) => event.severity === 'bust').map((event) => event.cause), [
+      'unattributed', 'unattributed', 'unattributed',
+      'lkg_frozen_release:lkg_restart_head_changed;first_changed=3', 'lkg_frozen_release:lkg_restart_rebuild',
+      'tag_identity_repair', 'latest_turn_thinking_removed', 'a_reason_added_later', 'pressure_refold']);
+    data.close();
+  });
+
+  test('leave a warning and a reclaim without a cause when the pass only replayed', async () => {
+    const data = await harness();
+    data.session('a');
+    data.step('a', { read: 100_000 });
+    data.decide('a', data.step('a', { read: 90_000 }), { decision: 'passthrough', reason: 'pending_rewrite' });
+    data.step('a', { read: 90_000 });
+    data.decide('a', data.step('a', { read: 74_000 }), { decision: 'defer' });
+    const { events } = await data.events('a');
+    assert.deepEqual(events.map((event) => [event.severity, event.drop, event.cause]),
+      [['info', false, 'first_message'], ['warning', false, null], ['stable', false, null], ['warning', true, null]]);
     data.close();
   });
 

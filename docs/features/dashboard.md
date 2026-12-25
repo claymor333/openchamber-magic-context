@@ -108,14 +108,14 @@ From top to bottom: the title **Cache Diagnostics** with the controls, **Recent 
 
 The selected session shows its newest model, the context use against the context window, a timeline with one bar per model request, and the list of turns. **Recent** sets how many of the newest requests are loaded: 200, 400, 600, 800, or 1,000. A bar's tooltip shows its time, state, and token counts. Selecting a bar shows its turn in the list. The arrow, Home, and End keys move between bars.
 
-The rules are those of the Magic Context dashboard v0.20.0:
+The rules are those of the Magic Context dashboard v0.21.7:
 
 - A request is compared with the one before it. The expected cache read is the earlier read plus the earlier cache write, or plus the earlier uncached input when nothing was written.
 - A step is **Stable** when it reads at least 95% of that, **Warning** from 80%, **Bust** below 80%, and **Full bust** when it reads nothing.
 - A step's cache hit is the share of the expected read. It can be slightly over 100%. Without an earlier cache read, it is the share of the prompt that came from the cache.
 - A session with no cache read at all is shown as **No cache data** and is not graded.
 - A prompt that is at least 15,000 tokens smaller than the one before marks **Context reclaimed**.
-- The cause comes from `transform_decisions`: a failed transform, emergency compaction, or the recorded reason. A bust with no record is **Unattributed cache bust**. All causes that v0.20.0 names have a translated name. Others show as Magic Context recorded them.
+- The cause comes from `transform_decisions`: a failed transform, emergency compaction, or the recorded reason. A recorded pass names a cause only when it changed the prompt: it was an `execute` pass, it has one of Magic Context's rebuild reasons, or the host released its frozen replay (`lkg_frozen_release:`) without `first_changed=none`. A pass that only replayed the earlier prompt explains nothing. A bust with no cause is **Unattributed cache bust**. All causes that v0.21.7 names have a translated name. Others show as Magic Context recorded them.
 - The context window is `session_meta.last_usage_context_limit`. Without it, the largest loaded prompt stands in and the page says so.
 - On OpenCode 1 a turn starts at a user message. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step. On OpenCode 2 every step has its own row, as in the dashboard.
 
