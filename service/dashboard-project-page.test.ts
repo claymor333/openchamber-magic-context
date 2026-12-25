@@ -42,6 +42,15 @@ describe('dashboard project page', () => {
     assert.deepEqual(view.asked().map((ask) => ask.path), ['/dashboard/projects']);
   });
 
+  test('puts the focus back on the card of the project that was left', async () => {
+    const view = await openView(projectsView, answer);
+    await view.click('project:git:abc1234');
+    await view.click('project-back');
+    const focused = document.activeElement as unknown;
+    assert.ok(focused, 'something has the focus');
+    assert.equal(focused, view.byFocus('project:git:abc1234'), 'the card that is on screen has the focus');
+  });
+
   test('shows the projects again after the user left the view, as the dashboard does', async () => {
     const page = await openPage();
     try {

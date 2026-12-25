@@ -30,7 +30,9 @@ export class FakeElement {
     return this.attributes.get(name) ?? null;
   }
 
-  focus(): void {}
+  focus(): void {
+    Object.assign((globalThis as unknown as { document: object }).document, { activeElement: this });
+  }
 
   contains(element: unknown): boolean {
     return this.findAll((candidate) => candidate === element).length > 0;
@@ -40,8 +42,10 @@ export class FakeElement {
     return [];
   }
 
-  querySelector(): FakeElement | null {
-    return null;
+  /** Only the selector of a focus key, which is how the page finds a control again. */
+  querySelector(selector = ''): FakeElement | null {
+    const key = /^\[data-focus="(.*)"\]$/.exec(selector)?.[1];
+    return key === undefined ? null : this.find((element) => element.getAttribute('data-focus') === key) ?? null;
   }
 
   addEventListener(type: string, listener: (event: unknown) => void): void {

@@ -30,7 +30,7 @@ The cards count OpenCode sessions only. Claude Code, Codex, and Pi sessions make
 
 ## Project page
 
-A project page has a back button, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar. The one tab is **Sessions**. The dashboard also has Memories, Dreamer, and Primers tabs there. As in the dashboard, opening another view, or this view again, goes back to the cards.
+A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar. The one tab is **Sessions**. The dashboard also has Memories, Dreamer, and Primers tabs there. As in the dashboard, opening another view, or this view again, goes back to the cards.
 
 ### Sessions
 

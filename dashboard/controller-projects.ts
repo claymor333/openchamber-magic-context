@@ -26,6 +26,7 @@ export const projectsView: ViewFactory = (page) => {
     project = createProjectPage(page, card, () => {
       showCards();
       page.render();
+      results.querySelector?.<HTMLElement>(`[data-focus="project:${CSS.escape(card.identity)}"]`)?.focus();
       void resource.reload();
     });
     element.replaceChildren(project.element);
