@@ -83,7 +83,12 @@ export const renderCategory = ({ category, count, list, collapsed, onToggle, onO
   if (collapsed) return [head];
   if (list?.data) {
     const more = rest(category, count, list, locale);
-    return [head, ...list.data.items.map((memory) => card(memory, locale, onOpen)), ...more ? [more] : []];
+    return [
+      head,
+      ...list.data.truncated ? [node('p', 'mcp-note', t.truncated)] : [],
+      ...list.data.items.map((memory) => card(memory, locale, onOpen)),
+      ...more ? [more] : [],
+    ];
   }
   if (list?.failure) {
     const retry = button('bulk-action-link', fill(list.loading ? t.memoryCategoryLoading : t.memoryCategoryRetry, { category }), `memory-retry:${category}`, () => void list.reload());

@@ -331,6 +331,41 @@ describe('dashboard memories', () => {
     }
   });
 
+  const again = async (view: Awaited<ReturnType<typeof openMemories>>) => {
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+
+  test('shows the new text in the open panel when its list is read again', async () => {
+    let content = 'The first text';
+    let category = 'CONSTRAINTS';
+    const view = await openMemories({
+      '/dashboard/memories/stats': () => statsOf({ [category]: 1 }),
+      '/dashboard/memories': () => pageOf([memory(2, { content, category })]),
+    });
+    await view.click('memory:2');
+    const full = () => view.byClass('mcp-memory-full').map((element) => element.textContent);
+    content = 'The second text';
+    await again(view);
+    assert.deepEqual(full(), ['The second text']);
+    assert.equal(document.activeElement, view.byFocus('memory-close') as unknown, 'the focus stays in the panel');
+    content = 'The third text';
+    category = 'NAMING';
+    await again(view);
+    assert.deepEqual(full(), ['The third text'], 'also when it moved to another category');
+    assert.equal(rows(view)[0], 'Category: Naming');
+  });
+
+  test('says when the size limit cut the list of a category', async () => {
+    const cut = 'Only the newest entries are shown.';
+    const view = await openMemories({ '/dashboard/memories': (query) => pageOf([memory(1)], { truncated: query.category === 'NAMING' }) });
+    assert.equal(view.byClass('mcp-note').length, 1);
+    assert.match(view.text(), new RegExp(`NAMING .*${cut}`));
+    assert.doesNotMatch(view.text(), new RegExp(`${cut}.*NAMING`));
+    await view.click('memory-category:NAMING');
+    assert.doesNotMatch(view.text(), new RegExp(cut), 'a closed category says nothing');
+  });
+
   test('closes the panel when the filters or the tab change', async () => {
     const view = await openMemories();
     await view.click('memory:2');

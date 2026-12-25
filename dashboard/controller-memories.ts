@@ -140,13 +140,28 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     event.preventDefault();
     close();
   };
+  /** The memory as its list holds it now. One that no list holds stays as it was. */
+  const latest = (memory: MemoryRecord): MemoryRecord => {
+    for (const list of lists.values()) {
+      const found = list.data?.items.find((item) => item.id === memory.id);
+      if (found) return found;
+    }
+    return memory;
+  };
+  /** The part of the panel that scrolls. The backdrop is before it. */
+  const sheet = () => overlay.children[0]?.children[1] as HTMLElement | undefined;
   const renderPanel = (): void => {
-    const next = opened ? `${opened.id} ${page.locale()}` : '';
+    if (opened) opened = latest(opened);
+    const next = opened ? `${page.locale()} ${JSON.stringify(opened)}` : '';
     if (next === drawn) return;
     drawn = next;
+    const scrolled = sheet()?.scrollTop;
     if (opened) document.addEventListener('keydown', escape);
     else document.removeEventListener('keydown', escape);
-    overlay.replaceChildren(...opened ? [memoryPanel(opened, page.locale(), close)] : []);
+    replaceKeepingFocus(overlay, ...opened ? [memoryPanel(opened, page.locale(), close)] : []);
+    // A panel that is drawn again stays where the user scrolled it.
+    const drawnAgain = sheet();
+    if (drawnAgain && scrolled) drawnAgain.scrollTop = scrolled;
   };
   const open = (memory: MemoryRecord): void => {
     opened = memory;
