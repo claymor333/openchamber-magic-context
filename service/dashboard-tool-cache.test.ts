@@ -347,6 +347,21 @@ describe('Claude Code and Codex in the list', () => {
     assert.deepEqual([result.state, result.pendingFiles, result.sessions[0].events], ['ready', 0, 200]);
   });
 
+  // As the directory listing of v0.21.7: the page asks each second, and the folders are walked at most every 5 seconds.
+  test('looks at the session folders again only after 5 seconds', async () => {
+    const { cache, roots } = await both();
+    const clock = (ms: number) => () => new Date(1_790_100_000_000 + ms);
+    const listed = async (ms: number) => (await cache.sessions(all, clock(ms))).sessions.map((entry: any) => entry.id).sort();
+    assert.deepEqual(await listed(0), ['claude-one', 'codex-one']);
+    await write(roots.codex, { 's.jsonl': [codexMeta('codex-two'), codex(3, 10, 0)] });
+    assert.deepEqual(await listed(4_999), ['claude-one', 'codex-one']);
+    assert.equal((await cache.events('codex', 'codex-two', 200, clock(4_999))).events.length, 0);
+    assert.deepEqual(await listed(5_000), ['claude-one', 'codex-one', 'codex-two']);
+    // A clock that was set back does not keep the old answer.
+    await write(roots.codex, { 't.jsonl': [codexMeta('codex-three'), codex(4, 10, 0)] });
+    assert.equal((await listed(0)).length, 4);
+  });
+
   test('uses the recorded context limit of the tool', async () => {
     const { cache, magicContextDatabase } = await both();
     const database = new DatabaseSync(magicContextDatabase);

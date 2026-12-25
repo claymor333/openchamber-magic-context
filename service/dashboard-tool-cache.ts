@@ -21,6 +21,8 @@ const WINDOW = 200;
 const KEPT_REQUESTS = 1000;
 /** A longer text is no ID or name, and hiding credentials in it would take long. */
 const LABEL_INPUT = 4_096;
+/** The session folders are walked at most this often, as the directory listing of v0.21.7, in milliseconds. */
+const LISTING_EVERY = 5_000;
 /** A smaller prompt by this many tokens is marked as a drop. */
 const DROP_TOKENS = 15_000;
 
@@ -231,10 +233,20 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
   const scanners = Object.fromEntries(TOOLS.map((tool) => [tool, createScanner(roots[tool], PARSERS[tool], limits)])) as
     Record<Tool, ReturnType<typeof createScanner<FileState>>>;
 
-  const scan = async (tools: Tool[]) => {
+  const listings = new Map<Tool, { at: number; result: ScanResult<FileState> }>();
+  /** A walk that still has bytes to read continues with the next request. */
+  const listing = async (tool: Tool, budget: { left: number }, now: number): Promise<ScanResult<FileState>> => {
+    const last = listings.get(tool);
+    if (last?.result.complete && now >= last.at && now - last.at < LISTING_EVERY) return last.result;
+    const result = await scanners[tool].scan(budget);
+    listings.set(tool, { at: now, result });
+    return result;
+  };
+
+  const scan = async (tools: Tool[], now: number) => {
     const budget = { left: limits.requestBytes };
     const results: [Tool, ScanResult<FileState>][] = [];
-    for (const tool of tools) results.push([tool, await scanners[tool].scan(budget)]);
+    for (const tool of tools) results.push([tool, await listing(tool, budget, now)]);
     const present = results.filter(([, result]) => !result.absent);
     const state: ReadState = !present.length ? 'missing'
       : present.every(([, result]) => result.complete && !result.truncated && !result.unreadable) ? 'ready' : 'partial';
@@ -275,7 +287,7 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
 
   return {
     sessions: async (query: { harness?: Tool; unmanaged?: boolean; window?: number } = {}, now = () => new Date()): Promise<ToolSessions> => {
-      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS);
+      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS, now().getTime());
       sessions.sort((a, b) => b.state.last - a.state.last || compareText(a.id, b.id));
       const managed = await managedAmong(sessions.map((session) => session.id));
       const shown = sessions.filter((session) => query.unmanaged || managed?.has(session.id));
@@ -297,7 +309,7 @@ export const createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIM
     },
 
     events: async (tool: Tool, sessionId: string, window = WINDOW, now = () => new Date()): Promise<ToolEvents> => {
-      const { state, sessions } = await scan([tool]);
+      const { state, sessions } = await scan([tool], now().getTime());
       const session = sessions.find((candidate) => candidate.id === sessionId);
       const events = session ? grade(session, window) : [];
       const recorded = events.some((event) => event.limit <= 0) ? await recordedLimit(tool, sessionId) : 0;

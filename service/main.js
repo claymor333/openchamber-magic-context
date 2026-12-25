@@ -6938,6 +6938,7 @@ var LISTED_SESSIONS2 = 50;
 var WINDOW = 200;
 var KEPT_REQUESTS = 1000;
 var LABEL_INPUT = 4096;
+var LISTING_EVERY = 5000;
 var DROP_TOKENS2 = 15000;
 var object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
 var string3 = (value) => typeof value === "string" ? value : null;
@@ -7122,11 +7123,20 @@ var grade = ({ tool, id, state }, window2) => {
 };
 var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) => {
   const scanners = Object.fromEntries(TOOLS.map((tool) => [tool, createScanner(roots[tool], PARSERS[tool], limits)]));
-  const scan = async (tools) => {
+  const listings = new Map;
+  const listing = async (tool, budget, now) => {
+    const last = listings.get(tool);
+    if (last?.result.complete && now >= last.at && now - last.at < LISTING_EVERY)
+      return last.result;
+    const result = await scanners[tool].scan(budget);
+    listings.set(tool, { at: now, result });
+    return result;
+  };
+  const scan = async (tools, now) => {
     const budget = { left: limits.requestBytes };
     const results = [];
     for (const tool of tools)
-      results.push([tool, await scanners[tool].scan(budget)]);
+      results.push([tool, await listing(tool, budget, now)]);
     const present = results.filter(([, result]) => !result.absent);
     const state = !present.length ? "missing" : present.every(([, result]) => result.complete && !result.truncated && !result.unreadable) ? "ready" : "partial";
     return {
@@ -7163,7 +7173,7 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
   const envelope = (state, now) => ({ schemaVersion: 1, observedAt: now().toISOString(), state });
   return {
     sessions: async (query = {}, now = () => new Date) => {
-      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS);
+      const { state, absent, pendingFiles, pendingBytes, sessions } = await scan(query.harness ? [query.harness] : TOOLS, now().getTime());
       sessions.sort((a, b) => b.state.last - a.state.last || compareText(a.id, b.id));
       const managed = await managedAmong(sessions.map((session) => session.id));
       const shown = sessions.filter((session) => query.unmanaged || managed?.has(session.id));
@@ -7184,7 +7194,7 @@ var createToolCache = ({ roots, magicContextDatabase, limits = SCAN_LIMITS }) =>
       };
     },
     events: async (tool, sessionId, window2 = WINDOW, now = () => new Date) => {
-      const { state, sessions } = await scan([tool]);
+      const { state, sessions } = await scan([tool], now().getTime());
       const session = sessions.find((candidate) => candidate.id === sessionId);
       const events = session ? grade(session, window2) : [];
       const recorded = events.some((event) => event.limit <= 0) ? await recordedLimit(tool, sessionId) : 0;
