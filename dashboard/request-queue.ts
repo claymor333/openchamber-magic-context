@@ -12,6 +12,8 @@ const EVERY_VIEW = '/dashboard/status';
 export const DROPPED: Reply = { status: 0, body: '' };
 
 let wanted: () => boolean = () => true;
+/** How often the user left a view. */
+let departures = 0;
 
 /** Runs `request`. A read that it starts, and that has to wait, is sent only if `stillWanted` then holds. */
 export const whileWanted = <T>(stillWanted: () => boolean, request: () => T): T => {
@@ -22,6 +24,16 @@ export const whileWanted = <T>(stillWanted: () => boolean, request: () => T): T 
   } finally {
     wanted = before;
   }
+};
+
+/**
+ * For a read that waits for something else before it asks the queue. Call this first: what it returns
+ * asks the queue as `whileWanted` said at that moment, and drops the read when a view was left since.
+ */
+export const askLater = (): (<T>(request: () => T) => T) => {
+  const stillWanted = wanted;
+  const before = departures;
+  return (request) => whileWanted(() => departures === before && stillWanted(), request);
 };
 
 type Waiting = {
@@ -64,6 +76,7 @@ export const createRequestQueue = (send: (path: string, query: Record<string, st
     }),
     /** The user left the view: what it waits for is not sent. */
     leaveView: (): void => {
+      departures += 1;
       const left = waiting.filter((entry) => entry.path !== EVERY_VIEW);
       waiting = waiting.filter((entry) => entry.path === EVERY_VIEW);
       left.forEach((entry) => entry.resolve(DROPPED));

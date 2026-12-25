@@ -5,6 +5,7 @@ import { cardsFitting } from './cache-format.js';
 import { eventsDue, pollInterval } from './cache-poll.js';
 import { copy } from './copy.js';
 import { node, replaceKeepingFocus } from './dom.js';
+import { askLater } from './request-queue.js';
 import { createResource } from './resource.js';
 import { cacheStyles } from './styles-cache.js';
 import { renderCacheCards, renderCacheToolbar, renderChart, renderScanNotes, renderTurns, type CacheHarness, type ChartSession, type Harness, type ListedCard } from './view-cache.js';
@@ -62,8 +63,9 @@ export const cacheView: ViewFactory = (page) => {
   }, () => undefined);
   const tools = createResource(
     async () => {
+      const ask = askLater();
       await recall();
-      return page.get('/dashboard/cache/tools', { window: String(limit), ...unmanaged ? { unmanaged: '1' } : {}, ...isTool(harness) ? { harness } : {} });
+      return ask(() => page.get('/dashboard/cache/tools', { window: String(limit), ...unmanaged ? { unmanaged: '1' } : {}, ...isTool(harness) ? { harness } : {} }));
     },
     (body) => {
       const read = parseDto(toolSessionsSchema, body);

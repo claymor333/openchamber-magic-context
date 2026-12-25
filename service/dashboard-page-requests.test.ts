@@ -347,3 +347,22 @@ describe('dashboard page requests of the Dreamer and Primers tabs and the Worksp
     assert.match(page.text(), /Workspace name/);
   });
 });
+
+describe('the Cache view’s reads of the other tools’ session folders', () => {
+  afterEach(() => mock.timers.reset());
+
+  const LIST = '/dashboard/cache/tools';
+
+  test('are not sent for a view that was left while the kept choice was read', async () => {
+    const page = await openPage();
+    page.held.add('storage');
+    await page.start();
+    await page.open('cache');
+    await page.open('logs');
+    page.requests();
+    await page.release();
+    assert.deepEqual(page.requests().filter((request) => request.path === LIST), []);
+    await page.open('cache');
+    assert.equal(page.requests().filter((request) => request.path === LIST).length, 1);
+  });
+});

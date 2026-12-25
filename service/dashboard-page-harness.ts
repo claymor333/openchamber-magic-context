@@ -66,7 +66,15 @@ export const openPage = async () => {
     CSS: { escape: (value: string) => value },
     dashboardHost: {
       onReady: (listener: (context: object) => void) => { ready = listener; },
-      storage: { get: async () => undefined, set: async () => undefined, delete: async () => undefined },
+      // What OpenChamber keeps for the extension: nothing. Holding 'storage' holds the answer to a read of it.
+      storage: {
+        get: () => new Promise((resolve) => {
+          if (held.has('storage')) waiting.push({ path: 'storage', reply: () => resolve(undefined) });
+          else resolve(undefined);
+        }),
+        set: async () => undefined,
+        delete: async () => undefined,
+      },
       serviceRequest: ({ path, query = {} }: { path: string; query?: Record<string, string> }) => new Promise((resolve) => {
         asked.push(path);
         requests.push({ path, query });
