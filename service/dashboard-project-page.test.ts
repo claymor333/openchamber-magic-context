@@ -9,6 +9,7 @@ import { projectsCopy } from '../dashboard/copy-projects.js';
 import { sessionsCopy } from '../dashboard/copy-sessions.js';
 import { sharedCopy } from '../dashboard/copy-shared.js';
 import { openPage } from './dashboard-page-harness.js';
+import { card as found, compartmentPage, detail, sessions } from './dashboard-session-harness.js';
 import { envelope, openView, type Ask } from './dashboard-view-harness.js';
 
 const card = { identity: 'git:abc1234', name: 'alpha', path: '/work/alpha', harnesses: ['opencode', 'opencode2'], sessions: 1, memories: 2, workspace: 'team', lastActivity: null };
@@ -119,6 +120,32 @@ describe('dashboard project page', () => {
       assert.doesNotMatch(page.text(), /Text of msg_old/);
     } finally {
       Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+      page.close();
+    }
+  });
+
+  test('shows the read time of the oldest data of an opened session', async () => {
+    const page = await openPage();
+    try {
+      page.answers['/dashboard/projects'] = { ...envelope, cards: [found], truncated: false };
+      page.answers['/dashboard/sessions'] = sessions;
+      page.answers['/dashboard/sessions/detail'] = detail();
+      page.answers['/dashboard/sessions/compartments'] = compartmentPage([]);
+      page.answers['/dashboard/sessions/facts'] = { ...envelope, offset: 0, hasMore: false, truncated: false, facts: [] };
+      await page.start();
+      await page.click('project:git:abc1234');
+      await page.click('session:ses_one');
+      const opened = page.notice();
+      await page.wait(60_000);
+      await page.click('part:facts');
+      assert.equal(page.notice(), opened, 'the header is as old as when the session was opened');
+      await page.click('refresh');
+      const refreshed = page.notice();
+      assert.notEqual(refreshed, opened);
+      // The compartments were read when the session was opened, and not since.
+      await page.click('part:compartments');
+      assert.equal(page.notice(), opened);
+    } finally {
       page.close();
     }
   });

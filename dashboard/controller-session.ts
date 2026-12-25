@@ -68,7 +68,9 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
 
   return {
     element,
-    resources: () => [header, ...active.resources()],
+    // The read time line of the page takes the first one. A part is read when it is first shown and the
+    // header may be read again later, so the data that was read longest ago goes first.
+    resources: () => [header, ...active.resources()].sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
     open: load,
     render,
     leave: (): void => {
