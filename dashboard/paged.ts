@@ -1,5 +1,6 @@
 // A list that arrives in pages. To the page it is one resource; `more` reads the next page.
 import type { ReadState } from '../dashboard-shared.js';
+import { DROPPED, whileWanted } from './request-queue.js';
 import type { Failure, Resource } from './resource.js';
 
 export type PagedData<Item, Body> = {
@@ -40,10 +41,12 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
   let failure: Failure | null = null;
 
   /** The page after `have`, or the first. A string says why there is none. */
-  const read = async (next: string | null, have: PagedData<Item, Body> | null): Promise<PagedData<Item, Body> | Failure> => {
+  const read = async (next: string | null, have: PagedData<Item, Body> | null): Promise<PagedData<Item, Body> | Failure | 'unsent'> => {
+    const asked = generation;
     let body: Body | null = null;
     try {
-      const result = await source.request(next);
+      const result = await whileWanted(() => asked === generation, () => source.request(next));
+      if (result === DROPPED) return 'unsent';
       if (result.status >= 200 && result.status < 300) body = source.parse(result.body);
     } catch {
       body = null;
@@ -70,13 +73,15 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
       const further = await read(next.next, next);
       if (typeof further === 'string') {
         // A part of the list is not the list. Keep the last complete one, if there is one.
-        next = data ? further : next;
+        next = data || further === 'unsent' ? further : next;
         break;
       }
       next = further;
     }
     if (asked !== generation) return;
     loading = false;
+    // Never sent, so there is nothing new and nothing failed.
+    if (next === 'unsent') return;
     if (typeof next === 'string') failure = next;
     else {
       data = next;

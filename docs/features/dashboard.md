@@ -14,6 +14,8 @@ The page shows one view at a time and reads only that view. **Refresh** reads it
 
 The status bar says when the view was read. For an opened session, it is the time of the oldest data on screen. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
 
+The page keeps at most 4 requests to the service open, because the service answers 8 at most and the Sidebar asks the same service. Further reads wait in order, with the status line and the Cache view ahead. A read that waits is not sent when its view, project, tab, search, or filter is no longer on screen.
+
 All stored text is inserted as text, so markup in it stays visible and does nothing. Interface text follows the OpenChamber language. Ages on every page are written as the dashboard writes them: whole units, rounded down, such as **10m ago**, **yesterday**, or **in 5h**; other languages use their own narrow form.
 
 ## Projects

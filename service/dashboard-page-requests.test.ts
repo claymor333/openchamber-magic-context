@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, mock, test } from 'node:test';
+import { openPage } from './dashboard-page-harness.js';
+import { card as project, sessions } from './dashboard-session-harness.js';
+
+const envelope = { schemaVersion: 1, observedAt: '2026-01-01T00:00:00.000Z', state: 'ready' };
+const names = Array.from({ length: 9 }, (_, index) => `C${index + 1}`);
+const memory = (category: string) => ({
+  id: names.indexOf(category) + 1, project: project.identity, category, content: `Fact of ${category}`, status: 'active', sourceType: 'historian',
+  seenCount: 1, retrievalCount: 0, firstSeenAt: null, createdAt: null, updatedAt: null, lastSeenAt: null,
+  mergedFrom: [], importance: 50, scope: 'project', shareable: false, hasEmbedding: true, sourceName: null,
+});
+
+type Page = Awaited<ReturnType<typeof openPage>>;
+
+/** A page with one project of nine memory categories, with that project open. */
+const openProject = async (): Promise<Page> => {
+  const page = await openPage();
+  Object.assign(page.answers, {
+    '/dashboard/projects': { ...envelope, cards: [project], truncated: false },
+    '/dashboard/sessions': sessions,
+    '/dashboard/memories/mural': { ...envelope, mural: null },
+    '/dashboard/memories/stats': {
+      ...envelope,
+      stats: { total: 9, active: 9, permanent: 0, archived: 0, withEmbeddings: 9, categories: names.map((category) => ({ category, count: 1 })) },
+    },
+    '/dashboard/memories': (query: Record<string, string>) => ({ ...envelope, memories: [memory(query.category!)], offset: 0, hasMore: false, truncated: false }),
+  });
+  await page.start();
+  await page.click(`project:${project.identity}`);
+  page.requests();
+  return page;
+};
+
+/** Answers held requests one by one until none waits. */
+const drain = async (page: Page): Promise<void> => {
+  while (page.holding()) await page.step();
+};
+
+/** The categories whose memories were asked for, with the search that was asked for. */
+const categoryReads = (requests: Array<{ path: string; query: Record<string, string> }>) =>
+  requests.filter((request) => request.path === '/dashboard/memories').map((request) => `${request.query.category} ${request.query.search ?? ''}`.trim());
+
+const shown = (page: Page) => names.filter((name) => page.text().includes(`Fact of ${name}`));
+
+const search = async (page: Page, text: string): Promise<void> => {
+  const input = page.find('memory-search');
+  input.value = text;
+  input.emit('input');
+  // The box waits 300 ms after the last key.
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await page.wait(0);
+};
+
+describe('dashboard page requests', () => {
+  afterEach(() => mock.timers.reset());
+
+  test('keeps at most 4 requests open when nine categories are read', async () => {
+    const page = await openProject();
+    page.held.add('/dashboard/memories');
+    await page.click('project-tab:memories');
+    assert.equal(page.holding(), 4);
+    await drain(page);
+    assert.equal(page.mostOpen(), 4, 'most open requests');
+    assert.equal(page.refused(), 0);
+    assert.deepEqual(shown(page), names);
+    assert.doesNotMatch(page.text(), /Retry/);
+  });
+
+  test('keeps at most 4 requests open on Refresh, with all nine categories read again', async () => {
+    const page = await openProject();
+    await page.click('project-tab:memories');
+    page.requests();
+    for (const path of ['/dashboard/status', '/dashboard/memories', '/dashboard/memories/stats', '/dashboard/memories/mural']) page.held.add(path);
+    await page.click('refresh');
+    await drain(page);
+    assert.equal(page.mostOpen(), 4, 'most open requests');
+    assert.equal(page.refused(), 0);
+    assert.equal(categoryReads(page.requests()).length, 9);
+    assert.deepEqual(shown(page), names);
+    assert.doesNotMatch(page.text(), /Retry/);
+  });
+
+  test('does not send the waiting reads of a search that a new one replaced', async () => {
+    const page = await openProject();
+    page.held.add('/dashboard/memories');
+    await page.click('project-tab:memories');
+    page.requests();
+    await search(page, 'fact');
+    await drain(page);
+    const reads = categoryReads(page.requests());
+    assert.deepEqual(reads.filter((read) => !read.endsWith('fact')), [], 'the five old reads that waited');
+    assert.equal(reads.length, 9);
+    assert.equal(page.mostOpen(), 4, 'most open requests');
+    assert.equal(page.refused(), 0);
+    assert.deepEqual(shown(page), names);
+  });
+
+  for (const [name, leave] of [
+    ['another tab of the project is opened', (page: Page) => page.click('project-tab:sessions')],
+    ['the project is left', (page: Page) => page.click('project-back')],
+    ['another view is opened', (page: Page) => page.open('logs')],
+  ] as const) {
+    test(`does not send the waiting memory reads when ${name}`, async () => {
+      const page = await openProject();
+      page.held.add('/dashboard/memories');
+      await page.click('project-tab:memories');
+      await leave(page);
+      await drain(page);
+      assert.equal(categoryReads(page.requests()).length, 4, 'only those already sent');
+      assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
+      assert.equal(page.refused(), 0);
+    });
+  }
+
+  test('does not send the waiting read of a view that was left, and reads it when the user returns', async () => {
+    const page = await openProject();
+    page.answers['/dashboard/directives'] = { ...envelope, active: 0, dismissed: 0, candidateTotal: 0, memories: [], candidates: [], truncated: false };
+    page.held.add('/dashboard/memories');
+    await page.click('project-tab:memories');
+    await page.open('directives');
+    await page.open('logs');
+    await drain(page);
+    assert.ok(!page.requests().some((request) => request.path === '/dashboard/directives'), 'the read waited when the view was left');
+    await page.open('directives');
+    assert.ok(page.requests().some((request) => request.path === '/dashboard/directives'));
+    assert.doesNotMatch(page.notice(), /Unavailable/);
+    assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
+  });
+
+  for (const [name, act, first] of [
+    ['the status line', (page: Page) => page.click('refresh'), ['/dashboard/status']],
+    ['the Cache view', (page: Page) => page.open('cache'), ['/dashboard/status', '/dashboard/cache/sessions']],
+  ] as const) {
+    test(`sends the read for ${name} before the memory reads that wait`, async () => {
+      const page = await openProject();
+      page.held.add('/dashboard/memories');
+      await page.click('project-tab:memories');
+      page.requests();
+      await act(page);
+      assert.deepEqual(page.requests(), [], 'all four places are taken');
+      for (const _ of first) await page.step();
+      assert.deepEqual(page.requests().slice(0, first.length).map((request) => request.path), first);
+      await drain(page);
+      assert.equal(page.mostOpen(), 4, 'most open requests');
+      assert.equal(page.refused(), 0);
+    });
+  }
+});

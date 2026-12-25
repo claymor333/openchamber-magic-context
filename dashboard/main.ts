@@ -6,6 +6,7 @@ import { parseDto, statusSchema } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus, useStyles } from './dom.js';
 import { icon } from './icons.js';
+import { createRequestQueue } from './request-queue.js';
 import { createResource, type Resource } from './resource.js';
 import { frameStyles } from './styles-frame.js';
 import { sharedStyles } from './styles-shared.js';
@@ -17,7 +18,8 @@ const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context page root');
 
 let locale: Locale = 'en';
-const get = (path: string, query: Record<string, string> = {}) => host.serviceRequest({ method: 'GET', path, query });
+const queue = createRequestQueue((path, query) => host.serviceRequest({ method: 'GET', path, query }));
+const get = queue.get;
 
 const status = createResource(() => get('/dashboard/status'), (body) => parseDto(statusSchema, body), () => renderStatus());
 
@@ -112,6 +114,7 @@ const load = async (returning = false): Promise<void> => {
 
 const open = (id: string): void => {
   active.leave?.();
+  queue.leaveView();
   active = views.find((view) => view.id === id) ?? active;
   content.replaceChildren(active.element);
   document.documentElement.setAttribute('data-view', active.id);

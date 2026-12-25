@@ -1,5 +1,6 @@
 // One read of one view. A failed read keeps the last good data and says why it is old.
 import type { ReadState } from '../dashboard-shared.js';
+import { DROPPED, whileWanted } from './request-queue.js';
 
 export type Failure = 'missing' | 'unsupported' | 'error';
 
@@ -39,7 +40,12 @@ export const createResource = <T extends { state: ReadState }>(
       onChange();
       let next: T | null = null;
       try {
-        const result = await request();
+        const result = await whileWanted(() => asked === generation, request);
+        if (result === DROPPED) {
+          // Never sent, so there is nothing new and nothing failed.
+          if (asked === generation) loading = false;
+          return;
+        }
         if (result.status >= 200 && result.status < 300) next = parse(result.body);
       } catch {
         next = null;

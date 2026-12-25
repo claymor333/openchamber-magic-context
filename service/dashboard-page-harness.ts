@@ -41,6 +41,11 @@ export const openPage = async () => {
   const failing = new Set<string>();
   const waiting: Array<() => void> = [];
   let asked: string[] = [];
+  /** Every request with its query, and whether the service would have refused it. */
+  const requests: Array<{ path: string; query: Record<string, string> }> = [];
+  let open = 0;
+  let mostOpen = 0;
+  let refused = 0;
   let ready: (context: object) => void = () => undefined;
   const fake = {
     focused: false,
@@ -62,9 +67,19 @@ export const openPage = async () => {
       onReady: (listener: (context: object) => void) => { ready = listener; },
       serviceRequest: ({ path, query = {} }: { path: string; query?: Record<string, string> }) => new Promise((resolve) => {
         asked.push(path);
+        requests.push({ path, query });
+        open += 1;
+        mostOpen = Math.max(mostOpen, open);
+        // The service answers 8 open requests at most.
+        if (open > 8) {
+          open -= 1;
+          refused += 1;
+          return resolve({ status: 429, body: '{"error":"service-busy"}' });
+        }
         // A test gives a function for a route whose answer depends on what was asked for.
         const reply = () => {
           const answer = answers[path] as object | ((query: Record<string, string>) => object);
+          open -= 1;
           resolve(failing.has(path) ? { status: 500, body: '{}' } : { status: 200, body: JSON.stringify(typeof answer === 'function' ? answer(query) : answer) });
         };
         if (held.has(path)) waiting.push(reply);
@@ -92,6 +107,13 @@ export const openPage = async () => {
     /** The routes asked for since the last call, without the status line. */
     asked: () => { const seen = asked.filter((path) => path !== '/dashboard/status'); asked = []; return seen; },
     release: async () => { held.clear(); for (const reply of waiting.splice(0)) reply(); await settle(); },
+    /** Answers the oldest held request only. Later ones are still held. */
+    step: async () => { waiting.shift()?.(); await settle(); },
+    holding: () => waiting.length,
+    requests: () => requests.splice(0),
+    mostOpen: () => mostOpen,
+    refused: () => refused,
+    find: (focusKey: string) => found(focusKey),
     wait: async (milliseconds: number) => {
       for (let passed = 0; passed < milliseconds; passed += 500) { mock.timers.tick(500); await settle(); }
     },
