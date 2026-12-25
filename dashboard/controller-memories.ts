@@ -111,10 +111,19 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     lists.forEach((list) => list.reset());
     lists.clear();
   };
+  /** A click on the panel's text leaves the focus on the page, so Escape is heard there too. */
+  const escape = (event: Event): void => {
+    // The panel's own listener has already closed it when the key came from inside.
+    if ((event as KeyboardEvent).key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    close();
+  };
   const renderPanel = (): void => {
     const next = opened ? `${opened.id} ${page.locale()}` : '';
     if (next === drawn) return;
     drawn = next;
+    if (opened) document.addEventListener('keydown', escape);
+    else document.removeEventListener('keydown', escape);
     overlay.replaceChildren(...opened ? [memoryPanel(opened, page.locale(), close)] : []);
   };
   const open = (memory: MemoryRecord): void => {
@@ -234,6 +243,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       results.replaceChildren();
       opened = null;
       drawn = '';
+      document.removeEventListener('keydown', escape);
       overlay.replaceChildren();
     },
   };

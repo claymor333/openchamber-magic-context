@@ -267,6 +267,35 @@ describe('dashboard memories', () => {
     });
   }
 
+  /** The page's document, to which a key goes when nothing has the focus. */
+  const page = () => document as unknown as { activeElement: unknown; body: unknown; emit: (type: string, event: object) => void; listening: (type: string) => number };
+
+  test('closes the panel with Escape after a click on its text left the focus on the page', async () => {
+    const view = await openMemories(withOne());
+    await view.click('memory:2');
+    view.byClass('mcp-memory-full')[0]!.emit('click');
+    page().activeElement = page().body;
+    page().emit('keydown', { key: 'a', preventDefault: () => undefined });
+    assert.equal(view.byClass('slide-panel').length, 1, 'no other key closes it');
+    page().emit('keydown', { key: 'Escape', preventDefault: () => undefined });
+    assert.equal(view.byClass('slide-panel').length, 0);
+    assert.equal(document.activeElement, view.byFocus('memory:2') as unknown);
+  });
+
+  test('listens for Escape only while the panel is open', async () => {
+    const view = await openMemories(withOne());
+    assert.equal(page().listening('keydown'), 0);
+    await view.click('memory:2');
+    assert.equal(page().listening('keydown'), 1);
+    await view.click('memory-close');
+    assert.equal(page().listening('keydown'), 0);
+    for (const leave of [async () => choose(view, 'memory-status', 'any'), async () => view.click('project-tab:sessions')]) {
+      await view.click('memory:2');
+      await leave();
+      assert.equal(page().listening('keydown'), 0);
+    }
+  });
+
   test('closes the panel when the filters or the tab change', async () => {
     const view = await openMemories();
     await view.click('memory:2');

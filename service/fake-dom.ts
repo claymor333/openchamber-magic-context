@@ -74,9 +74,17 @@ export class FakeElement {
 }
 
 export const installFakeDocument = (): void => {
+  const body = new FakeElement('body');
+  const listeners = new Map<string, Set<(event: unknown) => void>>();
   Object.assign(globalThis, {
     CSS: { escape: (value: string) => value },
     document: {
+      body,
+      addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, (listeners.get(type) ?? new Set()).add(listener)),
+      removeEventListener: (type: string, listener: (event: unknown) => void) => listeners.get(type)?.delete(listener),
+      /** A key pressed with the focus on the body reaches the document only. */
+      emit: (type: string, event: unknown) => { for (const listener of [...listeners.get(type) ?? []]) listener(event); },
+      listening: (type: string) => listeners.get(type)?.size ?? 0,
       createElement: (tag: string) => new FakeElement(tag),
       createElementNS: (_namespace: string, tag: string) => new FakeElement(tag),
       activeElement: null,
