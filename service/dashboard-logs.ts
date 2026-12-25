@@ -14,7 +14,8 @@ const MAX_ENTRIES = 500;
 const BRACKET = /^\[(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?)\] ?(.*)$/;
 const PLAIN = /^(\d{4}-\d\d-\d\dT[0-9:.+-]{1,24}Z?) +(TRACE|DEBUG|INFO|WARN|ERROR) +(.*)$/;
 
-type Header = { at: string; level: string | null; session: string | null; message: string };
+/** `logger`: the line is in the form of the logger, whose whole message can be fields. */
+type Header = { at: string; level: string | null; session: string | null; message: string; logger?: boolean };
 
 // The line forms of dashboard v0.21.7 (log_parser.rs). The logger writes its name and a bracket of
 // fields before the message; older lines write `magic-context session=… tag=…`.
@@ -67,7 +68,7 @@ const header = (line: string): Header | null => {
       const rest = plain[3]!.slice(logger[0].length);
       const fields = boundFields(rest);
       const { session, keep } = sessionOf(fields?.session ?? '');
-      return { at: plain[1]!, level, session, message: fields && !keep ? fields.after : rest };
+      return { at: plain[1]!, level, session, message: fields && !keep ? fields.after : rest, logger: true };
     }
     const named = MODULE.exec(plain[3]!);
     const rest = plain[3]!.slice(named?.[0].length ?? 0);
@@ -82,6 +83,35 @@ const header = (line: string): Header | null => {
   const { session, keep } = sessionOf(bound?.[1]?.trim() ?? '');
   const message = !bound ? bracket[2]! : keep ? bracket[2]!.slice('[magic-context]'.length) : bound[2]!;
   return { at: bracket[1]!, level: null, session, message };
+};
+
+// A `key=value` field as the dashboard reads one: the value is bare, or quoted with known escapes.
+const WHOLE_FIELD = /^[A-Za-z_][A-Za-z0-9_.-]*=(?:[^"]+|"(?:[^\\]|\\(?:[n"\\]|u[0-9a-fA-F]{4}))*")$/;
+
+/**
+ * The message without the fields at its end, which dashboard v0.21.7 reads apart before it looks
+ * for a component. Only a line of the logger can be all fields; else the first word stays.
+ */
+const withoutFields = (message: string, mayBeEmpty: boolean): string => {
+  let end = message.trimEnd().length;
+  let cut = false;
+  while (end > 0) {
+    // Back to the space before the last token. A space between quotes does not end it.
+    let start = end;
+    let quoted = false;
+    for (; start > 0 && (quoted || message[start - 1] !== ' '); start -= 1) {
+      if (message[start - 1] !== '"') continue;
+      let slashes = 0;
+      while (message[start - 2 - slashes] === '\\') slashes += 1;
+      if (slashes % 2 === 0) quoted = !quoted;
+      start -= slashes;
+    }
+    if (quoted || !WHOLE_FIELD.test(message.slice(start, end)) || (start === 0 && !mayBeEmpty)) break;
+    cut = true;
+    end = start;
+    while (end > 0 && message[end - 1] === ' ') end -= 1;
+  }
+  return cut ? message.slice(0, end) : message;
 };
 
 /** The rules of the Magic Context dashboard v0.21.7. */
@@ -136,7 +166,7 @@ const finish = ({ raw, key }: Found): LogEntry => {
     key,
     at: raw.header?.at ?? null,
     level: raw.header?.level ?? null,
-    component: component(raw.header?.message ?? ''),
+    component: component(withoutFields(raw.header?.message ?? '', Boolean(raw.header?.logger))),
     session: id !== null && redactSecretText(id) === id ? id : null,
     text: text.slice(0, MAX_ENTRY_CHARS),
     truncated: text.length > MAX_ENTRY_CHARS,

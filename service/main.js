@@ -5821,7 +5821,7 @@ var header = (line) => {
       const rest = plain[3].slice(logger[0].length);
       const fields = boundFields(rest);
       const { session, keep } = sessionOf(fields?.session ?? "");
-      return { at: plain[1], level, session, message: fields && !keep ? fields.after : rest };
+      return { at: plain[1], level, session, message: fields && !keep ? fields.after : rest, logger: true };
     }
     const named = MODULE.exec(plain[3]);
     const rest = plain[3].slice(named?.[0].length ?? 0);
@@ -5837,6 +5837,32 @@ var header = (line) => {
   const { session, keep } = sessionOf(bound?.[1]?.trim() ?? "");
   const message = !bound ? bracket[2] : keep ? bracket[2].slice("[magic-context]".length) : bound[2];
   return { at: bracket[1], level: null, session, message };
+};
+var WHOLE_FIELD = /^[A-Za-z_][A-Za-z0-9_.-]*=(?:[^"]+|"(?:[^\\]|\\(?:[n"\\]|u[0-9a-fA-F]{4}))*")$/;
+var withoutFields = (message, mayBeEmpty) => {
+  let end = message.trimEnd().length;
+  let cut = false;
+  while (end > 0) {
+    let start = end;
+    let quoted = false;
+    for (;start > 0 && (quoted || message[start - 1] !== " "); start -= 1) {
+      if (message[start - 1] !== '"')
+        continue;
+      let slashes = 0;
+      while (message[start - 2 - slashes] === "\\")
+        slashes += 1;
+      if (slashes % 2 === 0)
+        quoted = !quoted;
+      start -= slashes;
+    }
+    if (quoted || !WHOLE_FIELD.test(message.slice(start, end)) || start === 0 && !mayBeEmpty)
+      break;
+    cut = true;
+    end = start;
+    while (end > 0 && message[end - 1] === " ")
+      end -= 1;
+  }
+  return cut ? message.slice(0, end) : message;
 };
 var component = (message) => {
   if (message.startsWith("event "))
@@ -5885,7 +5911,7 @@ var finish = ({ raw, key }) => {
     key,
     at: raw.header?.at ?? null,
     level: raw.header?.level ?? null,
-    component: component(raw.header?.message ?? ""),
+    component: component(withoutFields(raw.header?.message ?? "", Boolean(raw.header?.logger))),
     session: id !== null && redactSecretText(id) === id ? id : null,
     text: text.slice(0, MAX_ENTRY_CHARS),
     truncated: text.length > MAX_ENTRY_CHARS

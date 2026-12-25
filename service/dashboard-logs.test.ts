@@ -221,3 +221,35 @@ describe('the line form of the Magic Context logger', () => {
     assert.deepEqual(logs.entries.map((entry) => entry.text), ['done', 'done']);
   });
 });
+
+describe('the component of a log entry', () => {
+  const components = async (content: string) => (await readLogs((await logFile(content)).paths, null)).entries.map((entry) => entry.component);
+
+  // Dashboard v0.21.7 reads the `key=value` fields at the end of a line apart, before it looks for a name.
+  test('does not come from the fields at the end of the message', async () => {
+    assert.deepEqual(await components(
+      line(1, 'v2 fork inheritance: seeded from ses_a through the fork boundary; paired rows=3 compartments=4')
+      + line(2, 'pending ops held — reason=no originating cache-bust opportunity; scheduler=defer, historianRunning=false')
+      + line(3, 'held detail="a historian run with a \\"quoted\\" word" ')
+      + line(4, 'historian=ran')
+      + line(5, 'status historian="not closed')
+      + line(6, 'compartment=2 then words')
+      + `${at(7)} INFO  magic-context.storage: historian=ran nudge=1\n`
+      + `${at(8)} INFO  magic-context session=opencode:ses_a historianRunning=false\n`
+      + `${at(9)} INFO  magic-context.storage: held [a] dreamer=1\n  compartments=3\n`,
+    ), ['general', 'general', 'general', 'historian', 'historian', 'historian', 'general', 'historian', 'general']);
+  });
+
+  test('keeps the fields in the text of the entry', async () => {
+    const logs = await readLogs((await logFile(line(1, 'seeded; paired rows=3 compartments=4'))).paths, null);
+    assert.equal(logs.entries[0]!.text, 'seeded; paired rows=3 compartments=4');
+  });
+
+  test('is found fast behind very many fields', async () => {
+    const { paths } = await logFile(line(1, `words ${'a=b '.repeat(120_000)}`) + line(2, `words "${'\\'.repeat(400_000)}`));
+    const started = performance.now();
+    assert.deepEqual(await components(line(1, `words ${'a=b '.repeat(20_000)}`)), ['general']);
+    await readLogs(paths, null);
+    assert.ok(performance.now() - started < 1000, `${performance.now() - started} ms`);
+  });
+});
