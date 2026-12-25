@@ -14,16 +14,50 @@ import { renderCategory } from './view-memories.js';
 
 /** "Not archived", which is what the dashboard's list shows first. */
 const LIVE = 'live';
+const STATUSES = [
+  [LIVE, 'memoryStatusLive'], ['any', 'memoryStatusAny'], ['active', 'memoryStatusActive'],
+  ['permanent', 'memoryStatusPermanent'], ['archived', 'memoryStatusArchived'],
+] as const;
+const SEARCH_DELAY_MS = 300;
+/** The routes refuse a longer search. */
+const SEARCH_MOST = 200;
 
 export const memoriesTab: ProjectTabFactory = (page, project) => {
   const element = node('div', 'mcp-tab');
+  let status: string = LIVE;
+  /** Empty: every category. */
+  let chosen = '';
+  let search = '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  // The filter controls stay in place, so they keep the focus and the caret.
+  const searchInput = node('input', 'search-input') as HTMLInputElement;
+  searchInput.type = 'text';
+  searchInput.maxLength = SEARCH_MOST;
+  searchInput.setAttribute('data-focus', 'memory-search');
+  const statusSelect = node('select', 'mcp-select') as HTMLSelectElement;
+  statusSelect.setAttribute('data-focus', 'memory-status');
+  const statusOptions = STATUSES.map(([value]) => {
+    const option = node('option') as HTMLOptionElement;
+    option.value = value;
+    return option;
+  });
+  statusSelect.append(...statusOptions);
+  statusSelect.value = status;
+  const categorySelect = node('select', 'mcp-select') as HTMLSelectElement;
+  categorySelect.setAttribute('data-focus', 'memory-category');
+  /** What the category menu holds. It is filled again only when that changes. */
+  let offered = '';
+  const filters = node('div', 'filter-bar');
+  filters.append(searchInput, statusSelect, categorySelect);
   const results = node('div', 'list-gap');
-  element.append(results);
+  element.append(filters, results);
+  const query = (): Record<string, string> => ({ project: project.identity, status, ...search ? { search } : {} });
   /** One list for each category on screen, each read on its own. */
   const lists = new Map<string, Paged<MemoryRecord, Memories>>();
 
   const stats = createResource<MemoryStats>(
-    () => page.get('/dashboard/memories/stats', { project: project.identity, status: LIVE }),
+    () => page.get('/dashboard/memories/stats', query()),
     (body) => parseDto(memoryStatsSchema, body),
     () => {
       ensure();
@@ -31,13 +65,13 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     },
   );
 
-  /** The categories that have a memory, by name. */
+  /** The categories that have a memory and pass the category menu, by name. */
   const categories = () => (stats.data?.stats?.categories ?? [])
-    .filter((entry) => entry.count > 0)
+    .filter((entry) => entry.count > 0 && (!chosen || entry.category === chosen))
     .sort((a, b) => a.category.localeCompare(b.category));
 
   const listOf = (category: string): Paged<MemoryRecord, Memories> => createPaged<MemoryRecord, Memories>({
-    request: (offset) => page.get('/dashboard/memories', { project: project.identity, category, status: LIVE, offset: offset ?? '0' }),
+    request: (offset) => page.get('/dashboard/memories', { category, ...query(), offset: offset ?? '0' }),
     parse: (body) => parseDto(memoriesSchema, body),
     items: (body) => body.memories,
     next: (body, loaded) => body.hasMore ? String(loaded) : null,
@@ -60,6 +94,60 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     }
   };
 
+  const forget = (): void => {
+    lists.forEach((list) => list.reset());
+    lists.clear();
+  };
+  /** The search or the status changed, so the counts and every list are read again. */
+  const filter = (): void => {
+    stats.reset();
+    forget();
+    void stats.reload();
+  };
+  searchInput.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      // Half of a two-unit character at the cut is not sent.
+      const typed = searchInput.value.trim().slice(0, SEARCH_MOST).replace(/[\uD800-\uDBFF]$/, '');
+      if (search === typed) return;
+      search = typed;
+      filter();
+    }, SEARCH_DELAY_MS);
+  });
+  statusSelect.addEventListener('change', () => {
+    status = statusSelect.value;
+    filter();
+  });
+  categorySelect.addEventListener('change', () => {
+    chosen = categorySelect.value;
+    forget();
+    ensure();
+    page.render();
+  });
+
+  const renderFilters = (): void => {
+    const t = copy[page.locale()];
+    searchInput.placeholder = t.memorySearch;
+    searchInput.setAttribute('aria-label', t.memorySearch);
+    statusSelect.setAttribute('aria-label', t.memoryStatus);
+    statusOptions.forEach((option, index) => { option.textContent = t[STATUSES[index]![1]]; });
+    categorySelect.setAttribute('aria-label', t.memoryCategory);
+    // While the counts are read, the menu keeps what it offered.
+    const known = stats.data?.stats?.categories;
+    const values: Array<[string, string]> = known ? known.map((entry) => [entry.category, `${entry.category} (${entry.count})`]) : [];
+    if (chosen && !values.some(([value]) => value === chosen)) values.push([chosen, `${chosen} (0)`]);
+    const options: Array<[string, string]> = [['', t.memoryCategoryAll], ...values];
+    const next = JSON.stringify(options);
+    if (next === offered || (!known && offered)) return;
+    offered = next;
+    categorySelect.replaceChildren(...options.map(([value, label]) => {
+      const option = node('option', '', label) as HTMLOptionElement;
+      option.value = value;
+      return option;
+    }));
+    categorySelect.value = chosen;
+  };
+
   const content = (): HTMLElement[] => {
     const locale = page.locale();
     const t = copy[locale];
@@ -79,11 +167,20 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     styles: memoryStyles,
     // The read time line takes the first one, so the one that was read longest ago goes first.
     resources: () => [stats, ...lists.values()].sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
-    render: () => replaceKeepingFocus(results, ...content()),
+    render: () => {
+      renderFilters();
+      replaceKeepingFocus(results, ...content());
+    },
     leave: () => {
+      clearTimeout(timer);
       stats.reset();
-      lists.forEach((list) => list.reset());
-      lists.clear();
+      forget();
+      // As in the dashboard, the next visit starts without filters.
+      status = LIVE;
+      chosen = search = offered = '';
+      searchInput.value = '';
+      statusSelect.value = status;
+      categorySelect.value = '';
       results.replaceChildren();
     },
   };

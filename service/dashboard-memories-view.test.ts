@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { afterEach, describe, mock, test } from 'node:test';
 import { projectsView } from '../dashboard/controller-projects.js';
 import { card as project, sessions } from './dashboard-session-harness.js';
-import { envelope, openView, type Ask } from './dashboard-view-harness.js';
+import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+
+afterEach(() => mock.timers.reset());
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 export const memory = (id: number, over: object = {}) => ({
@@ -89,6 +91,76 @@ describe('dashboard memories', () => {
     await half.click('memory-retry:NAMING');
     assert.equal(half.byFocus('memory-retry:NAMING'), undefined);
     assert.equal(ids(half).length, 2);
+  });
+
+  const reads = (view: Awaited<ReturnType<typeof openMemories>>) => view.asked().filter((ask) => !ask.path.endsWith('/mural'))
+    .map((ask) => `${ask.path.replace('/dashboard/memories', '')} ${Object.entries(ask.query).filter(([key]) => key !== 'project').map(([key, value]) => `${key}=${value}`).join(' ')}`);
+  const options = (view: Awaited<ReturnType<typeof openMemories>>, key: string) => view.byFocus(key)!.children.map((option) => option.textContent);
+  const choose = async (view: Awaited<ReturnType<typeof openMemories>>, key: string, value: string) => {
+    const select = view.byFocus(key)!;
+    select.value = value;
+    select.emit('change');
+    await settle();
+  };
+  const type = async (view: Awaited<ReturnType<typeof openMemories>>, value: string) => {
+    const search = view.byFocus('memory-search')!;
+    search.value = value;
+    search.emit('input');
+    mock.timers.tick(300);
+    await settle();
+  };
+
+  test('has the dashboard\'s search box and menus', async () => {
+    const view = await openMemories();
+    assert.equal((view.byFocus('memory-search') as unknown as { placeholder: string }).placeholder, 'Search memories...');
+    assert.equal((view.byFocus('memory-search') as unknown as { maxLength: number }).maxLength, 200);
+    assert.deepEqual(options(view, 'memory-status'), ['Not archived', 'All status', 'Active', 'Permanent', 'Archived']);
+    assert.deepEqual(options(view, 'memory-category'), ['All categories', 'NAMING (1)', 'CONSTRAINTS (2)', 'ARCHITECTURE (0)']);
+  });
+
+  test('searches after the user stops typing, by text or by ID, and filters by status', async () => {
+    const view = await openMemories({
+      '/dashboard/memories/stats': (query) => statsOf(query.search === 'nothing' ? {} : { CONSTRAINTS: 1 }),
+      '/dashboard/memories': (query) => pageOf([memory(query.search ? 42 : 1)]),
+    });
+    view.asked();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    await type(view, ' #42 ');
+    assert.deepEqual(reads(view), ['/stats status=live search=#42', ' category=CONSTRAINTS status=live search=#42 offset=0']);
+    assert.deepEqual(ids(view), ['#42']);
+    await choose(view, 'memory-status', 'archived');
+    assert.deepEqual(reads(view), ['/stats status=archived search=#42', ' category=CONSTRAINTS status=archived search=#42 offset=0']);
+    await type(view, 'nothing');
+    assert.match(view.text(), /No memories found/);
+    view.asked();
+    await type(view, 'y'.repeat(250));
+    assert.equal(view.asked()[0]!.query.search, 'y'.repeat(200));
+  });
+
+  test('shows one category when it is chosen, and reads only that one', async () => {
+    const view = await openMemories();
+    view.asked();
+    await choose(view, 'memory-category', 'NAMING');
+    assert.deepEqual(reads(view), [' category=NAMING status=live offset=0']);
+    assert.deepEqual(named(view), ['NAMING']);
+    assert.deepEqual(ids(view), ['#3']);
+    await choose(view, 'memory-category', '');
+    assert.deepEqual(named(view), ['CONSTRAINTS', 'NAMING']);
+  });
+
+  test('keeps the filters for Refresh, and starts without them on the next visit', async () => {
+    const view = await openMemories();
+    await choose(view, 'memory-status', 'any');
+    await choose(view, 'memory-category', 'NAMING');
+    view.asked();
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    assert.deepEqual(reads(view).sort(), [' category=NAMING status=any offset=0', '/stats status=any']);
+    await view.click('project-tab:sessions');
+    view.asked();
+    await view.click('project-tab:memories');
+    assert.equal(reads(view)[0], '/stats status=live');
+    assert.equal(view.byFocus('memory-category')!.value, '');
   });
 
   for (const [name, leave] of [

@@ -67,6 +67,8 @@ A part is read only when it is shown. Leaving the session removes what was read 
 
 The tab shows the project's memories that are not archived, under their categories. The categories are in name order, each with its number of memories. Each card has the memory's number and first 100 characters, its status, source, and importance, its scope when it is not the project, a **shareable** mark, how often it was seen and retrieved, when it last changed, and whether it has an embedding. Each category reads its own list, up to 200 memories at first. Credentials are hidden in the service before the text is sent.
 
+The search box takes text or a memory's number, such as **#42**, which then comes first. It starts 300 ms after the last key and takes up to 200 characters, and it looks only at the text with credentials hidden. The status menu offers **Not archived**, which is the choice at the start, **All status**, **Active**, **Permanent**, and **Archived**, and the category menu one category or all of them. The counts follow the search and the status. The next visit starts without filters.
+
 Memory text is read only while the tab is open. Selecting another tab or leaving the project or the page removes it. This tab does not edit: the dashboard's checkboxes and bulk actions are not here.
 
 ## Cache
