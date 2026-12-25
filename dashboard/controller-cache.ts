@@ -77,7 +77,7 @@ export const cacheView: ViewFactory = (page) => {
       ? page.get('/dashboard/cache/tools/events', { harness: selectedHarness, session: selected, limit: String(limit) })
       : page.get('/dashboard/cache/events', { session: selected, limit: String(limit) }),
     (body) => isTool(selectedHarness) ? parseDto(toolEventsSchema, body) : parseDto(cacheEventsSchema, body),
-    () => page.render(),
+    () => onSessions(),
   );
 
   /** The lists that the Harness choice can show. */
@@ -107,16 +107,26 @@ export const cacheView: ViewFactory = (page) => {
     page.render();
     if (selected) void events.reload();
   };
+  /**
+   * Whether the selected session is gone: each list is complete and lacks it, and its steps were
+   * read and there are none. One that newer sessions pushed out of a list has its steps, and stays.
+   */
+  const gone = (list: ListedCard[]): boolean => selected !== '' && !list.some(isSelected)
+    && lists().every((resource) => resource.data && !resource.failure)
+    && !(lists().includes(tools) && tools.data?.pendingFiles)
+    && !events.loading && !events.failure && events.data?.events.length === 0;
+  /** After a read of a list or of the steps: selects the newest session where one is due. */
   const onSessions = (): void => {
     const list = listed();
     // The newest session of all is known only when no list is still being read.
     if (list && !lists().some((resource) => resource.loading)) {
       const top = list.find((card) => !card.subagent) ?? list[0];
-      const gone = refiltered && !list.some(isSelected);
-      refiltered = false;
+      const failed = lists().some((resource) => resource.failure);
+      const replaced = refiltered && !failed && !list.some(isSelected);
+      if (!failed) refiltered = false;
       // With no session to select, the view still has to say what the read found.
       // `select` does nothing when the newest session is the selected one.
-      if (!selected || gone) {
+      if (!selected || replaced || gone(list)) {
         if (top || selected) return select(top?.id ?? '', top?.harness ?? 'opencode2');
       }
     }

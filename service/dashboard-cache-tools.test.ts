@@ -139,6 +139,68 @@ describe('Claude Code and Codex in the Cache view', () => {
     assert.deepEqual([pressed(), steps()], [['true'], ['claude_code']]);
   });
 
+  /** The lists as they change: `listed` names the tool cards, `empty` the sessions without steps. */
+  const changing = () => {
+    const now = { listed: TOOLS, empty: new Set<string>(), pendingFiles: 0, failed: false };
+    return { now, answer: (ask: Ask): object | null => {
+      if (ask.path === '/dashboard/cache/sessions') return now.failed ? null : { ...envelope, sessions: [openCode] };
+      if (ask.path === '/dashboard/cache/tools') {
+        return { ...envelope, sessions: now.listed.filter((card) => card.managed), unmanaged: 0, absent: [], pendingFiles: now.pendingFiles, pendingBytes: 0, truncated: false };
+      }
+      const body = service()(ask) as { events: unknown[] };
+      return now.empty.has(ask.query.session!) ? { ...body, events: [] } : body;
+    } };
+  };
+  const selectedName = (view: Opened) => view.byClass('cache-chart-name')[0]?.textContent ?? null;
+  /** What Refresh does. */
+  const reread = async (view: Opened) => {
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+  const without = (id: string) => TOOLS.filter((card) => card.id !== id);
+
+  test('selects the newest session when the selected one is gone, on the timer too', async (context) => {
+    const { now, answer } = changing();
+    const view = await openView(cacheView, answer);
+    assert.equal(selectedName(view), 'folder-cc-one');
+    now.listed = without('cc-one');
+    now.empty.add('cc-one');
+    // A session that left the list is read again 10 seconds after its last read.
+    const real = Date.now.bind(Date);
+    context.mock.method(Date, 'now', () => real() + 11_000);
+    await view.view.poll!();
+    await settle();
+    assert.equal(selectedName(view), 'An OpenCode title');
+    assert.deepEqual(cards(view).map((card) => card.getAttribute('aria-pressed')), ['true', 'false']);
+    assert.equal(view.byClass('empty-state').length, 0);
+  });
+
+  test('keeps a selected session that newer ones pushed out of the list', async () => {
+    const { now, answer } = changing();
+    const view = await openView(cacheView, answer);
+    now.listed = without('cc-one');
+    await reread(view);
+    assert.equal(selectedName(view), 'folder-cc-one');
+  });
+
+  test('keeps the selection while files are unread or a list read failed', async () => {
+    const { now, answer } = changing();
+    const view = await openView(cacheView, answer);
+    now.listed = without('cc-one');
+    now.empty.add('cc-one');
+    now.pendingFiles = 1;
+    await reread(view);
+    assert.equal(selectedName(view), null);
+    assert.deepEqual(cards(view).map((card) => card.getAttribute('aria-pressed')), ['false', 'false']);
+    now.pendingFiles = 0;
+    now.failed = true;
+    await reread(view);
+    assert.deepEqual(cards(view).map((card) => card.getAttribute('aria-pressed')), ['false', 'false']);
+    now.failed = false;
+    await reread(view);
+    assert.equal(selectedName(view), 'An OpenCode title');
+  });
+
   test('says that files are still unread, and does not claim that there are no events', async () => {
     const view = await openView(cacheView, empty({ pendingFiles: 2 }));
     assert.deepEqual(view.byClass('cache-scan-note').map((note) => note.textContent), ['Still reading session files. Some sessions can be missing.']);
