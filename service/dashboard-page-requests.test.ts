@@ -337,4 +337,12 @@ describe('dashboard page requests of the Dreamer and Primers tabs and the Worksp
     assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
   });
 
+  test('sends the waiting Workspaces read when its menu entry is chosen again', async () => {
+    const page = await busy();
+    await page.open('workspaces');
+    await page.open('workspaces');
+    await drain(page);
+    assert.deepEqual(sent(page, '/dashboard/workspaces'), ['/dashboard/workspaces']);
+    assert.match(page.text(), /Workspace name/);
+  });
 });

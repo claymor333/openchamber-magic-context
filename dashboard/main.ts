@@ -113,9 +113,11 @@ const load = async (returning = false): Promise<void> => {
 };
 
 const open = (id: string): void => {
+  const next = views.find((view) => view.id === id) ?? active;
   active.leave?.();
-  queue.leaveView();
-  active = views.find((view) => view.id === id) ?? active;
+  // The current view chosen again still waits for its reads. What it no longer shows is not wanted anyway.
+  if (next !== active) queue.leaveView();
+  active = next;
   content.replaceChildren(active.element);
   document.documentElement.setAttribute('data-view', active.id);
   renderMenu();
