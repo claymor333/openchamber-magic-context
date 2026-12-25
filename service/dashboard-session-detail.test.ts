@@ -250,6 +250,23 @@ describe('dashboard session detail', () => {
     assert.deepEqual([second.compartments.map((entry: any) => entry.sequence), second.hasMore], [[1], false]);
   });
 
+  test('lets other work run while it hides credentials in a long page', async () => {
+    const paths = await stores((context) => {
+      for (let n = 1; n <= 40; n += 1) {
+        insert(context, 'compartments', { id: n, session_id: 'ses_a', sequence: n, title: `t${n}`, content: 'c' });
+        insert(context, 'session_facts', { id: n, session_id: 'ses_a', category: 'c', content: `f${n}`, created_at: n, updated_at: n });
+        insert(context, 'notes', { id: n, type: 'session', status: 'active', session_id: 'ses_a', content: `n${n}`, created_at: n, updated_at: n });
+      }
+    });
+    for (const [table, read] of [['FROM compartments', readCompartments], ['FROM session_facts', readSessionFacts], ['FROM notes', readSessionNotes]] as const) {
+      const watch = watchStatements();
+      const result = await read(paths, 'ses_a').finally(watch.stop);
+      assert.equal(result.state, 'ready');
+      const after = watch.turns() - watch.calls.find((call) => call.sql.includes(table))!.turn;
+      assert.ok(after >= 3, `${table}: ${after} turns after the rows were read`);
+    }
+  });
+
   test('orders facts by category, and notes and smart notes as the dashboard does', async () => {
     const paths = await detailed();
     const facts = await readSessionFacts(paths, 'ses_one');

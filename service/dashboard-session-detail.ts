@@ -25,6 +25,8 @@ const HISTORIAN_ROWS = 200;
 const HEADING_CHARACTERS = 24;
 /** Messages whose data one statement reads. Each is parsed, and some are large. */
 const COUNT_BATCH = 25;
+/** Entries of a page between two turns of the event loop. Hiding credentials in long texts takes time. */
+const ENTRY_BATCH = 10;
 
 const answer = <T extends object>(state: ReadState, data: T, now: () => Date) =>
   ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state, ...data });
@@ -334,11 +336,12 @@ export const readSessionDetail = async (paths: Paths, sessionId: string, now = (
 // ── Compartments, facts, notes ──────────────────────────────
 
 /** A page of 100 entries. Null: this database cannot answer. */
-const pageOf = <Row, Entry>(rows: Row[] | null, entry: (row: Row) => { value: Entry; texts: (string | null)[] }) => {
+const pageOf = async <Row, Entry>(rows: Row[] | null, entry: (row: Row) => { value: Entry; texts: (string | null)[] }) => {
   if (!rows) return null;
   const budget = textBudget();
   const items: Entry[] = [];
-  for (const row of rows.slice(0, RECORD_PAGE)) {
+  for (const [index, row] of rows.slice(0, RECORD_PAGE).entries()) {
+    if (index % ENTRY_BATCH === 0) await eventLoopTurn();
     const { value, texts } = entry(row);
     if (!budget.fits(...texts)) break;
     items.push(value);
@@ -374,7 +377,7 @@ export const readCompartments = async (paths: Paths, sessionId: string, offset =
   const boundaries = (value ?? []).flatMap((row) => [stringValue(row.start_message_id), stringValue(row.end_message_id)])
     .filter((id): id is string => id !== null);
   const times = boundaries.length ? await boundaryTimes(paths.openCodeDatabase, sessionId, boundaries) : new Map<string, number>();
-  const page = pageOf(value, (row) => {
+  const page = await pageOf(value, (row) => {
     const parts = [row.title, row.content, row.p1, row.p2, row.p3, row.p4].map((text) => clipped(text));
     const [title, content, p1, p2, p3, p4] = parts.map((part) => part.text) as (string | null)[];
     const startMessageId = stringValue(row.start_message_id);
@@ -413,7 +416,7 @@ export const readSessionFacts = async (paths: Pick<Paths, 'magicContextDatabase'
       ? magicContext.prepare(`SELECT id, category, content, created_at, updated_at FROM session_facts WHERE session_id = ?
           ORDER BY category, created_at DESC, id DESC LIMIT ? OFFSET ?`).all(sessionId, RECORD_PAGE + 1, offset)
       : null);
-  const page = pageOf(value, (row) => {
+  const page = await pageOf(value, (row) => {
     const content = clipped(row.content);
     return {
       texts: [content.text],
@@ -451,7 +454,7 @@ export const readSessionNotes = async (paths: Paths, sessionId: string, options:
     : await readFrom(paths.magicContextDatabase, (magicContext) => notesReadable(magicContext)
       ? select(magicContext, "session_id = ? AND type = 'session' AND status = 'active'", [sessionId], 'DESC')
       : null);
-  const page = pageOf(value, (row) => {
+  const page = await pageOf(value, (row) => {
     const content = clipped(row.content);
     const surfaceCondition = safe(row.surface_condition);
     const readyReason = safe(row.ready_reason);
