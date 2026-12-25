@@ -307,4 +307,31 @@ describe('Claude Code and Codex in the Cache view', () => {
       assert.deepEqual([selectedName(view), view.byClass('ctx-bar').length, failures(view)], ['folder-cc-one', 2, [null, null, failure]]);
     }
   });
+
+  test('sends the next storage write only after the one before it ended, and keeps the last choice', async () => {
+    const started: string[] = [];
+    const open: Array<(error?: Error) => void> = [];
+    let stored = false;
+    const write = (name: string, value: boolean) => new Promise<void>((resolve, reject) => {
+      started.push(name);
+      open.push((error) => {
+        if (error) return reject(error);
+        stored = value;
+        resolve();
+      });
+    });
+    const kept = new (class extends Map<string, unknown> {
+      override set() { return write('set', true) as never; }
+      override delete() { return write('delete', false) as never; }
+    })();
+    const end = async (error?: Error) => { open.shift()!(error); await settle(); };
+    const view = await openView(cacheView, service(), kept);
+    for (let turn = 0; turn < 3; turn += 1) await view.click('cache-unmanaged');
+    assert.deepEqual(started, ['set'], 'the later writes wait for the first');
+    await end(new Error('HOST_ERROR'));
+    assert.deepEqual(started, ['set', 'delete'], 'a failed write does not stop the next');
+    await end();
+    await end();
+    assert.deepEqual([started, stored, pressed(view)], [['set', 'delete', 'set'], true, 'true']);
+  });
 });

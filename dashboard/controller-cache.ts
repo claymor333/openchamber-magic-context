@@ -157,6 +157,14 @@ export const cacheView: ViewFactory = (page) => {
     }
     page.render();
   };
+  // One storage write at a time, since two that are open together can end in either order.
+  let storing: Promise<unknown> = Promise.resolve();
+  /** Keeps the choice as dashboard v0.21.7 does. Where OpenChamber refuses, it lasts until the page closes. */
+  const keepUnmanaged = (on: boolean): void => {
+    storing = storing
+      .then(() => on ? page.storage.set(SHOW_UNMANAGED, true) : page.storage.delete(SHOW_UNMANAGED))
+      .catch(() => undefined);
+  };
   const refilter = (): void => {
     refiltered = true;
     sessions.reset();
@@ -178,8 +186,7 @@ export const cacheView: ViewFactory = (page) => {
     unmanaged: () => {
       chosen = true;
       unmanaged = !unmanaged;
-      // Kept as dashboard v0.21.7 keeps it. Where OpenChamber refuses, the choice lasts until the page closes.
-      void (unmanaged ? page.storage.set(SHOW_UNMANAGED, true) : page.storage.delete(SHOW_UNMANAGED)).catch(() => undefined);
+      keepUnmanaged(unmanaged);
       refilter();
     },
     subagents: () => { subagents = !subagents; refilter(); },

@@ -63,8 +63,8 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
     }),
     storage: {
       get: async (key) => { if (!kept) throw new Error('UNSUPPORTED'); return kept.get(key) as never; },
-      set: async (key, value) => { if (!kept) throw new Error('UNSUPPORTED'); kept.set(key, value); },
-      delete: async (key) => { if (!kept) throw new Error('UNSUPPORTED'); kept.delete(key); },
+      set: async (key, value) => { if (!kept) throw new Error('UNSUPPORTED'); await kept.set(key, value); },
+      delete: async (key) => { if (!kept) throw new Error('UNSUPPORTED'); await kept.delete(key); },
     },
     locale: () => 'en',
     render: () => view.render(),
