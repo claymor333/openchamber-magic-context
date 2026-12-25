@@ -12,7 +12,11 @@ import { renderProject, runTable } from './view-dreamer.js';
 export const dreamerTab: ProjectTabFactory = (page, project) => {
   const query = { project: project.identity };
   const render = () => page.render();
-  const state = createResource<Dreamer>(() => page.get('/dashboard/dreamer', query), (body) => parseDto(dreamerSchema, body), render);
+  const state = createResource<Dreamer>(() => {
+    // The schedules are read again on Refresh: a run that is opened again then reads again too.
+    forgetClosed();
+    return page.get('/dashboard/dreamer', query);
+  }, (body) => parseDto(dreamerSchema, body), render);
   const runs = createResource<DreamRuns>(() => page.get('/dashboard/dreamer/runs', query), (body) => parseDto(dreamRunsSchema, body), render);
 
   /** The run whose memory changes are open, and what was read of each run. */
@@ -25,6 +29,13 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
       details.set(run, detail);
     }
     return detail;
+  };
+  const forgetClosed = (): void => {
+    for (const [run, detail] of details) {
+      if (run === opened) continue;
+      detail.reset();
+      details.delete(run);
+    }
   };
   const toggle = (run: number): void => {
     opened = opened === run ? null : run;
@@ -105,7 +116,9 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
     label: () => copy[page.locale()].tabDreamer,
     element,
     styles: dreamerStyles,
-    resources: () => [state, runs, ...opened === null ? [] : [detailOf(opened)]],
+    // The read time line of the page takes the first one, so the data that was read longest ago goes first.
+    resources: () => [state, runs, ...opened === null ? [] : [detailOf(opened)]]
+      .sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
     render: () => {
       renderState();
       renderRuns();

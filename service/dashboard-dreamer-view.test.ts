@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { describe, mock, test } from 'node:test';
 import { projectsView } from '../dashboard/controller-projects.js';
 import type { FakeElement } from './fake-dom.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
@@ -287,6 +287,43 @@ describe('dashboard Dreamer tab', () => {
       await view.release();
       assert.match(view.text(), fails ? /Failed to load memory changes/ : /written memory/);
       assert.equal(document.activeElement, view.byFocus('run:7') as unknown, 'after the read');
+    }
+  });
+
+  test('reads the changes of a closed run again after Refresh, and never claims a newer read time than it shows', async () => {
+    mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    try {
+      let content = 'old memory';
+      let asked = 0;
+      const view = await openTab({
+        runs: () => runs([run(7, { memoryChanges: { written: 1, deleted: 0, archived: 0, merged: 0 } })]),
+        changes: () => { asked += 1; return changes({ changes: { written: [change(1, content)], archived: [], merged: [] } }); },
+      });
+      // The page shows the read time of the first resource, and Refresh reads all of them again.
+      const readAt = () => view.view.resources()[0]!.readAt!.getTime();
+      const refresh = () => Promise.all(view.view.resources().map((resource) => resource.reload()));
+      await press(rows(view)[0]!);
+      await press(rows(view)[0]!);
+
+      mock.timers.tick(60_000);
+      content = 'new memory';
+      await refresh();
+      await settle();
+      view.hold();
+      await press(rows(view)[0]!);
+      assert.doesNotMatch(view.text(), /old memory/);
+      await view.release();
+      assert.match(view.text(), /new memory/);
+      assert.equal(asked, 2);
+
+      // While Refresh runs, the schedules can arrive before the changes of the open run.
+      const shown = readAt();
+      mock.timers.tick(60_000);
+      await view.view.resources().find((resource) => resource.data && 'lease' in resource.data)!.reload();
+      assert.equal(readAt(), shown);
+      assert.match(view.text(), /new memory/);
+    } finally {
+      mock.timers.reset();
     }
   });
 

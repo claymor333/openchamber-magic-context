@@ -79,7 +79,7 @@ Memory text is read only while the tab is open. Selecting another tab or leaving
 
 The first line rates the project with a colored dot (red when an enabled task last failed, amber while a broad verification is unfinished or an enabled task never ran, green after a success, else gray), and shows **{count} on**, **{count} failed**, **per-project** or **inherited**, and the project directory, with the identity as its tooltip.
 
-Below it is one card per task of the dashboard's registry: its name, description, a dot for its last run, its schedule in words, and the time to its next run or **overdue**, or **Disabled**. A schedule that the page cannot describe with certainty shows as stored. A card shows the failure of the task's newest listed run, or else the stored error, cut after two lines with the full text in its tooltip. An unfinished broad verification shows that it resumes by itself. The dashboard's on/off switch and settings button are not here. The `evaluate-smart-notes` task is left out when the user file sets `smart_notes.enabled` to false.
+Below it is one card per task of the dashboard's registry: its name, description, a dot for its last run, its schedule in words, and the time to its next run or **overdue**, or **Disabled**. A schedule that the page cannot describe with certainty shows as stored. Schedule times are in the time zone of the host, where Magic Context runs them; **Started** in the run history is in the time zone of the browser. A card shows the failure of the task's newest listed run, or else the stored error, cut after two lines with the full text in its tooltip. An unfinished broad verification shows that it resumes by itself. The dashboard's on/off switch and settings button are not here. The `evaluate-smart-notes` task is left out when the user file sets `smart_notes.enabled` to false.
 
 **Run History** lists the last 50 runs, newest first: start, task, status, duration, output, tokens in and out (with the cache counts in the tooltip), backlog, changed memories, and detail (the progress, the skip reason, or the failure). The table scrolls sideways on a narrow page. Selecting a run that changed memories shows the written, merged, and archived ones with their categories. They are read once, and **Retry** reads them again after a failure. Older runs recorded only counts; as in the dashboard, the memories listed for them are those that changed while the run ran.
 
@@ -89,7 +89,7 @@ Differences from dashboard v0.21.7: there is no editing, and a value that the da
 
 The dashboard has a State, Lease, and Last Run banner only on its view of all projects, which v0.21.7 no longer opens, so this page does not show it.
 
-Leaving the tab or the project removes what was read from the page, and the next visit reads it again. **Refresh** reads the tasks, the runs, and the open run again.
+Leaving the tab or the project removes what was read from the page, and the next visit reads it again. **Refresh** reads the tasks, the runs, and the open run again, and forgets the changes of the runs that were closed, so that a run that is opened again reads again. The read time of the page is that of the oldest data shown.
 
 ### Primers
 
