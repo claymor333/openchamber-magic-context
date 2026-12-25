@@ -97,7 +97,7 @@ describe('Magic Context command outcomes', () => {
   test('says unavailable for a missing table, column, project, or database, never zero', async () => {
     const empty = await temporaryDatabase(`CREATE TABLE historian_runs (id INTEGER PRIMARY KEY, session_id TEXT);
       CREATE TABLE pending_ops (session_id TEXT);`);
-    const unavailable = { recomp: null, history: null, dream: null, queuedDrops: null, embedding: null };
+    const unavailable = { recomp: null, history: null, dream: null, queuedDrops: null, embedding: null, requests: null };
     assert.deepEqual(await readCommandOutcomes({ sessionId: 'ses_one', databasePath: empty }), {
       schemaVersion: 1, sessionId: 'ses_one', database: 'ready', ...unavailable,
     });

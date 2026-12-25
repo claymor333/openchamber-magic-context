@@ -138,15 +138,17 @@ export const readCommandOutcomes = async ({
   sessionId,
   databasePath,
   configurationValid = true,
+  requests = null,
   now = Date.now(),
 }: {
   sessionId: string;
   databasePath: string;
   configurationValid?: boolean;
+  requests?: CommandOutcomes['requests'];
   now?: number;
 }): Promise<CommandOutcomes> => {
   const result = (database: CommandOutcomes['database'], outcomes = unavailable()): CommandOutcomes =>
-    ({ schemaVersion: 1, sessionId, database, ...outcomes });
+    ({ schemaVersion: 1, sessionId, database, ...outcomes, requests });
   if (!configurationValid) return result('error');
   const sqlite = await loadSqlite();
   if (!sqlite) return result('unsupported');

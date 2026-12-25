@@ -135,9 +135,10 @@ export const createExtensionService = ({
         return;
       }
       activeRequests += 1;
-      void readCommandOutcomes({
+      void Promise.resolve(logTail?.refresh()).then(() => readCommandOutcomes({
         sessionId, databasePath: config.paths.magicContextDatabase, configurationValid: config.state !== 'invalid',
-      }).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
+        requests: logTail?.requests(sessionId) ?? null,
+      })).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
         reply(response, 500, { error: 'diagnostics-unavailable' });
       }).finally(() => {
         activeRequests -= 1;

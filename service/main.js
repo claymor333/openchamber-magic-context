@@ -1938,9 +1938,10 @@ var readCommandOutcomes = async ({
   sessionId,
   databasePath,
   configurationValid = true,
+  requests = null,
   now = Date.now()
 }) => {
-  const result = (database, outcomes = unavailable()) => ({ schemaVersion: 1, sessionId, database, ...outcomes });
+  const result = (database, outcomes = unavailable()) => ({ schemaVersion: 1, sessionId, database, ...outcomes, requests });
   if (!configurationValid)
     return result("error");
   const sqlite = await loadSqlite();
@@ -1980,6 +1981,8 @@ var MAX_CURSORS = 256;
 var CURSOR_TTL_MS = 10 * 60 * 1000;
 var LOG_FRESHNESS_MS = 1e4;
 var LOG_SWITCH_MS = 60000;
+var MAX_REQUEST_SESSIONS = 200;
+var REQUEST_LINE = /^\[([^\]]{1,40})\] \[rpc\] (recomp|wrapup|embed start) requested for session (ses_[A-Za-z0-9_-]{1,80})(?: \(keep \d{1,6}\))?$/;
 var logCategory = (message) => {
   const lower = message.toLowerCase();
   if (lower.startsWith("rust pass:"))
@@ -2055,6 +2058,8 @@ class MagicContextLogTailProvider {
   nonEmptyLines = 0;
   supportedEnvelopeSeen = false;
   formatGapRecorded = false;
+  scanning = null;
+  commandRequests = new Map;
   constructor(filePath, fallbacks = []) {
     this.filePath = filePath;
     this.candidates = [filePath, ...fallbacks];
@@ -2074,8 +2079,34 @@ class MagicContextLogTailProvider {
       ]
     };
   }
+  refresh(now = Date.now()) {
+    this.scanning ??= this.scan(now).finally(() => {
+      this.scanning = null;
+    });
+    return this.scanning;
+  }
+  requests(sessionId) {
+    if (this.lastGoodAt === null)
+      return null;
+    return { ...this.commandRequests.get(sessionId) ?? { recomp: null, wrapup: null, embed: null } };
+  }
+  recordRequest(line) {
+    const match = line.match(REQUEST_LINE);
+    const at = parsedTime(match?.[1]);
+    if (!match || !at)
+      return;
+    const command = match[2] === "embed start" ? "embed" : match[2];
+    const current = this.commandRequests.get(match[3]) ?? { recomp: null, wrapup: null, embed: null };
+    this.commandRequests.delete(match[3]);
+    this.commandRequests.set(match[3], { ...current, [command]: at });
+    if (this.commandRequests.size > MAX_REQUEST_SESSIONS) {
+      const oldest = this.commandRequests.keys().next().value;
+      if (oldest)
+        this.commandRequests.delete(oldest);
+    }
+  }
   async poll(cursor, now = Date.now()) {
-    await this.scan(now);
+    await this.refresh(now);
     this.expireCursors(now);
     const gaps = new Set;
     let afterSequence;
@@ -2249,6 +2280,7 @@ class MagicContextLogTailProvider {
       this.nonEmptyLines += 1;
     if (hasSupportedEnvelope(text))
       this.supportedEnvelopeSeen = true;
+    this.recordRequest(text);
     const parsed = parseMagicContextLogLine(text);
     if (!parsed)
       return;
@@ -2420,11 +2452,12 @@ var createExtensionService = ({
         return;
       }
       activeRequests += 1;
-      readCommandOutcomes({
+      Promise.resolve(logTail?.refresh()).then(() => readCommandOutcomes({
         sessionId,
         databasePath: config.paths.magicContextDatabase,
-        configurationValid: config.state !== "invalid"
-      }).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
+        configurationValid: config.state !== "invalid",
+        requests: logTail?.requests(sessionId) ?? null
+      })).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
         reply(response, 500, { error: "diagnostics-unavailable" });
       }).finally(() => {
         activeRequests -= 1;

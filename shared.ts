@@ -157,6 +157,8 @@ export const commandOutcomesSchema = z.object({
   })),
   queuedDrops: z.nullable(z.number()),
   embedding: z.nullable(z.object({ embedded: z.number(), sections: z.number() })),
+  // Times of the last command requests that the log shows. null when the log is unavailable.
+  requests: z.nullable(z.object({ recomp: z.nullable(z.string()), wrapup: z.nullable(z.string()), embed: z.nullable(z.string()) })),
 });
 export type CommandOutcomes = z.infer<typeof commandOutcomesSchema>;
 

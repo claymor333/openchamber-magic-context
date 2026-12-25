@@ -14,6 +14,7 @@ const outcomes: CommandOutcomes = {
   dream: { latest: { at: '2026-12-25T05:00:00.000Z', tasks: ['verify'], succeeded: 0, failed: 1 } },
   queuedDrops: 2,
   embedding: { embedded: 13, sections: 14 },
+  requests: null,
 };
 
 const state = (value: Partial<CommandState> = {}): CommandState => ({ sessionId: 'ses_one', outcomes, failed: false, ...value });
@@ -30,6 +31,12 @@ describe('command result view', () => {
     assert.equal(lines[3], 'Queued drops: 2');
     assert.equal(lines[4], 'Embedded sections: 13 / 14');
     assert.equal(commandLines(state(), 'en')[2]!.tone, 'error');
+  });
+
+  test('adds a line only for a command request that the log still shows', () => {
+    const lines = values(state({ outcomes: { ...outcomes, requests: { recomp: '2026-12-25T08:00:00.000Z', wrapup: null, embed: null } } }));
+    assert.equal(lines.length, 6);
+    assert.match(lines[5]!, /^Rebuild requested: /);
   });
 
   test('keeps "unavailable" and "no run yet" apart and never shows zero for either', () => {

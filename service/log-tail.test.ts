@@ -146,4 +146,25 @@ describe('bounded incremental Magic Context log provider', () => {
     assert.ok(page.gaps.includes('format-unsupported'));
     assert.equal(provider.status().capabilities.find(({ id }) => id === 'log.metadata-parser')?.state, 'partial');
   });
+
+  test('keeps only the time of each command request, per session', async () => {
+    const filePath = await temporaryLog();
+    await fs.writeFile(filePath, [
+      '[2026-12-25T08:00:00.000Z] [rpc] recomp requested for session ses_one',
+      '[2026-12-25T08:01:00.000Z] [rpc] wrapup requested for session ses_one (keep 2)',
+      '[2026-12-25T08:02:00.000Z] [rpc] embed start requested for session ses_two',
+      '[2026-12-25T08:03:00.000Z] [rpc] recomp requested for session ses_one',
+      '[2026-12-25T08:04:00.000Z] [magic-context][ses_one] someone wrote: [rpc] wrapup requested for session ses_one',
+      '',
+    ].join('\n'));
+    const provider = new MagicContextLogTailProvider(filePath);
+    assert.equal(provider.requests('ses_one'), null);
+    await Promise.all([provider.refresh(), provider.refresh()]);
+    assert.deepEqual(provider.requests('ses_one'), { recomp: '2026-12-25T08:03:00.000Z', wrapup: '2026-12-25T08:01:00.000Z', embed: null });
+    assert.deepEqual(provider.requests('ses_two'), { recomp: null, wrapup: null, embed: '2026-12-25T08:02:00.000Z' });
+    assert.deepEqual(provider.requests('ses_three'), { recomp: null, wrapup: null, embed: null });
+    const missing = new MagicContextLogTailProvider(`${filePath}.absent`);
+    await missing.refresh();
+    assert.equal(missing.requests('ses_one'), null);
+  });
 });

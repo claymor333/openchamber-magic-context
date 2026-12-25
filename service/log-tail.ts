@@ -13,6 +13,11 @@ const CURSOR_TTL_MS = 10 * 60 * 1_000;
 const LOG_FRESHNESS_MS = 10_000;
 // Two hosts can write two default logs. Stay on one until another is clearly newer.
 const LOG_SWITCH_MS = 60_000;
+const MAX_REQUEST_SESSIONS = 200;
+// The only record that a /ctx-* command ran. The whole line must match, so quoted text does not count.
+const REQUEST_LINE = /^\[([^\]]{1,40})\] \[rpc\] (recomp|wrapup|embed start) requested for session (ses_[A-Za-z0-9_-]{1,80})(?: \(keep \d{1,6}\))?$/;
+
+export type CommandRequests = { recomp: string | null; wrapup: string | null; embed: string | null };
 
 type ParsedEvent = Omit<StreamEvent, 'id'>;
 type SequencedEvent = { sequence: number; event: StreamEvent };
@@ -105,6 +110,8 @@ export class MagicContextLogTailProvider {
   private nonEmptyLines = 0;
   private supportedEnvelopeSeen = false;
   private formatGapRecorded = false;
+  private scanning: Promise<void> | null = null;
+  private readonly commandRequests = new Map<string, CommandRequests>();
 
   constructor(filePath: string, fallbacks: readonly string[] = []) {
     this.filePath = filePath;
@@ -131,8 +138,34 @@ export class MagicContextLogTailProvider {
     };
   }
 
+  /** Reads what is new in the log. Concurrent callers share one read. */
+  refresh(now = Date.now()): Promise<void> {
+    this.scanning ??= this.scan(now).finally(() => { this.scanning = null; });
+    return this.scanning;
+  }
+
+  /** The last request of each command that the read part of the log shows, or null without a log. */
+  requests(sessionId: string): CommandRequests | null {
+    if (this.lastGoodAt === null) return null;
+    return { ...(this.commandRequests.get(sessionId) ?? { recomp: null, wrapup: null, embed: null }) };
+  }
+
+  private recordRequest(line: string): void {
+    const match = line.match(REQUEST_LINE);
+    const at = parsedTime(match?.[1]);
+    if (!match || !at) return;
+    const command = match[2] === 'embed start' ? 'embed' : match[2] as 'recomp' | 'wrapup';
+    const current = this.commandRequests.get(match[3]) ?? { recomp: null, wrapup: null, embed: null };
+    this.commandRequests.delete(match[3]);
+    this.commandRequests.set(match[3], { ...current, [command]: at });
+    if (this.commandRequests.size > MAX_REQUEST_SESSIONS) {
+      const oldest = this.commandRequests.keys().next().value;
+      if (oldest) this.commandRequests.delete(oldest);
+    }
+  }
+
   async poll(cursor: string | null, now = Date.now()): Promise<FetchResult> {
-    await this.scan(now);
+    await this.refresh(now);
     this.expireCursors(now);
 
     const gaps = new Set<EventGapDto>();
@@ -302,6 +335,7 @@ export class MagicContextLogTailProvider {
     const text = content.toString('utf8');
     if (text.trim()) this.nonEmptyLines += 1;
     if (hasSupportedEnvelope(text)) this.supportedEnvelopeSeen = true;
+    this.recordRequest(text);
     const parsed = parseMagicContextLogLine(text);
     if (!parsed) return;
     const id = eventId(parsed);

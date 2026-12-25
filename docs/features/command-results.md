@@ -21,6 +21,10 @@ A failed read keeps the last good result of the session and says so. The text fo
 
 One rebuild writes one row for each pass. The service joins the passes of the latest rebuild: each earlier pass starts lower, ends where the next one begins, and is at most 30 minutes older. A rebuild is shown as running while its latest pass is under 30 minutes old and the session is still compacting.
 
+## Command requests
+
+Magic Context writes one log line when `/ctx-recomp`, `/ctx-wrapup`, or `/ctx-embed start` runs. The service keeps only the time of the last line of each command, for up to 200 sessions, in memory. The line shows that a command was requested, not how it ended. The service reads the last 256 KiB of the log when it starts and then only new text, so an older request is not shown.
+
 ## What cannot be shown
 
 - The dialog text of a command.

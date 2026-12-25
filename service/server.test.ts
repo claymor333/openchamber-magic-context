@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import os from 'node:os';
 import { createExtensionService } from './server.js';
+import { MagicContextLogTailProvider } from './log-tail.js';
 import { defaultDataPaths } from './config.js';
 
 const servers: http.Server[] = [];
@@ -99,5 +102,19 @@ describe('extension service route boundary', () => {
     const response = await fetch(`${route}?sessionId=ses_one`, { headers });
     assert.equal(response.status, 200);
     assert.equal((await response.json() as { database: string }).database, 'error');
+
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-context-requests-'));
+    const logFile = path.join(root, 'magic-context.log');
+    await fs.writeFile(logFile, '[2026-12-25T08:00:00.000Z] [rpc] recomp requested for session ses_one\n');
+    const secondPort = await freePort();
+    const second = createExtensionService({
+      port: secondPort, token, config: { paths: defaultDataPaths(root, root), state: 'default' },
+      logProvider: new MagicContextLogTailProvider(logFile),
+    });
+    servers.push(second);
+    await listen(second, secondPort);
+    const withLog = await (await fetch(`http://127.0.0.1:${secondPort}/commands?sessionId=ses_one`, { headers })).json() as { requests: unknown };
+    assert.deepEqual(withLog.requests, { recomp: '2026-12-25T08:00:00.000Z', wrapup: null, embed: null });
+    await fs.rm(root, { recursive: true, force: true });
   });
 });
