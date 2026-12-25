@@ -1,12 +1,13 @@
 // The head, the task cards, and the run history of the Dreamer tab, as in the dashboard's
 // DreamerPanel.tsx and DreamerTaskCard.tsx. The dashboard's on/off switch and settings button are not
 // here, because this page does not edit.
+import { age } from './age.js';
 import type { Locale } from '../command-view.js';
 import type { DreamRunChanges, DreamRunTaskRecord } from '../dashboard-records-shared.js';
 import type { ProjectCard } from '../dashboard-shared.js';
 import { copy, type Copy } from './copy.js';
 import {
-  dateTime, describeCron, distance, duration, enabled, failed, latestFailure, projectLight, resumable, taskDetail, taskLight, TASKS,
+  dateTime, describeCron, duration, enabled, failed, latestFailure, projectLight, resumable, taskDetail, taskLight, TASKS,
   type DreamProject, type DreamRun, type DreamTask, type Light,
 } from './dreamer-rules.js';
 import { append, button, fill, node } from './dom.js';
@@ -81,7 +82,7 @@ const taskCard = (task: DreamTask, runs: DreamRun[], locale: Locale): HTMLElemen
     foot.append(node('span', '', describeCron(task.schedule!, locale)));
     if (task.nextDueAt) {
       const at = Date.parse(task.nextDueAt);
-      foot.append(node('span', 'dreamer-task-card-next', `· ${at > Date.now() ? distance(at, locale) : t.dreamerOverdue}`));
+      foot.append(node('span', 'dreamer-task-card-next', `· ${at > Date.now() ? age(task.nextDueAt, locale) : t.dreamerOverdue}`));
     }
   }
 

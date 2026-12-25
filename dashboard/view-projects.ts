@@ -1,7 +1,8 @@
 import type { Locale } from '../command-view.js';
 import type { ProjectCard, Projects } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, fill, node, relativeTime, replaceKeepingFocus } from './dom.js';
+import { age } from './age.js';
+import { append, button, fill, node, replaceKeepingFocus } from './dom.js';
 
 type ProjectData = Pick<Projects, 'cards' | 'truncated'>;
 
@@ -24,7 +25,7 @@ export const renderProjects = (container: HTMLElement, data: ProjectData, query:
       append(node('div', 'mc-stats'),
         node('span', '', fill(t.sessionCount, { count: number(card.sessions) })),
         node('span', '', fill(t.memoryCount, { count: number(card.memories) }))),
-      node('div', 'mc-meta', card.lastActivity ? fill(t.lastActive, { age: relativeTime(card.lastActivity, locale) }) : t.noActivity));
+      node('div', 'mc-meta', card.lastActivity ? fill(t.lastActive, { age: age(card.lastActivity, locale) }) : t.noActivity));
     item.setAttribute('title', card.path || card.identity);
     if (onOpen) {
       // One button over the whole card, so the card opens the project and its text stays text.

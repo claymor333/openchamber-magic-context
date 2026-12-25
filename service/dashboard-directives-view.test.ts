@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { renderDirectives } from '../dashboard/view-directives.js';
-import { relativeTime } from '../dashboard/dom.js';
+import { age } from '../dashboard/age.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
 beforeEach(() => installFakeDocument());
@@ -61,10 +61,21 @@ describe('dashboard user directives page', () => {
 describe('dashboard ages', () => {
   test('count whole units, as dashboard v0.21.7 does', () => {
     const now = Date.parse('2026-12-25T12:00:00Z');
-    const age = (hours: number) => relativeTime(new Date(now - hours * 3_600_000).toISOString(), 'en', now);
-    assert.equal(age(60), '2 days ago');
-    assert.equal(age(90), '3 days ago');
-    assert.equal(age(1.75), '1 hr. ago');
-    assert.equal(age(-60), 'in 2 days');
+    const after = (hours: number) => age(new Date(now - hours * 3_600_000).toISOString(), 'en', now);
+    assert.equal(after(60), '2d ago');
+    assert.equal(after(90), '3d ago');
+    assert.equal(after(1.75), '1h ago');
+    assert.equal(after(-60), 'in 2d');
+  });
+
+  test('are written on User Directives in the short form of the other pages', () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const page = render({
+      ...data,
+      memories: [{ ...memory(1, 'active', 'first'), promotedAt: ago(60), createdAt: ago(90) }],
+      candidates: [{ ...data.candidates[0]!, createdAt: ago(2) }],
+    } as unknown as typeof data);
+    assert.match(page.text, /promoted 2d ago 3d ago/);
+    assert.match(page.text, /2h ago/);
   });
 });

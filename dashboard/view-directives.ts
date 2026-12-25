@@ -1,7 +1,8 @@
 import type { Locale } from '../command-view.js';
 import type { Directives } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, fill, node, relativeTime, replaceKeepingFocus } from './dom.js';
+import { age } from './age.js';
+import { append, fill, node, replaceKeepingFocus } from './dom.js';
 import { filterSelect } from './filter-select.js';
 
 export type DirectiveFilter = 'all' | 'active' | 'dismissed';
@@ -53,9 +54,9 @@ export const renderDirectives = (
       title(memory.id, memory.content),
       meta(
         node('span', `pill ${color}`, status),
-        part(memory.promotedAt && fill(t.promoted, { age: relativeTime(memory.promotedAt, locale) })),
+        part(memory.promotedAt && fill(t.promoted, { age: age(memory.promotedAt, locale) })),
         part(memory.sourceCandidateIds.length ? fill(t.fromCandidates, { ids: memory.sourceCandidateIds.join(', ') }) : null, 'muted'),
-        part(memory.createdAt && relativeTime(memory.createdAt, locale)),
+        part(memory.createdAt && age(memory.createdAt, locale)),
       )));
   }
   if (!shown.length) list.append(empty('👤', t.noDirectives));
@@ -71,7 +72,7 @@ export const renderDirectives = (
         node('span', 'pill blue', t.statusCandidate),
         sessionPart(candidate.sessionId, t.session),
         part(range && fill(t.compartmentRange, { range }), 'muted'),
-        part(candidate.createdAt && relativeTime(candidate.createdAt, locale)),
+        part(candidate.createdAt && age(candidate.createdAt, locale)),
       )));
   }
   if (!data.candidates) candidates.append(node('p', 'note', t.candidatesUnavailable));

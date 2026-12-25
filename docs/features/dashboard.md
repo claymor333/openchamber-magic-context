@@ -15,7 +15,7 @@ The page shows one view at a time and reads only that view. **Refresh** reads it
 
 The status bar says when the view was read. For an opened session, it is the time of the oldest data on screen. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
 
-All stored text is inserted as text, so markup in it stays visible and does nothing. Interface text follows the OpenChamber language.
+All stored text is inserted as text, so markup in it stays visible and does nothing. Interface text follows the OpenChamber language. Ages on every page are written as the dashboard writes them: whole units, rounded down, such as **10m ago**, **yesterday**, or **in 5h**; other languages use their own narrow form.
 
 ## Projects
 
@@ -47,7 +47,7 @@ A project page has a back button, which returns the keyboard focus to the projec
 
 ### Sessions
 
-The list shows the project's OpenCode sessions, newest activity first: the harness badge, the title (or the start of the ID, when there is none), a **subagent** badge, the project name, and the time of the last activity. Ages on the project page are written as the dashboard writes them: whole units, rounded down, such as **10m ago** or **yesterday**. Archived sessions are left out.
+The list shows the project's OpenCode sessions, newest activity first: the harness badge, the title (or the start of the ID, when there is none), a **subagent** badge, the project name, and the time of the last activity. Archived sessions are left out.
 
 The controls are a search over title, project name, and ID, which starts 300 ms after the last key and takes up to 200 characters; a harness menu (**All**, **OpenCode**, **OpenCode 2**); and **Subagents**, which adds subagent sessions. The dashboard also offers Pi and OMP, which this page does not read. The list loads 50 sessions, and the next 50 when its end comes into view. **Refresh** starts again with the first 50. Credentials in titles are hidden, and the search looks only at the hidden form.
 
@@ -164,7 +164,7 @@ The settings table is `service/config-settings.ts`. After a Magic Context upgrad
 
 The page looks like the **User Memories** page of the Magic Context dashboard v0.21.7: the two counts, a status picker (All status, Active, Dismissed), the **Stable User Memories**, and the **Candidates**. Both are the global directives that Magic Context learned about the user (`user_memories` and `user_memory_candidates`), newest first.
 
-A memory card shows its number, the full text, its status, when it was promoted, its source candidate IDs, and its age. A candidate card shows its number, the full text, the first eight characters of its session ID with the whole ID in the tooltip, its compartment range, and its age. Ages follow the OpenChamber language.
+A memory card shows its number, the full text, its status, when it was promoted, its source candidate IDs, and its age. A candidate card shows its number, the full text, the first eight characters of its session ID with the whole ID in the tooltip, its compartment range, and its age.
 
 Differences from the dashboard:
 

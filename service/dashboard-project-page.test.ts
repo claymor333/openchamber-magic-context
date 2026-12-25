@@ -35,6 +35,12 @@ describe('dashboard project page', () => {
     assert.equal(view.view.resources().length, 1);
   });
 
+  test('writes the age of a project card in the short form of the other pages', async () => {
+    const lastActivity = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const view = await openView(projectsView, (ask) => ask.path === '/dashboard/projects' ? { ...envelope, cards: [{ ...card, lastActivity }], truncated: false } : answer(ask));
+    assert.match(view.text(), /Active 3h ago/);
+  });
+
   test('goes back to the projects with the back button', async () => {
     const view = await openView(projectsView, answer);
     await view.click('project:git:abc1234');

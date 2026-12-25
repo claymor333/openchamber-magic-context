@@ -88,25 +88,6 @@ export const describeCron = (cron: string, locale: Locale): string => {
 
 // ── Times ───────────────────────────────────────────────────
 
-/** "5h ago" or "in 5h", always rounded down, as the dashboard counts. */
-export const distance = (at: number, locale: Locale, now = Date.now()): string => {
-  const difference = now - at;
-  const seconds = Math.floor(Math.abs(difference) / 1_000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  const [count, unit] = days > 0 ? [days, 'day'] as const : hours > 0 ? [hours, 'hour'] as const
-    : minutes > 0 ? [minutes, 'minute'] as const : [seconds, 'second'] as const;
-  const yesterday = difference >= 0 && days === 1;
-  if (locale !== 'en') {
-    return new Intl.RelativeTimeFormat(locale, { numeric: yesterday ? 'auto' : 'always', style: 'short' }).format(difference < 0 ? count : -count, unit);
-  }
-  if (yesterday) return 'yesterday';
-  const short = `${count}${unit[0]}`;
-  return difference < 0 ? `in ${short}` : `${short} ago`;
-};
-
-/** `Dec 25 17:20`, as the dashboard writes it. */
 export const dateTime = (value: string | null): string => {
   if (!value) return '—';
   const date = new Date(value);
