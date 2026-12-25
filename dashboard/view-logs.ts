@@ -1,7 +1,7 @@
 import type { Locale } from '../command-view.js';
 import type { LogEntry, Logs } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, fill, node } from './dom.js';
+import { append, button, fill, node } from './dom.js';
 
 const MAX_ENTRIES = 500;
 
@@ -125,4 +125,60 @@ export const renderLogEntries = (entries: LogEntry[], locale: Locale, path = '')
 export const logCaption = (shown: number, total: number, locale: Locale): string => {
   const number = new Intl.NumberFormat(locale);
   return fill(copy[locale].logShown, { count: number.format(shown), total: number.format(total) });
+};
+
+/**
+ * The line above the list: how many entries show, and how many log files were read. The paths
+ * are in a tooltip that opens under the pointer, on the keyboard and on a tap. The line is made
+ * once, so that a refresh does not close it.
+ */
+export const logCaptionLine = (): { element: HTMLElement; update: (shown: number, total: number, path: string | null, locale: Locale) => void } => {
+  const element = node('div', 'mc-log-caption');
+  const count = node('span', 'mc-log-count');
+  const wrap = node('span', 'mc-log-files-wrap');
+  const box = node('span', 'mc-log-tooltip');
+  box.setAttribute('role', 'tooltip');
+  box.setAttribute('id', 'mc-log-file-paths');
+  // A tap also brings the pointer and the focus, so a click has to say whether it stays open.
+  const open = { pinned: false, pointer: false, focus: false };
+  const draw = (): void => { box.hidden = !(open.pinned || open.pointer || open.focus); };
+  const close = (): void => {
+    Object.assign(open, { pinned: false, pointer: false, focus: false });
+    draw();
+    document.removeEventListener?.('mousedown', outside);
+  };
+  const outside = (event: Event): void => {
+    if (!wrap.contains(event.target as Node)) close();
+  };
+  const toggle = button('mc-log-files-button', '', 'logs-files', () => {
+    if (open.pinned) return close();
+    open.pinned = true;
+    draw();
+    document.addEventListener?.('mousedown', outside);
+  });
+  toggle.setAttribute('aria-describedby', 'mc-log-file-paths');
+  toggle.addEventListener('focus', () => { open.focus = true; draw(); });
+  toggle.addEventListener('blur', () => { open.focus = false; draw(); });
+  wrap.addEventListener('mouseenter', () => { open.pointer = true; draw(); });
+  wrap.addEventListener('mouseleave', () => { open.pointer = false; draw(); });
+  wrap.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Escape') close(); });
+  draw();
+  append(element, count, append(wrap, toggle, box));
+
+  let listed: string | null = null;
+  return {
+    element,
+    update: (shown, total, path, locale) => {
+      const t = copy[locale];
+      const files = path ? path.split(' · ') : [];
+      element.hidden = path === null;
+      count.textContent = logCaption(shown, total, locale);
+      wrap.hidden = !files.length;
+      toggle.textContent = fill(files.length === 1 ? t.logFileOne : t.logFileMany, { count: new Intl.NumberFormat(locale).format(files.length) });
+      if (path !== listed) {
+        listed = path;
+        box.replaceChildren(...files.map((file) => node('span', 'mc-log-path', file)));
+      }
+    },
+  };
 };

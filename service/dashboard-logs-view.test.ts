@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, test } from 'node:test';
 import { logCacheRatio, logStamp, renderLogEntries } from '../dashboard/view-logs.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
+import { openPage } from './dashboard-page-harness.js';
 
 beforeEach(() => installFakeDocument());
 
@@ -43,5 +44,59 @@ describe('dashboard log rows', () => {
     const empty = renderLogEntries([], 'en', '/tmp/mc.log')[0] as unknown as FakeElement;
     assert.match(empty.text, /No log entries found Log files: \/tmp\/mc\.log/);
     assert.equal(empty.getAttribute('data-entry'), null);
+  });
+});
+
+describe('the line above the log list', () => {
+  let page: Awaited<ReturnType<typeof openPage>>;
+  afterEach(() => page.close());
+
+  const files = ['/tmp/oc/magic-context.log', '/tmp/pi/magic-context.log', '/tmp/magic-context.log'];
+  const entry = (id: number) => ({ id, key: String(id), at: null, level: null, session: null, component: 'general', text: `line ${id}`, truncated: false });
+  const opened = async () => {
+    page = await openPage();
+    page.answers['/dashboard/logs'] = { schemaVersion: 1, observedAt: '2026-01-01T00:00:00.000Z', state: 'ready',
+      path: files.join(' · '), cursor: '1', reset: false, skipped: false, entries: [entry(1), entry(2)] };
+    await page.start();
+    await page.open('logs');
+  };
+  const one = (name: string) => (page.root.find((element) => element.className.split(' ').includes(name)) as FakeElement);
+
+  test('is short: how many entries show, and how many log files were read', async () => {
+    await opened();
+    assert.equal(one('mc-log-count').textContent, '2 of 2 entries');
+    assert.equal(one('mc-log-files-button').textContent, '3 log files');
+    assert.equal(one('mc-log-tooltip').hidden, true);
+  });
+
+  test('shows the paths on a tap, on the keyboard and under the pointer', async () => {
+    await opened();
+    const box = one('mc-log-tooltip');
+    const toggle = one('mc-log-files-button');
+    const wrap = one('mc-log-files-wrap');
+    assert.equal(box.getAttribute('role'), 'tooltip');
+    assert.equal(toggle.getAttribute('aria-describedby'), box.getAttribute('id'));
+    assert.deepEqual(box.children.map((child) => child.textContent), files);
+    // A tap brings the pointer, the focus and a click; the next tap closes it.
+    wrap.emit('mouseenter');
+    toggle.emit('focus');
+    toggle.emit('click');
+    assert.equal(box.hidden, false);
+    await page.wait(3_000);
+    assert.equal(box.hidden, false, 'a refresh keeps it open');
+    toggle.emit('click');
+    assert.equal(box.hidden, true);
+    toggle.emit('focus');
+    assert.equal(box.hidden, false);
+    wrap.emit('keydown', { key: 'Escape', preventDefault: () => undefined });
+    assert.equal(box.hidden, true);
+    toggle.emit('blur');
+    toggle.emit('focus');
+    toggle.emit('blur');
+    assert.equal(box.hidden, true);
+    wrap.emit('mouseenter');
+    assert.equal(box.hidden, false);
+    wrap.emit('mouseleave');
+    assert.equal(box.hidden, true);
   });
 });
