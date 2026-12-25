@@ -24,6 +24,8 @@ export type View = {
 export type Page = {
   get: (path: string, query?: Record<string, string>) => Promise<{ status: number; body: string }>;
   locale: () => Locale;
+  /** Has the host open a web page. */
+  openUrl: (url: string) => void;
   /** Draws the open view again, with its read time. */
   render: () => void;
   /** Reads everything that a view shows now. */

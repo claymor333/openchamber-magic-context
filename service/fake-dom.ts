@@ -30,6 +30,10 @@ export class FakeElement {
     return this.attributes.get(name) ?? null;
   }
 
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
   focus(): void {
     Object.assign((globalThis as unknown as { document: object }).document, { activeElement: this });
   }

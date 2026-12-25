@@ -62,6 +62,7 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
     }),
     locale: () => 'en',
     render: () => view.render(),
+    openUrl: () => undefined,
     load: async (target) => { await Promise.all(target.resources().map((resource) => resource.reload())); },
   };
   view = factory(page);

@@ -95,11 +95,13 @@ Layout, styles, labels, icons, formats, and rules are copied from the dashboard,
 
 ## Config
 
-**User** shows the user's `~/.config/cortexkit/magic-context.jsonc`. **Projects** lists the project directories that have `.cortexkit/magic-context.jsonc` and shows what each file sets. It is a key and value list under the eight headings of the Magic Context dashboard. A row's description opens when the row is selected. Descriptions come from Magic Context and are in English.
+The page looks like the **Configuration** page of the Magic Context dashboard v0.21.7, without its editing. **User Config** shows the user's `~/.config/cortexkit/magic-context.jsonc`: its path, **Show config keys**, and the numbered section index of the dashboard (General, Context window, History, Memory & search, Background models, Dreamer schedule, Prompt surface, Smart notes, Advanced), with one section on screen. **Project Configs** lists the project directories that have a config file as cards; a card opens that project's settings, and **Back to projects** returns.
+
+Each setting shows its name, its description, and its value as a control that cannot be changed: a switch for a true or false value, a box for any other. **default**, **not set**, **set, hidden**, and **unknown setting, value hidden** mark the other cases. **Restart** and **Reload / restart** mark the settings that the dashboard marks. Names and descriptions come from the dashboard, else from the Magic Context schema, and are in English. A **?** beside a setting opens the dashboard's help text with a **Read more** link to the Magic Context documentation, which OpenChamber opens. **Protected Tools** has the dashboard's **Example and caveats**. No **Live** badge is shown: the v0.21.7 source has one, but no page of the dashboard draws it.
 
 As Magic Context does, both read `magic-context.json` when there is no `magic-context.jsonc`, and the user file is looked for under `XDG_CONFIG_HOME` when that is an absolute path. The older config places that Magic Context still reads before it moves them are not read here.
 
-The User list has every setting of the Magic Context 0.49.167 schema: the value from the file, or **default** with the built-in default, or **not set**. A project list has only what its file sets. The page has no form and no raw file view.
+The user page has every setting of the Magic Context 0.49.167 schema: the value from the file, or **default** with the built-in default, or **not set**. A project page has only what its file sets, and only the sections that have a setting. There is no Raw JSONC view, no Save, and no model picker.
 
 The service parses each file and sends only settings:
 
@@ -111,6 +113,8 @@ The service parses each file and sends only settings:
 - Other text goes through credential redaction.
 
 A file that cannot be parsed, or is larger than 256 KiB, shows that and nothing else. A project file is not read when it or its `.cortexkit` folder is a symbolic link. The user's own file may be a link.
+
+Other differences from the dashboard: lists, per-model tables, and the Dreamer task schedules show as settings with their keys and values, without the dashboard's tables and harness tabs. The page also lists the settings that the dashboard leaves to its raw view.
 
 The settings table is `service/config-settings.ts`. After a Magic Context upgrade, generate it again with `node scripts/generate-config-settings.mjs <magic-context.schema.json> <version>`. Until then, a new setting shows as unknown.
 

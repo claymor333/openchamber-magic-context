@@ -23,11 +23,11 @@ const MAX_DEPTH = 12;
 // Everything that no rule names is under Advanced.
 const GROUPS: Array<[ConfigGroupId, string[]]> = [
   ['schedule', ['dreamer.tasks', 'dreamer.disable', 'dreamer.inject_docs']],
-  ['general', ['enabled', 'allow_home_project', 'language', 'toast_duration_ms', 'auto_update', 'profile', 'profiles', 'transform_mode']],
+  ['general', ['enabled', 'allow_home_project', 'language', 'toast_duration_ms', 'profile', 'profiles', 'transform_mode']],
   ['context', ['cache_ttl', 'output_reserve', 'models', 'execute_threshold_percentage', 'execute_threshold_tokens', 'protected_tokens',
-    'protected_tags', 'protected_tools', 'keep_reasoning_tokens', 'clear_reasoning_age', 'smart_drops']],
-  ['history', ['history_budget_percentage', 'historian_timeout_ms', 'commit_cluster_trigger', 'caveman_text_compression', 'compaction']],
-  ['memory', ['memory', 'mural', 'embedding', 'rerank', 'shadow_embedding', 'smart_notes', 'temporal_awareness']],
+    'protected_tags', 'protected_tools', 'keep_reasoning_tokens', 'clear_reasoning_age', 'smart_drops', 'compaction']],
+  ['history', ['history_budget_percentage', 'historian_timeout_ms', 'commit_cluster_trigger', 'caveman_text_compression', 'temporal_awareness']],
+  ['memory', ['memory', 'mural', 'embedding', 'rerank', 'shadow_embedding', 'smart_notes']],
   ['models', ['historian', 'dreamer']],
   ['prompt', ['prompt_surface', 'system_prompt_injection']],
 ];
