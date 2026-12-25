@@ -130,6 +130,14 @@ export const tableColumns = (database: DatabaseSyncType, table: string): Set<str
   return names;
 };
 
+// Dismissed notes and project-wide smart notes are not the notes of a session.
+const sessionNoteCount = (database: DatabaseSyncType, sessionId: string | null): number | null => {
+  const columns = tableColumns(database, 'notes');
+  if (!sessionId || !['session_id', 'type', 'status'].every((column) => columns.has(column))) return null;
+  const row = database.prepare("SELECT COUNT(*) AS count FROM notes WHERE session_id = ? AND type = 'session' AND status = 'active'").get(sessionId);
+  return finiteNumber(row?.count);
+};
+
 const countRows = (database: DatabaseSyncType, table: string, sessionId: string | null): number | null => {
   const columns = tableColumns(database, table);
   if (!columns.size) return null;
@@ -227,7 +235,7 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
       compartments: tables.has('compartments') ? countRows(database, 'compartments', sessionId) : null,
       memories: tables.has('memories') ? countRows(database, 'memories', sessionId) : null,
       pendingOps: tables.has('pending_ops') ? countRows(database, 'pending_ops', sessionId) : null,
-      sessionNotes: tables.has('notes') ? countRows(database, 'notes', sessionId) : null,
+      sessionNotes: sessionNoteCount(database, sessionId),
     };
     const context = usageFromContextDb(database, sessionId);
     const saved = savedFromContextDb(database, sessionId);

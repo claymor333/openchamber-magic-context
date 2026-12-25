@@ -46,7 +46,7 @@ const createDatabases = (root: string): FixtureDatabasePaths => {
     CREATE TABLE compartments (id TEXT, session_id TEXT);
     CREATE TABLE memories (id TEXT, session_id TEXT, deleted_at TEXT);
     CREATE TABLE pending_ops (id TEXT, session_id TEXT);
-    CREATE TABLE notes (id TEXT, session_id TEXT);
+    CREATE TABLE notes (id TEXT, session_id TEXT, type TEXT, status TEXT);
     CREATE TABLE transform_decisions (
       session_id TEXT, harness TEXT, message_id TEXT, decision TEXT,
       materialize_reason TEXT, emergency INTEGER
@@ -56,7 +56,7 @@ const createDatabases = (root: string): FixtureDatabasePaths => {
   contextDb.prepare('INSERT INTO compartments VALUES (?, ?)').run('compartment-1', 'ses_fixture');
   contextDb.prepare('INSERT INTO memories VALUES (?, ?, ?)').run('memory-1', 'ses_fixture', null);
   contextDb.prepare('INSERT INTO pending_ops VALUES (?, ?)').run('op-1', 'ses_fixture');
-  contextDb.prepare('INSERT INTO notes VALUES (?, ?)').run('note-1', 'ses_fixture');
+  contextDb.prepare('INSERT INTO notes VALUES (?, ?, ?, ?)').run('note-1', 'ses_fixture', 'session', 'active');
   contextDb.prepare('INSERT INTO transform_decisions VALUES (?, ?, ?, ?, ?, ?)')
     .run('ses_fixture', 'opencode', 'message-1', 'materialize', 'context threshold', 0);
   contextDb.close();
@@ -232,6 +232,19 @@ describe('read-only database providers and normalized snapshots', () => {
       rpc.closeAllConnections();
       await new Promise<void>((resolve) => rpc.close(() => resolve()));
     }
+  });
+
+  test('counts only the active session notes of the session', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    const db = new DatabaseSync(databases.magicContext);
+    db.exec(`INSERT INTO notes VALUES ('note-2', 'ses_fixture', 'session', 'dismissed'), ('note-3', 'ses_fixture', 'smart', 'active'),
+      ('note-4', 'ses_other', 'session', 'active')`);
+    db.close();
+    const result = await readDatabaseProviders({ sessionId: 'ses_fixture', paths: fixtureDataPaths(root, databases) });
+    assert.equal(result.database.magicContext.counts?.sessionNotes, 1);
+    const noSession = await readDatabaseProviders({ sessionId: null, paths: fixtureDataPaths(root, databases) });
+    assert.equal(noSession.database.magicContext.counts?.sessionNotes, null);
   });
 
   test('does not return other sessions cache events when no session is selected', async () => {
