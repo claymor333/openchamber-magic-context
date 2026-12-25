@@ -48,7 +48,7 @@ const named = (view: Awaited<ReturnType<typeof openMemories>>) => view.byClass('
 describe('dashboard memories', () => {
   test('reads the counts and then each category of the project, and only with the tab open', async () => {
     const view = await openMemories();
-    assert.deepEqual(view.byClass('project-tab').map((tab) => tab.textContent), ['Sessions', 'Memories', 'Dreamer']);
+    assert.deepEqual(view.byClass('project-tab').map((tab) => tab.textContent), ['Sessions', 'Memories', 'Dreamer', 'Primers']);
     assert.deepEqual(view.asked().filter((ask) => ask.path.startsWith('/dashboard/memories') && !ask.path.endsWith('/mural')), [
       { path: '/dashboard/memories/stats', query: { project: 'git:abc1234', status: 'live' } },
       { path: '/dashboard/memories', query: { project: 'git:abc1234', category: 'CONSTRAINTS', status: 'live', offset: '0' } },

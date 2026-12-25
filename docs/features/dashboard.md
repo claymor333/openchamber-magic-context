@@ -43,7 +43,7 @@ The dashboard's page also creates, renames, and deletes workspaces, adds and rem
 
 ## Project page
 
-A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar with **Sessions**, **Memories**, and **Dreamer**. The dashboard also has a Primers tab there. As in the dashboard, opening another view, or this view again, goes back to the cards.
+A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar with **Sessions**, **Memories**, **Dreamer**, and **Primers**. As in the dashboard, opening another view, or this view again, goes back to the cards.
 
 ### Sessions
 
@@ -90,6 +90,12 @@ Differences from dashboard v0.21.7: there is no editing, and a value that the da
 The dashboard has a State, Lease, and Last Run banner only on its view of all projects, which v0.21.7 no longer opens, so this page does not show it.
 
 Leaving the tab or the project removes what was read from the page, and the next visit reads it again. **Refresh** reads the tasks, the runs, and the open run again.
+
+### Primers
+
+**Promoted** lists the project's primers, by status and then by the last time the question recurred, newest first. A card has the question, the status, the support count, the dates **seen** and **refreshed** (or **never**), and the answer, or **Answer not synthesized yet.** **Candidates** lists the questions that wait to recur, newest first: the question, the date it was observed, the session ID (cut, with the whole ID in the tooltip), and the compartment range, which, as in the dashboard, is left out when it starts at 0. Both lists show their count, and say when they are empty. A list that could not be read says so and has no count. The tab has no controls.
+
+Leaving the tab or the project removes what was read from the page, and the next visit reads it again.
 
 ## Cache
 
@@ -189,6 +195,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Messages | pages of 50, 500 characters each. |
 | Compartments, facts, notes | pages of 100, at most 2,000 of each; 16,000 characters per text. |
 | Dreamer | the last 50 runs, 100 tasks per run, and 4,000 characters per error or progress text; 500 memories per group of changes. |
+| Primers | 200 promoted primers and 200 candidates. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |
@@ -197,7 +204,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 
 ## Credential redaction
 
-The service removes credentials from every text before it sends it to the page: memory and directive text, session titles, Dreamer errors and progress, configuration strings, and log messages. Search looks only at the redacted text.
+The service removes credentials from every text before it sends it to the page: memory and directive text, session titles, Dreamer errors and progress, primers and candidate questions, configuration strings, and log messages. Search looks only at the redacted text.
 
 `service/redaction.ts` ports the rules that Magic Context applies when it writes its log, and adds these:
 

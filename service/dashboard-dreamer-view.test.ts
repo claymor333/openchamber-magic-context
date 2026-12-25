@@ -145,8 +145,7 @@ describe('dashboard Dreamer tab', () => {
 
   test('has no switch, gear, or other control that does nothing', async () => {
     const view = await openTab({ dreamer: () => dreamer([project([task('verify', { schedule: '0 3 * * *' })])]) });
-    assert.deepEqual(view.byTag('button').map((element) => element.getAttribute('data-focus')), ['project-back', 'project-tab:sessions', 'project-tab:memories', 'project-tab:dreamer']
-      .concat(view.byFocus('project-tab:primers') ? ['project-tab:primers'] : []));
+    assert.deepEqual(view.byTag('button').map((element) => element.getAttribute('data-focus')), ['project-back', 'project-tab:sessions', 'project-tab:memories', 'project-tab:dreamer', 'project-tab:primers']);
     assert.equal(view.byTag('input').length + view.byTag('select').length, 0);
   });
 
