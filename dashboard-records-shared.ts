@@ -1,0 +1,221 @@
+// Data of the Memories, Dreamer, Primers, and Workspaces views. The page checks every answer against
+// these shapes. A null list or number means that it could not be read, never that there is none.
+import * as z from 'zod/mini';
+import { configFileStateSchema, readStateSchema } from './dashboard-shared.js';
+
+const envelope = { schemaVersion: z.literal(1), observedAt: z.string(), state: readStateSchema };
+const count = z.nullable(z.number());
+const text = z.nullable(z.string());
+
+const memorySchema = z.object({
+  id: z.number(),
+  project: z.string(),
+  category: z.string(),
+  content: z.string(),
+  status: z.string(),
+  sourceType: text,
+  seenCount: count,
+  retrievalCount: count,
+  firstSeenAt: text,
+  createdAt: text,
+  updatedAt: text,
+  lastSeenAt: text,
+  mergedFrom: z.array(z.number()),
+  importance: count,
+  scope: text,
+  shareable: z.nullable(z.boolean()),
+  hasEmbedding: z.nullable(z.boolean()),
+  // The member of the selected workspace that owns the memory. Null without a workspace filter.
+  sourceName: text,
+});
+export type MemoryRecord = z.infer<typeof memorySchema>;
+
+export const memoriesSchema = z.object({
+  ...envelope,
+  memories: z.nullable(z.array(memorySchema)),
+  offset: z.number(),
+  hasMore: z.boolean(),
+  truncated: z.boolean(),
+});
+export type Memories = z.infer<typeof memoriesSchema>;
+
+export const memoryStatsSchema = z.object({
+  ...envelope,
+  stats: z.nullable(z.object({
+    total: z.number(),
+    active: z.number(),
+    permanent: z.number(),
+    archived: z.number(),
+    withEmbeddings: count,
+    // Archived memories are not counted here.
+    categories: z.array(z.object({ category: z.string(), count: z.number() })),
+  })),
+});
+export type MemoryStats = z.infer<typeof memoryStatsSchema>;
+
+export const memoryProjectsSchema = z.object({
+  ...envelope,
+  projects: z.nullable(z.array(z.object({ identity: z.string(), name: z.string(), path: z.string() }))),
+  truncated: z.boolean(),
+});
+export type MemoryProjects = z.infer<typeof memoryProjectsSchema>;
+
+export const muralSchema = z.object({
+  ...envelope,
+  // Null with state `ready`: the project has no mural.
+  mural: z.nullable(z.object({
+    renderedAt: text,
+    tokenEstimate: z.number(),
+    width: count,
+    height: count,
+    byteLength: z.number(),
+    // Base64 of a PNG. It is image data, to be shown only as an image source.
+    png: text,
+    withheld: z.nullable(z.enum(['too_large', 'not_png', 'hidden_secret', 'unchecked'])),
+  })),
+});
+export type Mural = z.infer<typeof muralSchema>;
+
+const dreamTaskStateSchema = z.object({
+  task: z.string(),
+  // Empty: the task is off. Null: the configuration could not be read.
+  schedule: text,
+  lastRunAt: text,
+  nextDueAt: text,
+  lastStatus: text,
+  lastError: text,
+  retryCount: z.number(),
+});
+
+export const dreamerSchema = z.object({
+  ...envelope,
+  // `holder` null: no lease is recorded. The whole object null: the table could not be read.
+  lease: z.nullable(z.object({ holder: text, lastRunAt: text })),
+  userConfig: configFileStateSchema,
+  projects: z.nullable(z.array(z.object({
+    identity: z.string(),
+    name: z.string(),
+    configState: configFileStateSchema,
+    hasProjectConfig: z.boolean(),
+    tasks: z.array(dreamTaskStateSchema),
+  }))),
+  truncated: z.boolean(),
+});
+export type Dreamer = z.infer<typeof dreamerSchema>;
+
+const dreamRunTaskSchema = z.object({
+  name: z.string(),
+  durationMs: count,
+  resultChars: count,
+  status: text,
+  skipReason: text,
+  error: text,
+  progress: text,
+  failure: z.nullable(z.object({
+    failureClass: text,
+    modelAttempted: text,
+    providerError: text,
+    timeoutMs: count,
+    refusalReason: text,
+  })),
+  backlog: z.nullable(z.object({
+    pendingAtStart: count,
+    totalAtStart: count,
+    pendingAtEnd: count,
+    totalAtEnd: count,
+    processed: count,
+  })),
+  tokens: z.nullable(z.object({
+    total: z.number(),
+    input: z.number(),
+    output: z.number(),
+    cacheRead: z.number(),
+    cacheWrite: z.number(),
+  })),
+});
+export type DreamRunTaskRecord = z.infer<typeof dreamRunTaskSchema>;
+
+export const dreamRunsSchema = z.object({
+  ...envelope,
+  runs: z.nullable(z.array(z.object({
+    id: z.number(),
+    identity: z.string(),
+    projectName: z.string(),
+    startedAt: text,
+    finishedAt: text,
+    durationMs: count,
+    holderId: text,
+    tasksSucceeded: count,
+    tasksFailed: count,
+    smartNotesSurfaced: count,
+    smartNotesPending: count,
+    memoryChanges: z.nullable(z.object({ written: count, deleted: count, archived: count, merged: count })),
+    // Null: the stored task list could not be decoded.
+    tasks: z.nullable(z.array(dreamRunTaskSchema)),
+  }))),
+  truncated: z.boolean(),
+});
+export type DreamRuns = z.infer<typeof dreamRunsSchema>;
+
+const dreamMemoryChangeSchema = z.object({ id: z.number(), category: z.string(), content: z.string(), status: z.string() });
+
+export const dreamRunChangesSchema = z.object({
+  ...envelope,
+  // Null with state `ready`: there is no such run.
+  changes: z.nullable(z.object({
+    written: z.array(dreamMemoryChangeSchema),
+    archived: z.array(dreamMemoryChangeSchema),
+    merged: z.array(dreamMemoryChangeSchema),
+  })),
+  // True: the run recorded counts only, so the memories are found by the time of the run.
+  approximate: z.boolean(),
+  truncated: z.boolean(),
+});
+export type DreamRunChanges = z.infer<typeof dreamRunChangesSchema>;
+
+export const primersSchema = z.object({
+  ...envelope,
+  primers: z.nullable(z.array(z.object({
+    id: z.number(),
+    identity: z.string(),
+    question: z.string(),
+    answer: text,
+    status: z.string(),
+    totalSupport: count,
+    lastObservedAt: text,
+    answerRefreshedAt: text,
+    createdAt: text,
+  }))),
+  candidates: z.nullable(z.array(z.object({
+    id: z.number(),
+    identity: z.string(),
+    question: z.string(),
+    sessionId: text,
+    compartmentStart: count,
+    compartmentEnd: count,
+    sourceMessageTime: text,
+  }))),
+  truncated: z.boolean(),
+});
+export type Primers = z.infer<typeof primersSchema>;
+
+export const workspacesSchema = z.object({
+  ...envelope,
+  // State `unsupported`: the database schema has no workspaces yet.
+  workspaces: z.nullable(z.array(z.object({
+    id: z.number(),
+    name: z.string(),
+    createdAt: text,
+    updatedAt: text,
+    shareCategories: z.array(z.string()),
+    members: z.array(z.object({
+      identity: z.string(),
+      name: z.string(),
+      path: z.string(),
+      memories: count,
+      addedAt: text,
+    })),
+  }))),
+  truncated: z.boolean(),
+});
+export type Workspaces = z.infer<typeof workspacesSchema>;
