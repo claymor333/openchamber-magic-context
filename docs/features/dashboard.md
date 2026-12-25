@@ -104,7 +104,7 @@ The service removes credentials from every text before it sends it to the page: 
 - `curl -u user:password` and `--user`
 - a token in the user part of a URL, every URL query value, and URL fragments
 - assignments to names that end in `_PASS`, `_PASSWD`, `_PWD`, `_KEY`, `_TOKEN`, or `_SECRET`
-- `passwd=` and `pass=`, and the same names as JSON keys. `pass=defer` and `pass=priced` are how Magic Context writes about its own passes, and they stay.
+- `passphrase`, `passwd`, and `pass` before `=` or `:`, and as JSON keys. `pass=defer` and `pass=priced` are how Magic Context writes about its own passes, and they stay.
 - strings of 32 characters or more without a label that mix upper case, lower case, and digits. Magic Context and OpenCode IDs (`ses_`, `msg_`, `prt_`, `toolu_`, `call_`, `evt_`) and strings with three or more hyphens stay.
 
 Redaction is a best effort. These still show:
@@ -112,5 +112,7 @@ Redaction is a best effort. These still show:
 - a short token without a label
 - a token without a label that has no upper-case letter, such as a hexadecimal key
 - a password written in a sentence
+- a plain word after `pass:`, such as `pass: hunter`. Magic Context writes prose there, as in `two-pass: editor accepted`, so a word without digits, mixed case, or other signs of a token stays, and so does a `name=value` field.
+- the second and later words of a password that is written without quotes
 - a long key that `/` splits into parts shorter than 32 characters
 - a token that starts with one of the ID prefixes above or has three or more hyphens

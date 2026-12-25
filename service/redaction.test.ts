@@ -40,6 +40,16 @@ describe('credential redaction', () => {
     ['a _KEY assignment', `env SIGNING_KEY=${SHORT}`],
     ['a _TOKEN field with a colon', `{"npm_token": "${SHORT}"}`],
     ['a _SECRET assignment', `HOOK_SECRET: ${SHORT}`],
+    ['a passphrase= assignment', `key locked passphrase=${SHORT}`],
+    ['a passphrase: field', `key locked passphrase: ${SHORT}`],
+    ['an upper-case _PASSPHRASE assignment', `env GPG_PASSPHRASE=${SHORT}`],
+    ['a quoted passphrase of several words', `passphrase="orange ${SHORT} lamp"`],
+    ['a quoted passphrase after a colon', `passphrase: 'orange ${SHORT} lamp'`],
+    ['a JSON passphrase field', `auth {"passphrase":"orange ${SHORT} lamp"}`],
+    ['a JSON passphrase field inside a JSON string', `body "{\\"passphrase\\":\\"${SHORT}\\"}"`],
+    ['a pass: field without quotes', `smtp login user: a pass: ${SHORT}`],
+    ['a quoted pass after a colon', `pass: "orange ${SHORT} lamp"`],
+    ['a pass: value that ends in base64 padding', `pass: ${SHORT}==`],
     ['a passwd= assignment', `login failed user=a passwd=${SHORT}`],
     ['a pass= assignment', `dsn host=db pass=${SHORT} port=5432`],
     ['a --pass= option', `$ tool --pass=${SHORT}`],
@@ -80,12 +90,39 @@ describe('credential redaction', () => {
     ]) assert.equal(redactSecretText(line), line);
   });
 
+  test('hides every word of a quoted passphrase, and a short value after a colon', () => {
+    for (const [line, expected] of [
+      ['passphrase="orange river lamp"', 'passphrase="<REDACTED:password>"'],
+      ['{"passphrase": "orange river lamp"}', '{"passphrase": "<REDACTED:password>"}'],
+      ['passphrase: "orange river lamp" rejected', 'passphrase: "<REDACTED:password>" rejected'],
+      ['passphrase: lamp', 'passphrase: <REDACTED:password>'],
+      ['passwd: Zq9f', 'passwd: <REDACTED:password>'],
+    ] as const) assert.equal(redactSecretText(line), expected);
+  });
+
+  test('keeps the prose and fields that follow "pass:", numbers, and the working directory', () => {
+    for (const line of [
+      'historian two-pass: running editor on draft',
+      'historian two-pass: editor accepted',
+      'during this pass: Stripping signed thinking',
+      'rust pass: decision=defer reason=none messages=12',
+      'until next priced pass: floor=4 reason=window',
+      'pass: defer',
+      'pass: priced;',
+      'pass: 2 passphrase: 0 passwd=5',
+      'pwd=/some/dir and pwd="/some/dir"',
+    ]) assert.equal(redactSecretText(line), line);
+  });
+
   // These still show. A change that hides one of them must move it to the list above.
   test('documents the cases that still show', () => {
     for (const [line, secret] of [
       [`rejected ${SHORT} with 401`, SHORT],
       ['rejected 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b with 401', '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b'],
       ['the password is hunter2', 'hunter2'],
+      // Magic Context writes prose after "pass:", so a plain word there stays.
+      ['pass: hunter', 'hunter'],
+      ['passphrase: orange river', 'river'],
       ['secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'],
     ] as const) {
       assert.equal(redactSecretText(line).includes(secret), true, line);

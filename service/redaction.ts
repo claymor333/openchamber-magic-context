@@ -355,18 +355,37 @@ const SECRET_TEXT_PATTERNS: SecretTextPattern[] = [
 // so these rules prefer to hide.
 const PEM_BLOCK = /-----BEGIN [A-Z0-9 ]{0,40}-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}-----|$)/g;
 
-// `passwd` and `pass` as a name of its own, before `=` or as a quoted JSON key. Magic Context
-// writes `pass=defer` and `pass=priced` about its own passes.
-const PASS_PREFIX = String.raw`(?<key>passwd|(?<![A-Za-z0-9])pass)(?:\\?["'][ \t]*:|[ \t]*=(?![=>]))(?![ \t]*\\?["']?(?:<REDACTED|(?:defer|priced)(?![^\s"',;<>.)\]}\\])))[ \t]*`;
+// `passphrase`, `passwd` and `pass` as a name of its own, before `=`, `:` or as a quoted JSON key.
+// Magic Context writes `pass=defer` and `pass=priced` about its own passes.
+const PASS_PREFIX = String.raw`(?<key>passphrase|passwd|(?<![A-Za-z0-9])pass)(?:\\?["'][ \t]*:|[ \t]*=(?![=>])|[ \t]*:(?!:))(?![ \t]*\\?["']?(?:<REDACTED|(?:defer|priced)(?![^\s"',;<>.)\]}\\])))[ \t]*`;
+
+// It also writes prose and fields after "pass:", such as "two-pass: editor accepted" and
+// "rust pass: decision=defer". There a plain word or a `name=value` field stays.
+const PASS_COLON = /^pass[ \t]*:/i;
+const NAMED_FIELD = /^[A-Za-z_][\w.]*=(?!=*$)/;
+// The start of a JSON value: the quoted text inside it is checked on its own.
+const ONLY_OPENERS = /^[[{]+$/;
+
+/** A plain word of prose or a `name=value` field. A loop, so that a long run of marks costs linear time. */
+const isPassProse = (value: string): boolean => {
+    let end = value.length;
+    while (end > 0 && ".:!?".includes(value[end - 1]!)) end -= 1;
+    return NAMED_FIELD.test(value) || BEARER_PROSE.test(value.slice(0, end));
+};
 
 const EXTRA_PATTERNS: SecretTextPattern[] = [
     ...quotedValuePatterns(PASS_PREFIX, () => "password"),
     {
         pattern: new RegExp(`(${PASS_PREFIX})([^\\s"'\`,;<>\\\\]+)`, "gi"),
         replacement: (full: string, prefix: string, _key: string, value: string) => {
-            const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
-            const core = value.slice(0, value.length - delimiters.length);
-            return core === "" || isNonSecretScalarValue(core) ? full : `${prefix}<REDACTED:password>${delimiters}`;
+            // The characters of TRAILING_VALUE_DELIMITERS. That expression takes quadratic time
+            // on a long run of them that something else follows.
+            let end = value.length;
+            while (end > 0 && ";,)]\\".includes(value[end - 1]!)) end -= 1;
+            const core = value.slice(0, end);
+            const delimiters = value.slice(end);
+            const readable = core === "" || ONLY_OPENERS.test(core) || isNonSecretScalarValue(core) || (PASS_COLON.test(prefix) && isPassProse(core));
+            return readable ? full : `${prefix}<REDACTED:password>${delimiters}`;
         },
     },
     {
