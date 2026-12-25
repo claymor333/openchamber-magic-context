@@ -84,7 +84,7 @@ const header = (line: string): Header | null => {
   return { at: bracket[1]!, level: null, session, message };
 };
 
-/** The rules of the Magic Context dashboard v0.20.0. */
+/** The rules of the Magic Context dashboard v0.21.7. */
 const component = (message: string): string => {
   if (message.startsWith('event ')) return 'event';
   if (message.startsWith('transform')) return 'transform';
