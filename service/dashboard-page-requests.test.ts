@@ -96,6 +96,23 @@ describe('dashboard page requests', () => {
     assert.deepEqual(shown(page), names);
   });
 
+  test('does not read a closed category on Refresh, and reads it anew when it opens', async () => {
+    const page = await openProject();
+    await page.click('project-tab:memories');
+    await page.click('memory-category:C1');
+    page.requests();
+    await page.visible(false);
+    await page.visible(true);
+    await page.click('memory-category:C1');
+    assert.deepEqual(categoryReads(page.requests()), [], 'a return to the page keeps what was read');
+    await page.click('memory-category:C1');
+    await page.click('refresh');
+    assert.deepEqual(categoryReads(page.requests()), names.slice(1), 'Refresh');
+    await page.click('memory-category:C1');
+    assert.deepEqual(categoryReads(page.requests()), ['C1'], 'it is read when it opens');
+    assert.deepEqual(shown(page), names);
+  });
+
   for (const [name, leave] of [
     ['another tab of the project is opened', (page: Page) => page.click('project-tab:sessions')],
     ['the project is left', (page: Page) => page.click('project-back')],

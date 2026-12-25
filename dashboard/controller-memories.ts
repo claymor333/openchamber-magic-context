@@ -9,7 +9,7 @@ import { createPaged, type Paged } from './paged.js';
 import { memoryPanel } from './memory-detail.js';
 import { createMural } from './memory-mural.js';
 import type { ProjectTabFactory } from './project-tab.js';
-import { createResource } from './resource.js';
+import { createResource, type Resource } from './resource.js';
 import { emptyState } from './session-part.js';
 import { memoryStyles } from './styles-memories.js';
 import type { Page } from './view.js';
@@ -107,6 +107,26 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       lists.set(category, list);
       void list.reload();
     }
+  };
+
+  /**
+   * Stands for the lists of the closed categories. A return to the page leaves them, as it leaves any
+   * list in pages. Refresh reads none of them and forgets them, so that each is read anew when it opens.
+   */
+  const closedLists: Resource<{ state: 'ready' }> = {
+    data: { state: 'ready' }, readAt: null, failure: null, loading: false, paged: true,
+    reload: async () => {
+      for (const [category, list] of lists) {
+        if (!collapsed.has(category)) continue;
+        list.reset();
+        lists.delete(category);
+      }
+    },
+    reset: () => {},
+  };
+  const resources = () => {
+    const open = [...lists].filter(([category]) => !collapsed.has(category)).map(([, list]) => list);
+    return [stats, mural.resource, ...open, ...open.length < lists.size ? [closedLists] : []];
   };
 
   const forget = (): void => {
@@ -224,7 +244,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     element,
     styles: memoryStyles,
     // The read time line takes the first one, so the one that was read longest ago goes first.
-    resources: () => [stats, mural.resource, ...lists.values()].sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
+    resources: () => resources().sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
     render: () => {
       mural.render();
       renderFilters();
