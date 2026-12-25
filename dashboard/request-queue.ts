@@ -43,7 +43,8 @@ export const createRequestQueue = (send: (path: string, query: Record<string, st
         continue;
       }
       open += 1;
-      const reply = send(entry.path, entry.query);
+      // A start that throws is a read that failed, and gives its place back like one.
+      const reply = new Promise<Reply>((resolve) => resolve(send(entry.path, entry.query)));
       entry.resolve(reply);
       const free = (): void => {
         open -= 1;
