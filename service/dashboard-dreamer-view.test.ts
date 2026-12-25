@@ -263,6 +263,12 @@ describe('dashboard Dreamer tab', () => {
     assert.match(gone.text(), /No detail available\./);
   });
 
+  test('says that there is no detail when none of the changed memories exists now', async () => {
+    const view = await openTab({ runs: () => runs([run(7, { memoryChanges: { written: 1, deleted: 0, archived: 0, merged: 0 } })]), changes: () => changes() });
+    await press(rows(view)[0]!);
+    assert.match(view.byClass('dreamer-detail')[0]!.text, /No detail available\./);
+  });
+
   test('says that the history loads and that there is none, as the dashboard does', async () => {
     const view = await open();
     view.hold();

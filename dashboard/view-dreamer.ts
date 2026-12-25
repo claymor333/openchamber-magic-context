@@ -165,7 +165,9 @@ const detailRow = ({ id, detail, retry }: OpenRun, locale: Locale): HTMLElement 
   const body = node('div', 'dreamer-detail');
   if (detail.data?.changes) {
     if (detail.data.truncated) body.append(node('p', 'mcp-note', t.dreamerCut));
-    body.append(append(node('div', 'dream-run-memory-detail'), ...changeGroups(detail.data.changes, t)));
+    // The memories that a run changed may not exist now, which leaves every group empty.
+    const groups = changeGroups(detail.data.changes, t);
+    body.append(groups.length ? append(node('div', 'dream-run-memory-detail'), ...groups) : node('div', 'dream-run-memory-detail-empty', t.dreamerNoDetail));
   } else {
     const empty = node('div', 'dream-run-memory-detail-empty');
     if (detail.loading) empty.textContent = t.dreamerDetailLoading;
