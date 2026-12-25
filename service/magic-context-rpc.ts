@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Dirent } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -35,10 +35,26 @@ type DiscoveryResult = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-export const projectHash = (directory: string): string => createHash('sha256')
-  .update(directory.replace(/\/+$/, ''))
-  .digest('hex')
-  .slice(0, 16);
+const hashOf = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 16);
+
+// The spelling Magic Context hashes (canonicalProjectDirectory): the real path, and lowercase with `/` on Windows.
+const canonicalDirectory = (directory: string): string => {
+  let resolved = directory;
+  try {
+    resolved = realpathSync.native(directory);
+  } catch {
+    // A directory that cannot be resolved keeps its given spelling.
+  }
+  const slashed = resolved.replaceAll('\\', '/').replace(/^\/\/\?\/UNC\//i, '//').replace(/^\/\/\?\//, '');
+  return /^[a-z]:\//i.test(slashed) || slashed.startsWith('//')
+    ? path.win32.normalize(slashed).replaceAll('\\', '/').replace(/\/$/, '').toLowerCase()
+    : path.resolve(resolved);
+};
+
+export const projectHash = (directory: string): string => hashOf(canonicalDirectory(directory));
+
+// Magic Context 0.44.4 and earlier hashed the spelling as given.
+const legacyProjectHash = (directory: string): string => hashOf(directory.replace(/\/+$/, ''));
 
 export const validateProjectDirectory = (value: unknown): value is string =>
   typeof value === 'string'
@@ -160,33 +176,34 @@ export const discoverRpcEndpoint = async ({
   if (!validateProjectDirectory(directory) || !path.isAbsolute(storageDir)) {
     return { endpoint: null, state: 'error', sawIdentityMismatch: false, sawUnsupportedRecord: false };
   }
-  const discoveryDir = path.join(storageDir, 'rpc', projectHash(directory));
-  let entries: Dirent[] = [];
+  const discoveryDirs = [...new Set([projectHash(directory), legacyProjectHash(directory)])]
+    .map((hash) => path.join(storageDir, 'rpc', hash));
+  const portFiles: string[] = [];
   let exceededDiscoveryLimit = false;
-  try {
-    const directoryHandle = await fs.opendir(discoveryDir);
-    for await (const entry of directoryHandle) {
-      if (!entry.isFile() || !/^port-[^/]+\.json$/.test(entry.name)) continue;
-      if (entries.length >= MAX_DISCOVERY_FILES) {
-        exceededDiscoveryLimit = true;
-        break;
+  let readableDirs = 0;
+  for (const discoveryDir of discoveryDirs) {
+    try {
+      const directoryHandle = await fs.opendir(discoveryDir);
+      for await (const entry of directoryHandle) {
+        if (!entry.isFile() || !/^port-[^/]+\.json$/.test(entry.name)) continue;
+        if (portFiles.length >= MAX_DISCOVERY_FILES) {
+          exceededDiscoveryLimit = true;
+          break;
+        }
+        portFiles.push(path.join(discoveryDir, entry.name));
       }
-      entries.push(entry);
+      readableDirs += 1;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      return { endpoint: null, state: 'error', sawIdentityMismatch: false, sawUnsupportedRecord: false };
     }
-  } catch (error) {
-    return {
-      endpoint: null,
-      state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'error',
-      sawIdentityMismatch: false,
-      sawUnsupportedRecord: false,
-    };
   }
+  if (!readableDirs) return { endpoint: null, state: 'missing', sawIdentityMismatch: false, sawUnsupportedRecord: false };
 
   const records: PortRecord[] = [];
   let sawUnsupportedRecord = exceededDiscoveryLimit;
-  for (const entry of entries) {
+  for (const filePath of portFiles) {
     try {
-      const filePath = path.join(discoveryDir, entry.name);
       const parsed = await readPortRecord(filePath);
       if (!parsed) {
         sawUnsupportedRecord = true;

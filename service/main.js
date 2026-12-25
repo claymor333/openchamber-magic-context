@@ -2178,6 +2178,7 @@ var resolveServiceConfig = async ({
 
 // service/magic-context-rpc.ts
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import fs2 from "node:fs/promises";
 import path2 from "node:path";
 var MAX_DISCOVERY_FILES = 64;
@@ -2186,7 +2187,17 @@ var MAX_RESPONSE_BYTES = 512 * 1024;
 var REQUEST_TIMEOUT_MS = 2000;
 var RPC_METHODS = ["sidebar-snapshot", "status-detail"];
 var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var projectHash = (directory) => createHash("sha256").update(directory.replace(/\/+$/, "")).digest("hex").slice(0, 16);
+var hashOf = (value) => createHash("sha256").update(value).digest("hex").slice(0, 16);
+var canonicalDirectory = (directory) => {
+  let resolved = directory;
+  try {
+    resolved = realpathSync.native(directory);
+  } catch {}
+  const slashed = resolved.replaceAll("\\", "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\//, "");
+  return /^[a-z]:\//i.test(slashed) || slashed.startsWith("//") ? path2.win32.normalize(slashed).replaceAll("\\", "/").replace(/\/$/, "").toLowerCase() : path2.resolve(resolved);
+};
+var projectHash = (directory) => hashOf(canonicalDirectory(directory));
+var legacyProjectHash = (directory) => hashOf(directory.replace(/\/+$/, ""));
 var validateProjectDirectory = (value) => typeof value === "string" && value.length > 0 && value.length <= 4096 && !value.includes("\x00") && !/(^|[\\/])\.\.([\\/]|$)/.test(value) && value.trim() === value && path2.isAbsolute(value) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 var validateSessionId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 var parsePortRecord = (text) => {
@@ -2303,33 +2314,35 @@ var discoverRpcEndpoint = async ({
   if (!validateProjectDirectory(directory) || !path2.isAbsolute(storageDir)) {
     return { endpoint: null, state: "error", sawIdentityMismatch: false, sawUnsupportedRecord: false };
   }
-  const discoveryDir = path2.join(storageDir, "rpc", projectHash(directory));
-  let entries = [];
+  const discoveryDirs = [...new Set([projectHash(directory), legacyProjectHash(directory)])].map((hash) => path2.join(storageDir, "rpc", hash));
+  const portFiles = [];
   let exceededDiscoveryLimit = false;
-  try {
-    const directoryHandle = await fs2.opendir(discoveryDir);
-    for await (const entry of directoryHandle) {
-      if (!entry.isFile() || !/^port-[^/]+\.json$/.test(entry.name))
-        continue;
-      if (entries.length >= MAX_DISCOVERY_FILES) {
-        exceededDiscoveryLimit = true;
-        break;
+  let readableDirs = 0;
+  for (const discoveryDir of discoveryDirs) {
+    try {
+      const directoryHandle = await fs2.opendir(discoveryDir);
+      for await (const entry of directoryHandle) {
+        if (!entry.isFile() || !/^port-[^/]+\.json$/.test(entry.name))
+          continue;
+        if (portFiles.length >= MAX_DISCOVERY_FILES) {
+          exceededDiscoveryLimit = true;
+          break;
+        }
+        portFiles.push(path2.join(discoveryDir, entry.name));
       }
-      entries.push(entry);
+      readableDirs += 1;
+    } catch (error) {
+      if (error.code === "ENOENT")
+        continue;
+      return { endpoint: null, state: "error", sawIdentityMismatch: false, sawUnsupportedRecord: false };
     }
-  } catch (error) {
-    return {
-      endpoint: null,
-      state: error.code === "ENOENT" ? "missing" : "error",
-      sawIdentityMismatch: false,
-      sawUnsupportedRecord: false
-    };
   }
+  if (!readableDirs)
+    return { endpoint: null, state: "missing", sawIdentityMismatch: false, sawUnsupportedRecord: false };
   const records = [];
   let sawUnsupportedRecord = exceededDiscoveryLimit;
-  for (const entry of entries) {
+  for (const filePath of portFiles) {
     try {
-      const filePath = path2.join(discoveryDir, entry.name);
       const parsed = await readPortRecord(filePath);
       if (!parsed) {
         sawUnsupportedRecord = true;

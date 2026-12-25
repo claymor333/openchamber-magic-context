@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { afterEach, describe, test } from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -65,6 +66,24 @@ const validSnapshot = (sessionId: string): Record<string, unknown> => ({
 const response = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 
 describe('Magic Context RPC discovery and compatibility adapter', () => {
+  test('finds the server of a symlinked project, under the real path or the older spelling', async () => {
+    const root = await temporaryRoot();
+    const real = path.join(await fs.realpath(root), 'real-project');
+    const link = path.join(root, 'linked-project');
+    await fs.mkdir(real);
+    await fs.symlink(real, link);
+    const fetcher = fetcherFor(() => Response.json({ ok: true, pid, instance_id: instanceId }));
+    for (const [name, spelling] of [['current', real], ['older', link]] as const) {
+      const storageDir = path.join(root, name);
+      const discoveryDir = path.join(storageDir, 'rpc', createHash('sha256').update(spelling).digest('hex').slice(0, 16));
+      await fs.mkdir(discoveryDir, { recursive: true });
+      await fs.writeFile(path.join(discoveryDir, `port-${pid}-${instanceId}.json`),
+        JSON.stringify({ port: 47_321, pid, started_at: 1_800_000_000_000, token, instance_id: instanceId }));
+      const found = await discoverRpcEndpoint({ storageDir, directory: `${link}/`, fetcher });
+      assert.equal(found.state, 'ready', name);
+    }
+  });
+
   test('accepts a current discovery record only after matching health process and instance identity', async () => {
     const storageDir = await temporaryRoot();
     await writeRecord(storageDir);
