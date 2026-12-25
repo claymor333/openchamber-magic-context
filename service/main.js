@@ -1,6 +1,3 @@
-import { createRequire } from "node:module";
-var __require = /* @__PURE__ */ createRequire(import.meta.url);
-
 // service/config.ts
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -330,23 +327,23 @@ function $constructor(name, initializer, proto, params) {
     inst._zod.traits.add(name);
     initializer(inst, def);
     if (initialized) {
-      const own2 = Object.getPrototypeOf(inst);
+      const own = Object.getPrototypeOf(inst);
       const ctorProto = inst._zod.constr.prototype;
-      let up = own2;
+      let up = own;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
-      const target = up ?? own2;
+      const target = up ?? own;
       if (!initialized.has(target)) {
         initialized.add(target);
         members(target, protoMembers);
       }
     }
-    const proto2 = _.prototype;
-    for (const k in proto2) {
-      if (!Object.prototype.hasOwnProperty.call(proto2, k))
+    const proto = _.prototype;
+    for (const k in proto) {
+      if (!Object.prototype.hasOwnProperty.call(proto, k))
         continue;
       if (!(k in inst)) {
-        inst[k] = proto2[k].bind(inst);
+        inst[k] = proto[k].bind(inst);
       }
     }
   }
@@ -517,19 +514,19 @@ var number = /^-?\d+(?:\.\d+)?$/;
 
 // node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
-  var _a2;
+  var _a;
   inst._zod ?? (inst._zod = {});
   inst._zod.def = def;
-  (_a2 = inst._zod).onattach ?? (_a2.onattach = []);
+  (_a = inst._zod).onattach ?? (_a.onattach = []);
 });
 var _whenHasLength = (payload) => {
   const val = payload.value;
   return !nullish(val) && val.length !== undefined;
 };
 var $ZodCheckMinLength = /* @__PURE__ */ $constructor("$ZodCheckMinLength", (inst, def) => {
-  var _a2;
+  var _a;
   $ZodCheck.init(inst, def);
-  (_a2 = inst._zod.def).when ?? (_a2.when = _whenHasLength);
+  (_a = inst._zod.def).when ?? (_a.when = _whenHasLength);
   inst._zod.check = (payload) => {
     const input = payload.value;
     const units = input.length;
@@ -564,7 +561,7 @@ var version = {
 
 // node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
-  var _a2;
+  var _a;
   inst ?? (inst = {});
   inst._zod.def = def;
   inst._zod.bag = inst._zod.bag || {};
@@ -577,17 +574,17 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
     }
   }
   if (checks.length === 0) {
-    (_a2 = inst._zod).deferred ?? (_a2.deferred = []);
+    (_a = inst._zod).deferred ?? (_a.deferred = []);
     inst._zod.deferred?.push(() => {
       inst._zod.run = inst._zod.parse;
     });
   } else {
-    const runChecks = (payload, checks2, ctx) => {
+    const runChecks = (payload, checks, ctx) => {
       if (payload.memo)
         return payload;
       let isAborted = aborted(payload);
       let asyncResult;
-      for (const ch of checks2) {
+      for (const ch of checks) {
         if (ch._zod.def.when) {
           if (explicitlyAborted(payload))
             continue;
@@ -637,7 +634,7 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
       if (checkResult instanceof Promise) {
         if (ctx.async === false)
           throw new $ZodAsyncError;
-        return checkResult.then((checkResult2) => inst._zod.parse(checkResult2, ctx));
+        return checkResult.then((checkResult) => inst._zod.parse(checkResult, ctx));
       }
       return inst._zod.parse(checkResult, ctx);
     };
@@ -648,8 +645,8 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
       if (ctx.direction === "backward") {
         const canary = inst._zod.parse({ value: payload.value, issues: [] }, { ...ctx, skipChecks: true });
         if (canary instanceof Promise) {
-          return canary.then((canary2) => {
-            return handleCanaryResult(canary2, payload, ctx);
+          return canary.then((canary) => {
+            return handleCanaryResult(canary, payload, ctx);
           });
         }
         return handleCanaryResult(canary, payload, ctx);
@@ -658,7 +655,7 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
       if (result instanceof Promise) {
         if (ctx.async === false)
           throw new $ZodAsyncError;
-        return result.then((result2) => runChecks(result2, checks, ctx));
+        return result.then((result) => runChecks(result, checks, ctx));
       }
       return runChecks(result, checks, ctx);
     };
@@ -698,7 +695,7 @@ var $ZodString = /* @__PURE__ */ $constructor("$ZodString", (inst, def) => {
     if (def.coerce)
       try {
         payload.value = String(payload.value);
-      } catch (_2) {}
+      } catch (_) {}
     if (typeof payload.value === "string")
       return payload;
     payload.issues.push({
@@ -812,8 +809,8 @@ var $ZodUnion = /* @__PURE__ */ $constructor("$ZodUnion", (inst, def) => {
     }
     if (!async)
       return handleUnionResults(results, payload, inst, ctx);
-    return Promise.all(results).then((results2) => {
-      return handleUnionResults(results2, payload, inst, ctx);
+    return Promise.all(results).then((results) => {
+      return handleUnionResults(results, payload, inst, ctx);
     });
   };
 });
@@ -894,8 +891,8 @@ var ZodMiniType = /* @__PURE__ */ $constructor("ZodMiniType", (inst, def) => {
   brand() {
     return this;
   },
-  register(reg, meta2) {
-    reg.add(this, meta2);
+  register(reg, meta) {
+    reg.add(this, meta);
     return this;
   },
   apply(fn, ...args) {
@@ -1240,9 +1237,9 @@ var readLiveSidebar = async ({
   const observedAt = now().toISOString();
   const discovery = await discoverRpcEndpoint({ storageDir, directory, fetcher });
   if (!discovery.endpoint) {
-    const state2 = discovery.state;
+    const state = discovery.state;
     return {
-      status: status(state2, observedAt, [
+      status: status(state, observedAt, [
         { id: "rpc.discovery", state: discovery.sawUnsupportedRecord ? "partial" : "unavailable" },
         { id: "rpc.bearer-auth", state: discovery.sawUnsupportedRecord ? "unsupported" : "unavailable" },
         { id: "rpc.sidebar-snapshot", state: "unavailable" },
@@ -1395,8 +1392,8 @@ var finiteNumber = (value) => {
   const parsed = sqliteNumberSchema.safeParse(value);
   if (!parsed.success)
     return null;
-  const number3 = Number(parsed.data);
-  return Number.isFinite(number3) ? number3 : null;
+  const number = Number(parsed.data);
+  return Number.isFinite(number) ? number : null;
 };
 var stringValue = (value) => {
   const parsed = sqliteStringSchema.safeParse(value);
@@ -1405,14 +1402,14 @@ var stringValue = (value) => {
 var timestamp = (value) => {
   const text = sqliteStringSchema.safeParse(value);
   if (text.success) {
-    const parsed2 = Date.parse(text.data);
-    if (Number.isFinite(parsed2))
-      return new Date(parsed2).toISOString();
+    const parsed = Date.parse(text.data);
+    if (Number.isFinite(parsed))
+      return new Date(parsed).toISOString();
   }
-  const number3 = finiteNumber(value);
-  if (number3 === null)
+  const number = finiteNumber(value);
+  if (number === null)
     return null;
-  const milliseconds = number3 < 1000000000000 ? number3 * 1000 : number3;
+  const milliseconds = number < 1000000000000 ? number * 1000 : number;
   const parsed = new Date(milliseconds);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
@@ -1806,7 +1803,7 @@ var parseMagicContextLogLine = (line) => {
     return null;
   const legacy = line.match(/^\[([^\]]+)\]\s*\[magic-context\](?:\[[^\]]+\])?\s*(.*)$/i);
   const fleet = line.match(/^(\S+)\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+(.*)$/i);
-  const time2 = legacy?.[1] ?? fleet?.[1];
+  const time = legacy?.[1] ?? fleet?.[1];
   const message = legacy?.[2] ?? fleet?.[3];
   if (!message)
     return null;
@@ -1823,7 +1820,7 @@ var parseMagicContextLogLine = (line) => {
   const level = fleet?.[2]?.toLowerCase();
   const normalizedLevel = level === "trace" || level === "debug" || level === "warn" || level === "error" ? level : "info";
   return {
-    at: parsedTime(time2),
+    at: parsedTime(time),
     level: normalizedLevel,
     category,
     inputTokens: numberIn("tokens(?:\\.input| input)") ?? (message.toLowerCase().startsWith("rust pass:") ? numberIn("\\bin") : null),
@@ -1899,11 +1896,11 @@ class MagicContextLogTailProvider {
     const page = this.retained.filter((entry) => entry.sequence > afterSequence).slice(0, MAX_PAGE_EVENTS);
     const nextSequence = page.length ? page[page.length - 1].sequence : this.sequence;
     const nextCursor = this.createCursor(nextSequence, now);
-    const status2 = this.status(now);
-    if (status2.state === "missing" || status2.state === "error" || status2.state === "unsupported")
+    const status = this.status(now);
+    if (status.state === "missing" || status.state === "error" || status.state === "unsupported")
       gaps.add("source-unavailable");
     return {
-      state: status2.state,
+      state: status.state,
       observedAt: this.observedAt ?? new Date(now).toISOString(),
       events: page.map(({ event }) => event),
       cursor: nextCursor,
@@ -2080,8 +2077,8 @@ class MagicContextLogTailProvider {
 // service/server.ts
 var MAX_URL_LENGTH = 8192;
 var MAX_ACTIVE_REQUESTS = 8;
-var reply = (response, status2, body) => {
-  response.writeHead(status2, {
+var reply = (response, status, body) => {
+  response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff"
@@ -2125,13 +2122,13 @@ var invalidConfigEventPage = (observedAt) => ({
 var createExtensionService = ({
   port,
   token,
-  config: config2,
+  config,
   logProvider
 }) => {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !token) {
     throw new Error("OpenChamber service port and token are required");
   }
-  const logTail = logProvider === undefined ? config2.state === "invalid" ? null : new MagicContextLogTailProvider(config2.paths.magicContextLog) : logProvider;
+  const logTail = logProvider === undefined ? config.state === "invalid" ? null : new MagicContextLogTailProvider(config.paths.magicContextLog) : logProvider;
   let activeRequests = 0;
   return http.createServer((request, response) => {
     if (!isAuthorized(request.headers.authorization, token)) {
@@ -2172,9 +2169,9 @@ var createExtensionService = ({
       buildSnapshot({
         sessionId,
         directory,
-        paths: config2.paths,
-        logStatus: logTail?.status() ?? emptyLogStatus(config2.state === "invalid" ? "error" : "unknown", new Date().toISOString()),
-        configurationValid: config2.state !== "invalid"
+        paths: config.paths,
+        logStatus: logTail?.status() ?? emptyLogStatus(config.state === "invalid" ? "error" : "unknown", new Date().toISOString()),
+        configurationValid: config.state !== "invalid"
       }).then((snapshot) => reply(response, 200, snapshot)).catch(() => {
         reply(response, 500, { error: "diagnostics-unavailable" });
       }).finally(() => {
@@ -2233,8 +2230,8 @@ var createExtensionService = ({
 var port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 var token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? "";
 var start = async () => {
-  const config2 = await resolveServiceConfig();
-  const server = createExtensionService({ port, token, config: config2 });
+  const config = await resolveServiceConfig();
+  const server = createExtensionService({ port, token, config });
   server.listen(port, "127.0.0.1");
   return server;
 };
