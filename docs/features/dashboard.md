@@ -1,6 +1,28 @@
 # Dashboard pages
 
-The extension has a full-screen page with read-only views of Magic Context data. The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
+The extension has a full-screen page with read-only views of Magic Context data. It opens from **Magic Context** under the sidebar's extension pages, and on a phone from the sessions list's More menu. The page has no action that writes, and it adds no permission. The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
+
+## Views and refreshing
+
+The page shows one view at a time and reads only that view. **Refresh** reads it again. All refreshing stops while the page is hidden, and the view is read again when the page is shown.
+
+A line below the tabs says when the view was read. When a read fails, the page keeps the last good data, says that it is old, and names the reason. A missing database or table is shown as unavailable, never as an empty list.
+
+A status line shows the Magic Context database size and its memory, compartment, fact, and note rows, in all projects.
+
+All stored text is inserted as text, so markup in it stays visible and does nothing. Interface text follows the OpenChamber language.
+
+## User directives
+
+The view shows the global directives that Magic Context learned about the user (`user_memories`): full text, status, promotion time, source candidate IDs, and creation time, newest first, with an All / Active / Dismissed filter. Below them are the candidates (`user_memory_candidates`) with their session and compartment range.
+
+## Data and limits
+
+The service reads the configured Magic Context database read-only, with `PRAGMA query_only`. Each view has its own fixed route, and no route accepts a path.
+
+| Read | Limit |
+| --- | --- |
+| Directives, candidates | newest 500 of each, and at most 5,000,000 characters of text. The counts stay exact, and the page says when the list is cut. |
 
 ## Credential redaction
 

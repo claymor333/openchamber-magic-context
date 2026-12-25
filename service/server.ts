@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { CommandOutcomes, EventGapDto, EventPageDto, ProviderStatus } from '../shared.js';
 import { buildSnapshot } from './diagnostics.js';
 import { readCommandOutcomes } from './command-outcomes.js';
+import { dashboardRoute } from './dashboard-routes.js';
 import type { ServiceConfig } from './config.js';
 import { MagicContextLogTailProvider } from './log-tail.js';
 import { validateProjectDirectory, validateSessionId } from './magic-context-rpc.js';
@@ -11,7 +12,7 @@ const MAX_URL_LENGTH = 8_192;
 const MAX_ACTIVE_REQUESTS = 8;
 
 type ServiceError = { error: 'unauthorized' | 'not-found' | 'invalid-request' | 'service-busy' | 'diagnostics-unavailable' };
-type ServiceBody = { ok: true } | ServiceError | Awaited<ReturnType<typeof buildSnapshot>> | EventPageDto | CommandOutcomes;
+type ServiceBody = { ok: true } | ServiceError | Awaited<ReturnType<typeof buildSnapshot>> | EventPageDto | CommandOutcomes | object;
 
 const reply = (response: http.ServerResponse, status: number, body: ServiceBody): void => {
   response.writeHead(status, {
@@ -184,6 +185,21 @@ export const createExtensionService = ({
           gaps,
           retainedEvents: 0,
         });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+
+    const dashboard = dashboardRoute(url, config);
+    if (dashboard === 'invalid') {
+      reply(response, 400, { error: 'invalid-request' });
+      return;
+    }
+    if (dashboard) {
+      activeRequests += 1;
+      void dashboard().then((body) => reply(response, 200, body)).catch(() => {
+        reply(response, 500, { error: 'diagnostics-unavailable' });
       }).finally(() => {
         activeRequests -= 1;
       });

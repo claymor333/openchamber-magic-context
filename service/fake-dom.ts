@@ -1,0 +1,61 @@
+// The few DOM members that the dashboard views use, for tests. It has no HTML parsing at all.
+export class FakeElement {
+  readonly tagName: string;
+  className = '';
+  textContent = '';
+  value = '';
+  children: FakeElement[] = [];
+  attributes = new Map<string, string>();
+  listeners = new Map<string, Array<(event: unknown) => void>>();
+  style: Record<string, string> & { setProperty?: (name: string, value: string) => void } = {};
+
+  constructor(tagName: string) {
+    this.tagName = tagName;
+  }
+
+  append(...children: FakeElement[]): void {
+    this.children.push(...children);
+  }
+
+  replaceChildren(...children: FakeElement[]): void {
+    this.children = [...children];
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
+  }
+
+  emit(type: string, event: unknown = { preventDefault: () => undefined }): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+
+  find(match: (element: FakeElement) => boolean): FakeElement | undefined {
+    return this.findAll(match)[0];
+  }
+
+  findAll(match: (element: FakeElement) => boolean): FakeElement[] {
+    return [...(match(this) ? [this] : []), ...this.children.flatMap((child) => child.findAll(match))];
+  }
+
+  get text(): string {
+    return [this.textContent, ...this.children.map((child) => child.text)].filter(Boolean).join(' ');
+  }
+}
+
+export const installFakeDocument = (): void => {
+  Object.assign(globalThis, {
+    document: {
+      createElement: (tag: string) => new FakeElement(tag),
+      createElementNS: (_namespace: string, tag: string) => new FakeElement(tag),
+      activeElement: null,
+    },
+  });
+};

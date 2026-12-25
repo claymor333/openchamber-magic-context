@@ -3422,6 +3422,360 @@ var createRunNotifier = ({
 import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 
+// service/dashboard-directives.ts
+import { stat as stat2 } from "node:fs/promises";
+
+// service/dashboard-db.ts
+var openReadOnly = async (filePath) => {
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return { state: "unsupported" };
+  const state = await fileState(filePath);
+  if (state !== "ready")
+    return { state: state === "missing" ? "missing" : "error" };
+  let database = null;
+  try {
+    database = new sqlite.DatabaseSync(filePath, { readOnly: true });
+    database.exec("PRAGMA query_only = ON");
+    return { state: "ready", database };
+  } catch {
+    database?.close();
+    return { state: "error" };
+  }
+};
+var readFrom = async (filePath, read) => {
+  const opened = await openReadOnly(filePath);
+  if (opened.state !== "ready")
+    return { state: opened.state, value: null };
+  try {
+    const value = read(opened.database);
+    return value === null ? { state: "unsupported", value: null } : { state: "ready", value };
+  } catch {
+    return { state: "error", value: null };
+  } finally {
+    opened.database.close();
+  }
+};
+
+// service/redaction.ts
+var SECRET_WORDS = [
+  "key",
+  "token",
+  "secret",
+  "password",
+  "auth",
+  "authorization",
+  "bearer",
+  "credential"
+];
+var SECRET_SEGMENT_PATTERN = new RegExp(`^(?:${SECRET_WORDS.map((w) => `${w}s?`).join("|")})$`, "i");
+var TRAILING_DESCRIPTORS = new Set(["id", "ids", "value", "values", "header", "headers"]);
+function redactionTypeForKey(key) {
+  const normalized = key.replace(/\\/g, "").trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "_");
+  const suffix = normalized.split(".").filter(Boolean).at(-1) ?? normalized;
+  return suffix || "secret";
+}
+var NON_SECRET_PLACEHOLDERS = new Set([
+  "true",
+  "false",
+  "null",
+  "undefined",
+  "unavailable",
+  "unknown",
+  "none"
+]);
+function isNonSecretScalarValue(value) {
+  const v = value.trim();
+  if (NON_SECRET_PLACEHOLDERS.has(v))
+    return true;
+  return /^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:ns|us|µs|ms|s|m|min|h|b|kb|mb|gb|kib|mib|gib|%)?$/i.test(v);
+}
+var TRAILING_VALUE_DELIMITERS = /[;,)\]\\]+$/;
+var SECRET_QUALIFIERS = new Set([
+  "api",
+  "access",
+  "private",
+  "client",
+  "auth",
+  "authorization",
+  "secret",
+  "bearer",
+  "session",
+  "refresh",
+  "service",
+  "x",
+  "openai",
+  "anthropic",
+  "google",
+  "github",
+  "huggingface",
+  "aws",
+  "azure",
+  "id"
+]);
+function isRedactionPlaceholder(value) {
+  return /^<[^<>]*REDACTED[^<>]*>$/.test(value.trim());
+}
+var QUOTED_VALUE_SOURCES = [
+  String.raw`(?<open>["'])(?<value>(?:\\[^\r\n]?|(?!\k<open>)[^\\\r\n])*)(?<close>\k<open>?)`,
+  String.raw`(?<open>\\")(?<value>(?:\\{4}|\\{3}"|\\(?!")|[^"\\\r\n])*)(?<close>(?:\\")?)`
+];
+function quotedValuePatterns(prefixSource, typeFor) {
+  return QUOTED_VALUE_SOURCES.map((valueSource) => ({
+    pattern: new RegExp(`(?<prefix>${prefixSource})${valueSource}`, "gi"),
+    replacement: (full, ...args) => {
+      const { prefix, key, separator, open, value, close } = args.at(-1);
+      const type = typeFor(key, separator);
+      if (type === null || value.trim() === "" || isNonSecretScalarValue(value) || separator !== undefined && isRedactionPlaceholder(value)) {
+        return full;
+      }
+      return `${prefix}${open}<REDACTED:${type}>${close}`;
+    }
+  }));
+}
+function quotedCredentialType(key, separator) {
+  if (separator === "=")
+    return /^(?:.*[_.-])?pwd$/i.test(key) ? null : redactionTypeForKey(key);
+  return /^keys?$/i.test(key) ? null : "credential";
+}
+var BEARER_PROSE = /^(?:[A-Z]?[a-z]{1,14}|[A-Z]{1,14})(?:[-_/.](?:[A-Z]?[a-z]{1,14})?)*$/;
+var SECRET_TEXT_PATTERNS = [
+  {
+    pattern: /\bsk-ant-(?:api03-)?[A-Za-z0-9_-]{32,}/g,
+    replacement: "<ANTHROPIC_API_KEY_REDACTED>"
+  },
+  {
+    pattern: /\bsk-(?:proj-)?[A-Za-z0-9_-]{12,}/g,
+    replacement: "<OPENAI_API_KEY_REDACTED>"
+  },
+  {
+    pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+    replacement: "<GITHUB_PAT_REDACTED>"
+  },
+  {
+    pattern: /\b(?:gh[opsu]|ghr)_[A-Za-z0-9_-]{30,}/g,
+    replacement: "<GITHUB_TOKEN_REDACTED>"
+  },
+  {
+    pattern: /\bhf_[A-Za-z0-9]{30,}/g,
+    replacement: "<HUGGINGFACE_TOKEN_REDACTED>"
+  },
+  {
+    pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    replacement: "<AWS_ACCESS_KEY_ID_REDACTED>"
+  },
+  {
+    pattern: /\bxox[abprsuvc]-[A-Za-z0-9-]{10,}/g,
+    replacement: "<SLACK_TOKEN_REDACTED>"
+  },
+  {
+    pattern: /\bAIza[A-Za-z0-9_-]{35}\b/g,
+    replacement: "<GOOGLE_API_KEY_REDACTED>"
+  },
+  {
+    pattern: /\b(Authorization\s*:\s*Bearer\s+)([A-Za-z0-9._~+/=-]{8,})/gi,
+    replacement: (_full, prefix) => `${prefix}<REDACTED:bearer>`
+  },
+  {
+    pattern: /\b((?:Proxy-)?Authorization\s*:\s*(?:Basic|Digest|Token|Negotiate|NTLM)\s+)([A-Za-z0-9._~+/=-]{4,})/gi,
+    replacement: (_full, prefix) => `${prefix}<REDACTED:authorization>`
+  },
+  {
+    pattern: /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*authorization\s*=\s*)Digest[ \t]+[\w-]+=(?:\\?"[^"\\\r\n]*\\?"|[^\s,"'\\]+)(?:[ \t]*,[ \t]*[\w-]+=(?:\\?"[^"\\\r\n]*\\?"|[^\s,"'\\]+))*/gi,
+    replacement: (_full, prefix) => `${prefix}<REDACTED:authorization>`
+  },
+  {
+    pattern: /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*authorization\s*=\s*)(?:Bearer|Basic|Digest|Token|Negotiate|NTLM)[ \t]+(?![A-Za-z_][\w.-]*=(?:[^\s=.;,)\]}"'<>\\]|["'][^\s.;,)\]}]))([^\s'"`<>\\]+)/gi,
+    replacement: (_full, prefix, value) => `${prefix}<REDACTED:authorization>${value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? ""}`
+  },
+  {
+    pattern: /\b((?:[Bb]earer|BEARER)[ \t]+)(?![A-Za-z_]+=\w|[a-z]+(?:_[a-z]+)*="[^"\s,\]}])([A-Za-z0-9._~+/-]{6,}=*)/g,
+    replacement: (full, prefix, value) => BEARER_PROSE.test(value) || isNonSecretScalarValue(value) ? full : `${prefix}<REDACTED:bearer>`
+  },
+  {
+    pattern: /\b((?:x-)?(?:api-?key|api-?token|auth-?token|access-?token)\s*:\s*)([^\s'"`,;<>]{6,})/gi,
+    replacement: (full, prefix, value) => isNonSecretScalarValue(value) ? full : `${prefix}<REDACTED:api_key>`
+  },
+  {
+    pattern: /\b((?:api[_-]?key|client[_-]?secret|access[_-]?token|token|secret|password|passwd|pwd)\s*:\s*)([^\s'"`,;<>]{6,})/gi,
+    replacement: (full, prefix, value) => isNonSecretScalarValue(value) ? full : `${prefix}<REDACTED:credential>`
+  },
+  {
+    pattern: /\b([a-z][a-z0-9+.-]{0,63}:\/\/[^\s/:@]+:)([^\s/@]+)(@)/gi,
+    replacement: (_full, prefix, _password, at) => `${prefix}<REDACTED:password>${at}`
+  },
+  {
+    pattern: /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+    replacement: "<JWT_REDACTED>"
+  },
+  {
+    pattern: /(["'])(?=[^"']*(?:key|token|secret|password|auth|bearer|credential))([^"']*)\1(\s*:\s*)(["'])(?=[^"'\r\n]*[\r\n])(?=(?:\\[\s\S]|[^"'\\])*\4(?:[\s,;.!?)}\]]|$))((?:\\[\s\S]|[^"'\\])*)\4/gi,
+    replacement: (full, quote, key, separator, valueQuote, value) => isNonSecretScalarValue(value) ? full : `${quote}${key}${quote}${separator}${valueQuote}<REDACTED:${redactionTypeForKey(key)}>${valueQuote}`
+  },
+  ...quotedValuePatterns(String.raw`(?<keyQuote>["'])(?=[^"']*(?:key|token|secret|password|auth|bearer|credential))(?<key>[^"']*)\k<keyQuote>\s*:\s*`, (key) => redactionTypeForKey(key)),
+  ...quotedValuePatterns(String.raw`(?=[A-Za-z0-9_])(?<![A-Za-z0-9_][.-]*)(?=[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|bearer|credential))(?<key>[A-Za-z0-9_][A-Za-z0-9_.-]*)\s*(?<separator>[:=])\s*`, quotedCredentialType),
+  {
+    pattern: /(?=[A-Za-z0-9_])(?<![A-Za-z0-9_][.-]*)(?=[A-Za-z0-9_.-]*(?:key|token|secret|password|auth|bearer|credential))([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*=\s*(?!\{\s*["}]|\\")([^\s'"`]+)/gi,
+    replacement: (full, key, value) => {
+      const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+      const core = value.slice(0, value.length - delimiters.length);
+      if (core === "" || isNonSecretScalarValue(core))
+        return full;
+      return `${key}=<REDACTED:${redactionTypeForKey(key)}>${delimiters}`;
+    }
+  }
+];
+var PEM_BLOCK = /-----BEGIN [A-Z0-9 ]{0,40}-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}-----|$)/g;
+var EXTRA_PATTERNS = [
+  {
+    pattern: /\b((?:set-)?cookie["']?[ \t]*[:=])(?![ \t]*["']?<REDACTED)([ \t]*["']?)[^"'\r\n]+/gi,
+    replacement: (_full, prefix, quote) => `${prefix}${quote}<REDACTED:cookie>`
+  },
+  {
+    pattern: /((?:^|\s)(?:-u|--user)(?:[ \t]*=[ \t]*|[ \t]+)?["']?[^\s"':]{1,128}:)(?!<REDACTED)[^\s"']+/g,
+    replacement: (_full, prefix) => `${prefix}<REDACTED:password>`
+  },
+  {
+    pattern: /\b([a-z][a-z0-9+.-]{0,63}:\/\/)(?!<REDACTED)[^\s/?#@:<>]+@/gi,
+    replacement: (_full, prefix) => `${prefix}<REDACTED_USERINFO>@`
+  },
+  {
+    pattern: /([?&][A-Za-z0-9_.~%[\]-]{1,64}=)[^&#\s"'<>\\`]+/g,
+    replacement: (_full, prefix) => `${prefix}<REDACTED:query>`
+  },
+  {
+    pattern: /\b([a-z][a-z0-9+.-]{0,63}:\/\/(?:[^\s"'<>#]|<REDACTED:[^<>\s]{0,64}>){0,2048}#)(?!<REDACTED)[^\s"'<>]+/gi,
+    replacement: (_full, prefix) => `${prefix}<REDACTED:fragment>`
+  },
+  {
+    pattern: /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*_(?:PASS|PASSWD|PWD|KEY|TOKEN|SECRET)["']?[ \t]*[:=])(?![ \t]*["']?<REDACTED)([ \t]*["']?)([^\s"',;<>]+)/gi,
+    replacement: (full, prefix, quote, value) => {
+      const delimiters = value.match(TRAILING_VALUE_DELIMITERS)?.[0] ?? "";
+      const core = value.slice(0, value.length - delimiters.length);
+      return core === "" || isNonSecretScalarValue(core) ? full : `${prefix}${quote}<REDACTED:credential>${delimiters}`;
+    }
+  }
+];
+var LONG_STRING = /[A-Za-z0-9_+-]{32,}/g;
+var KNOWN_ID = /^(?:ses|msg|prt|toolu|call|evt)_/;
+var hideLongString = (value) => KNOWN_ID.test(value) || value.split("-").length > 3 || !/[A-Z]/.test(value) || !/[a-z]/.test(value) || !/[0-9]/.test(value) ? value : "<REDACTED:long-string>";
+var applyPatterns = (value, patterns) => patterns.reduce((text, { pattern, replacement }) => typeof replacement === "string" ? text.replace(pattern, replacement) : text.replace(pattern, replacement), value);
+function redactSecretText(value) {
+  const withoutBlocks = value.replace(PEM_BLOCK, "<REDACTED:pem>");
+  return applyPatterns(applyPatterns(withoutBlocks, SECRET_TEXT_PATTERNS), EXTRA_PATTERNS).replace(LONG_STRING, hideLongString);
+}
+
+// service/dashboard-directives.ts
+var MAX_ITEMS = 500;
+var MAX_TEXT_CHARACTERS = 5000000;
+var counted = (database, table) => tableColumns(database, table).size ? finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count) : null;
+var idList = (value) => {
+  if (typeof value !== "string")
+    return [];
+  try {
+    const decoded = JSON.parse(value);
+    return Array.isArray(decoded) ? decoded.filter((id) => Number.isSafeInteger(id)).slice(0, 100) : [];
+  } catch {
+    return [];
+  }
+};
+var newestRows = (database, table, columns, wanted) => {
+  const fields = wanted.map((column) => columns.has(column) ? column : `NULL AS ${column}`).join(", ");
+  return database.prepare(`SELECT ${fields} FROM ${table} ORDER BY created_at DESC, id DESC LIMIT ${MAX_ITEMS}`).all();
+};
+var readDirectives = async (databasePath, now = () => new Date) => {
+  let characters = 0;
+  let truncated = false;
+  const fits = (content) => {
+    characters += content.length;
+    if (characters <= MAX_TEXT_CHARACTERS)
+      return true;
+    truncated = true;
+    return false;
+  };
+  const { state, value } = await readFrom(databasePath, (database) => {
+    const memoryColumns = tableColumns(database, "user_memories");
+    if (!["id", "content", "status", "created_at"].every((column) => memoryColumns.has(column)))
+      return null;
+    const counts = new Map(database.prepare("SELECT status, COUNT(*) AS count FROM user_memories GROUP BY status").all().map((row) => [stringValue(row.status), finiteNumber(row.count) ?? 0]));
+    const memories = newestRows(database, "user_memories", memoryColumns, ["id", "content", "status", "promoted_at", "source_candidate_ids", "created_at", "updated_at"]).map((row) => ({
+      id: finiteNumber(row.id) ?? 0,
+      content: redactSecretText(stringValue(row.content) ?? ""),
+      status: stringValue(row.status) ?? "",
+      promotedAt: timestamp(row.promoted_at),
+      sourceCandidateIds: idList(row.source_candidate_ids),
+      createdAt: timestamp(row.created_at),
+      updatedAt: timestamp(row.updated_at)
+    })).filter((memory) => fits(memory.content));
+    const candidateColumns = tableColumns(database, "user_memory_candidates");
+    let candidates = null;
+    let candidateTotal = null;
+    if (["id", "content", "created_at"].every((column) => candidateColumns.has(column))) {
+      candidateTotal = counted(database, "user_memory_candidates");
+      candidates = newestRows(database, "user_memory_candidates", candidateColumns, ["id", "content", "session_id", "source_compartment_start", "source_compartment_end", "created_at"]).map((row) => ({
+        id: finiteNumber(row.id) ?? 0,
+        content: redactSecretText(stringValue(row.content) ?? ""),
+        sessionId: stringValue(row.session_id),
+        compartmentStart: finiteNumber(row.source_compartment_start),
+        compartmentEnd: finiteNumber(row.source_compartment_end),
+        createdAt: timestamp(row.created_at)
+      })).filter((candidate) => fits(candidate.content));
+    }
+    const active = counts.get("active") ?? 0;
+    const dismissed = counts.get("dismissed") ?? 0;
+    const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+    truncated ||= total > MAX_ITEMS || (candidateTotal ?? 0) > MAX_ITEMS;
+    return { active, dismissed, candidateTotal, memories, candidates };
+  });
+  return {
+    schemaVersion: 1,
+    observedAt: now().toISOString(),
+    state: value && value.candidates === null ? "partial" : state,
+    ...value ?? { active: null, dismissed: null, candidateTotal: null, memories: [], candidates: null },
+    truncated
+  };
+};
+var fileSize = (filePath) => stat2(filePath).then((info) => info.size, () => null);
+var readDashboardStatus = async (databasePath, now = () => new Date) => {
+  const { state, value } = await readFrom(databasePath, (database) => {
+    const counts = {
+      memories: counted(database, "memories"),
+      compartments: counted(database, "compartments"),
+      facts: counted(database, "session_facts"),
+      notes: counted(database, "notes")
+    };
+    return Object.values(counts).every((count) => count === null) ? null : counts;
+  });
+  return {
+    schemaVersion: 1,
+    observedAt: now().toISOString(),
+    state: value && Object.values(value).includes(null) ? "partial" : state,
+    databaseBytes: await fileSize(databasePath),
+    counts: value ?? { memories: null, compartments: null, facts: null, notes: null }
+  };
+};
+
+// service/dashboard-routes.ts
+var routes = {
+  "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
+  "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
+};
+var dashboardRoute = (url, config) => {
+  const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined;
+  if (!route)
+    return null;
+  const query = {};
+  for (const [key, value] of url.searchParams) {
+    if (!Object.hasOwn(route.params, key) || Object.hasOwn(query, key) || !route.params[key](value))
+      return "invalid";
+    query[key] = value;
+  }
+  if (config.state === "invalid") {
+    return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: "error" });
+  }
+  return () => route.read(config, query);
+};
+
 // service/log-tail.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
 import fs3 from "node:fs/promises";
@@ -3958,6 +4312,20 @@ var createExtensionService = ({
           gaps,
           retainedEvents: 0
         });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+    const dashboard = dashboardRoute(url, config);
+    if (dashboard === "invalid") {
+      reply(response, 400, { error: "invalid-request" });
+      return;
+    }
+    if (dashboard) {
+      activeRequests += 1;
+      dashboard().then((body) => reply(response, 200, body)).catch(() => {
+        reply(response, 500, { error: "diagnostics-unavailable" });
       }).finally(() => {
         activeRequests -= 1;
       });

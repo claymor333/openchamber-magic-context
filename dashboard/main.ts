@@ -1,0 +1,155 @@
+// The dashboard page: a tab per view, the status line, and refreshing while the page is visible.
+import { connectHost } from '@openchamber/sdk';
+import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
+import { localeFor, type Locale } from '../command-view.js';
+import { directivesSchema, parseDto, statusSchema, type Directives } from '../dashboard-shared.js';
+import { copy } from './copy.js';
+import { append, button, byteSize, clockTime, fill, node } from './dom.js';
+import { createResource, type Resource } from './resource.js';
+import { renderDirectives, type DirectiveFilter } from './view-directives.js';
+import type { View } from './view.js';
+
+const host = connectHost();
+const root = document.querySelector<HTMLElement>('#root');
+if (!root) throw new Error('Missing Magic Context page root');
+
+let locale: Locale = 'en';
+const get = (path: string, query: Record<string, string> = {}) => host.serviceRequest({ method: 'GET', path, query });
+
+const status = createResource(() => get('/dashboard/status'), (body) => parseDto(statusSchema, body), () => renderStatus());
+
+const directivesView = (): View => {
+  let filter: DirectiveFilter = 'all';
+  const element = node('div', 'mc-view');
+  const resource = createResource(() => get('/dashboard/directives'), (body) => parseDto(directivesSchema, body), () => renderActive());
+  const render = (): void => {
+    if (!resource.data) return element.replaceChildren();
+    renderDirectives(element, resource.data as Directives, filter, locale, (next) => {
+      filter = next;
+      render();
+    });
+  };
+  return { id: 'directives', label: () => copy[locale].tabDirectives, element, resources: () => [resource], refreshMs: null, render };
+};
+
+const views: View[] = [directivesView()];
+let active = views[0]!;
+let loadedAt = 0;
+let timer = 0;
+
+const header = node('header', 'mc-header');
+const tabsRoot = node('div', 'mc-tabs');
+const statusLine = node('div', 'mc-statusline');
+const notice = node('div', 'mc-notice');
+notice.setAttribute('role', 'status');
+const content = node('main', 'mc-content');
+let tabs: ReturnType<typeof mountTabs> | null = null;
+
+const renderHeader = (): void => {
+  const t = copy[locale];
+  header.replaceChildren(
+    append(node('div'), node('h1', 'mc-title', 'Magic Context'), node('div', 'mc-muted', t.subtitle)),
+    button('mc-button', t.refresh, 'refresh', () => { void load(); }),
+  );
+  const items = views.map((view) => ({ id: view.id, label: view.label() }));
+  if (tabs) tabs.update({ items, activeId: active.id });
+  else tabs = mountTabs(tabsRoot, { items, activeId: active.id, onChange: (id) => open(id) });
+};
+
+const renderStatus = (): void => {
+  const t = copy[locale];
+  const data = status.data;
+  const number = (value: number | null) => value === null ? '—' : new Intl.NumberFormat(locale).format(value);
+  statusLine.replaceChildren(...data ? [
+    node('span', '', fill(t.statusSize, { size: byteSize(data.databaseBytes, locale) })),
+    node('span', '', fill(t.statusCounts, {
+      memories: number(data.counts.memories), compartments: number(data.counts.compartments),
+      facts: number(data.counts.facts), notes: number(data.counts.notes),
+    })),
+  ] : []);
+  if (status.failure) statusLine.append(node('span', 'mc-warn', status.readAt ? fill(t.stale, { time: clockTime(status.readAt, locale) }) : t.unavailable));
+};
+
+/** When the data was read, or that it is old or unavailable. */
+const noticeFor = (resources: Resource<{ state: string }>[]): { text: string; warn: boolean } => {
+  const t = copy[locale];
+  const failed = resources.find((resource) => resource.failure);
+  if (failed) {
+    const reason = failed.failure === 'missing' ? t.missing : failed.failure === 'unsupported' ? t.unsupported : t.unavailable;
+    return { text: failed.readAt ? `${fill(t.stale, { time: clockTime(failed.readAt, locale) })} ${reason}` : reason, warn: true };
+  }
+  const readAt = resources[0]?.readAt;
+  return { text: readAt ? fill(t.readAt, { time: clockTime(readAt, locale) }) : t.loading, warn: false };
+};
+
+const renderActive = (): void => {
+  const { text, warn } = noticeFor(active.resources());
+  if (notice.textContent !== text) notice.textContent = text;
+  notice.className = warn ? 'mc-notice mc-warn' : 'mc-notice';
+  content.setAttribute('aria-busy', String(active.resources().some((resource) => resource.loading && !resource.data)));
+  active.render();
+};
+
+const loadView = async (view: View): Promise<void> => {
+  loadedAt = Date.now();
+  await Promise.all(view.resources().map((resource) => resource.reload()));
+};
+
+const load = async (): Promise<void> => {
+  if (document.visibilityState !== 'visible') return;
+  await Promise.all([status.reload(), loadView(active)]);
+};
+
+const open = (id: string): void => {
+  active = views.find((view) => view.id === id) ?? active;
+  content.replaceChildren(active.element);
+  renderHeader();
+  renderActive();
+  void load();
+};
+
+const stop = (): void => {
+  window.clearInterval(timer);
+  timer = 0;
+};
+
+const start = (): void => {
+  stop();
+  if (document.visibilityState !== 'visible') return;
+  timer = window.setInterval(() => {
+    if (active.refreshMs && Date.now() - loadedAt >= active.refreshMs && !active.paused?.()) void loadView(active);
+  }, 500);
+};
+
+let initialized = false;
+host.onReady((context) => {
+  applyHostReady(context, document.documentElement);
+  const next = localeFor(context.locale);
+  const localeChanged = next !== locale;
+  locale = next;
+  document.documentElement.lang = next;
+  if (initialized) {
+    if (localeChanged) {
+      renderHeader();
+      renderStatus();
+      renderActive();
+    }
+    return;
+  }
+  initialized = true;
+  root.replaceChildren(header, tabsRoot, statusLine, notice, content);
+  open(active.id);
+  start();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!initialized) return;
+  if (document.visibilityState !== 'visible') return stop();
+  void load();
+  start();
+});
+
+window.addEventListener('pagehide', () => {
+  stop();
+  host.dispose();
+}, { once: true });
