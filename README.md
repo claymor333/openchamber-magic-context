@@ -54,8 +54,9 @@ The service does not start the Dashboard binary, call its HTTP server, execute s
 
 By default the service reads these paths on the OpenChamber server:
 
-- Magic Context storage: `~/.local/share/cortexkit/magic-context` (`context.db` and project RPC discovery files below it)
+- Magic Context storage: `~/.local/share/cortexkit/magic-context` (`context.db` and project RPC discovery files below it). For the Cache view, `store.db` there says whether Magic Context manages a Claude Code or Codex session.
 - OpenCode database: `~/.local/share/opencode/opencode.db` (`message` for OpenCode 1, `session_message` for OpenCode 2)
+- Claude Code and Codex session files, for the Cache view: `~/.claude/projects` and `~/.codex/sessions`. These two folders are fixed, and a missing one is left out.
 - Magic Context log: the newest of `${TMPDIR}/opencode2/magic-context/magic-context.log`, `${TMPDIR}/opencode/magic-context/magic-context.log`, and the fallback files `<storage>/logs/opencode2/magic-context.log` and `<storage>/logs/opencode/magic-context.log`, where `<storage>` is the Magic Context storage folder. Only files that the service account owns count. A configured `magicContextLogPath` replaces this list. The full-screen Logs view is wider: it merges every log that the dashboard reads, together with a configured one ([feature document](docs/features/dashboard.md#logs)).
 - Magic Context configuration, for the Config view: `~/.config/cortexkit/magic-context.jsonc` and `.cortexkit/magic-context.jsonc` in each project directory that OpenCode knows. `magic-context.json` is read where there is no `.jsonc` file, and an absolute `XDG_CONFIG_HOME` replaces `~/.config` for the user file.
 
