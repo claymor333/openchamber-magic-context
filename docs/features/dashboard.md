@@ -43,7 +43,7 @@ The rules are those of the Magic Context dashboard v0.20.0:
 - The context window is `session_meta.last_usage_context_limit`. Without it, the largest loaded prompt stands in and the page says so.
 - A turn starts at a user message. On OpenCode 2 it starts after a step that did not end in a tool call. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step.
 
-A turn that began before the loaded steps shows only its loaded steps.
+A turn that began before the loaded steps shows only its loaded steps. Dashboard v0.20.0, as installed for the comparison, gets no finish reason from OpenCode 2 and lists each step as its own turn. This page groups the steps, so its turn count is lower.
 
 ## Config
 

@@ -1,6 +1,6 @@
 # Magic Context for OpenChamber
 
-A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, and read-only cache/transform diagnostics.
+A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with read-only views of Magic Context data.
 
 This repository is independent of the OpenChamber application monorepo. It builds only against the published `@openchamber/sdk` contract and includes the generated panel and service bundles OpenChamber installs. It has no built-in registry entry, monorepo-relative imports, or SDK changes.
 
@@ -14,7 +14,7 @@ https://github.com/claymor333/openchamber-magic-context.git
 
 Review the service permission prompt before enabling it. The service runs on the OpenChamber server with that user's filesystem access and no OS sandbox. With a remote OpenChamber server, the extension reads files on that server, not on the browser device.
 
-The extension supports OpenChamber web and desktop. VS Code and mobile do not load guest extensions yet.
+The extension supports OpenChamber web and desktop. On a phone, only the full-screen page opens. VS Code does not load guest extensions.
 
 ## What it shows
 
@@ -23,6 +23,7 @@ The extension supports OpenChamber web and desktop. VS Code and mobile do not lo
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
 - What the `/ctx-*` commands left in the database, in a Work Status section and in the panel. See [Command results](docs/features/command-results.md).
+- A full-screen **Magic Context** page with five views: projects, prompt-cache health per session with the causes of cache busts, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
 - A notification when a history rebuild or a Dreamer run ends. OpenChamber starts extension notifications muted: turn them on in **Settings → Notifications → Extensions**.
 
 The extension needs OpenChamber 2.10.2 or later. It asks for the service and notification permissions, and its service runs all the time so that it can report ended runs.
@@ -31,7 +32,7 @@ Source state, last observation, freshness, and compatibility capabilities are re
 
 ## Compatibility and privacy
 
-Version 1.1.0 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2.
+Version 1.2.0 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2.
 
 **Live values need Bun.** Magic Context starts its RPC server only when OpenCode runs under Bun. On a Node-hosted OpenCode there is no server to ask, so live composition, Historian and Dreamer state, the threshold and rebuild progress stay unavailable; the panel shows the saved values instead.
 
@@ -39,7 +40,9 @@ The `/ctx-*` command dialogs go to the queue of the Magic Context terminal app, 
 
 Magic Context's RPC routes, discovery files, database schemas, and log formats are private interfaces, not a compatibility guarantee. The service probes the supported RPC methods, verifies the loopback server's process/instance identity, validates response shapes, and visibly degrades when a method or field is missing. This is tested compatibility, not an update-proof contract.
 
-The panel and the Work Status section can call only the extension's fixed `/snapshot`, `/events`, and `/commands` service routes. The service has a hard-coded read-only RPC allowlist (`sidebar-snapshot` and `status-detail`); it never accepts a panel-selected RPC method, URL, database path, or log path. RPC credentials stay in the service. The panel receives extension-owned validated DTOs, not tokens, raw logs, conversation text, or memory contents.
+The panel and the Work Status section can call only the extension's fixed `/snapshot`, `/events`, and `/commands` service routes, and the page only the fixed `/dashboard/` routes. The service has a hard-coded read-only RPC allowlist (`sidebar-snapshot` and `status-detail`); it never accepts a panel-selected RPC method, URL, database path, or log path. RPC credentials stay in the service. The panel and the Work Status section receive extension-owned validated DTOs, not tokens, raw logs, conversation text, or memory contents.
+
+The full-screen page is different. It shows session titles, user directives and their candidates, settings from the configuration files, and log messages, which can quote conversation text. The service sends each text only to the view that is open, and hides credentials first. Redaction is a best effort; [Dashboard pages](docs/features/dashboard.md#credential-redaction) lists what can still show.
 
 This is not a complete OpenCode or Magic Context event stream. Cache samples are provider-reported snapshots. Durable transform-decision rows omit some defer/cache-hit passes; Rust mode's separate `mc_pass_trace` store is not read by this package, although known `rust pass:` log lines are normalized to metadata; and process-local Historian/Dreamer activity can change between polls. Log parsing is best-effort and reports detected gaps, rotation, truncation, retention, and backpressure; short-lived or unknown-format records may be missed. A tested read-only Rust module-store adapter is separate follow-up work. Complete TypeScript/Rust pass coverage would require a bounded producer event contract from Magic Context, which this project does not modify.
 
@@ -52,6 +55,7 @@ By default the service reads these paths on the OpenChamber server:
 - Magic Context storage: `~/.local/share/cortexkit/magic-context` (`context.db` and project RPC discovery files below it)
 - OpenCode database: `~/.local/share/opencode/opencode.db` (`message` for OpenCode 1, `session_message` for OpenCode 2)
 - Magic Context log: the newest of `${TMPDIR}/opencode2/magic-context/magic-context.log`, `${TMPDIR}/opencode/magic-context/magic-context.log`, and the fallback files `<storage>/logs/opencode2/magic-context.log` and `<storage>/logs/opencode/magic-context.log`, where `<storage>` is the Magic Context storage folder. Only files that the service account owns count. A configured `magicContextLogPath` replaces this list.
+- Magic Context configuration, for the Config view: `~/.config/cortexkit/magic-context.jsonc` and `.cortexkit/magic-context.jsonc` in each project directory that OpenCode knows
 
 For non-default locations, create this server-side file:
 
@@ -73,7 +77,7 @@ Omit keys that should keep their defaults. `magicContextStorageDir` must be the 
 
 ## Refresh and runtime
 
-While the panel is visible, snapshots refresh every 15 seconds and the Work Status section every 5 seconds. The log cursor is polled every 3 seconds only while the Diagnostics tab is open. Polling pauses when the document is hidden. The one read that runs with nothing open is the notification check, every 15 seconds; see [Command results](docs/features/command-results.md#notifications). Event cursors and the parsed in-memory event ring are bounded and are not persisted as a second history.
+While the panel is visible, snapshots refresh every 15 seconds and the Work Status section every 5 seconds. The log cursor is polled every 3 seconds only while the Diagnostics tab is open. On the full-screen page, the Cache view reads again every 10 seconds and the Logs view every 3 seconds, and the other views read on open and on **Refresh**. Polling pauses when the document is hidden. The one read that runs with nothing open is the notification check, every 15 seconds; see [Command results](docs/features/command-results.md#notifications). Event cursors and the parsed in-memory event ring are bounded and are not persisted as a second history.
 
 Requirements: Bun for development, Node.js 22.5 or newer for SQLite diagnostics, and an OpenChamber instance supporting the published guest SDK/service contract.
 
@@ -82,4 +86,4 @@ bun install
 bun run verify   # build, type check, and tests
 ```
 
-OpenChamber does not build extension source during installation. Commit the generated `panel/main.js`, `status/main.js`, and `service/main.js` bundles with source changes. To test locally, use **Settings → Extensions → Add** with this checkout's absolute folder path. Folder installs run from the selected folder; Git installs are copied into OpenChamber's data directory. Bump the package version when publishing a Git update.
+OpenChamber does not build extension source during installation. Commit the generated `panel/main.js`, `status/main.js`, `dashboard/main.js`, and `service/main.js` bundles with source changes. To test locally, use **Settings → Extensions → Add** with this checkout's absolute folder path. Folder installs run from the selected folder; Git installs are copied into OpenChamber's data directory. Bump the package version when publishing a Git update.
