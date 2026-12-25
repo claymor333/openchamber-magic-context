@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { afterEach, describe, test } from 'node:test';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,7 +21,8 @@ const SCHEMA = `
   CREATE TABLE schema_migrations (version INTEGER);
   CREATE TABLE memories (id INTEGER PRIMARY KEY, project_path TEXT, category TEXT, content TEXT, status TEXT,
     source_type TEXT, seen_count INTEGER, retrieval_count INTEGER, first_seen_at INTEGER, created_at INTEGER,
-    updated_at INTEGER, last_seen_at INTEGER, merged_from TEXT, importance INTEGER, scope TEXT, shareable INTEGER);
+    updated_at INTEGER, last_seen_at INTEGER, merged_from TEXT, importance INTEGER, scope TEXT, shareable INTEGER,
+    mural_cue TEXT, mural_cue_hash TEXT, mural_cue_at INTEGER);
   CREATE VIRTUAL TABLE memories_fts USING fts5(content, category, content='memories', content_rowid='id', tokenize='porter unicode61');
   CREATE TABLE memory_embeddings (memory_id INTEGER, model_id TEXT);
   CREATE TABLE workspaces (id INTEGER PRIMARY KEY, name TEXT, created_at INTEGER, updated_at INTEGER, share_categories TEXT);
@@ -28,6 +30,7 @@ const SCHEMA = `
   CREATE TABLE session_projects (session_id TEXT, harness TEXT, project_path TEXT);
   CREATE TABLE mural_manifest (project_path TEXT, image BLOB, rendered_at INTEGER, memory_ids_json TEXT, width INTEGER, height INTEGER);
 `;
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 const memory = (db: DatabaseSync, id: number, row: Record<string, string | number | null> = {}) => {
   const full = { id, project_path: GIT, category: 'NAMING', content: `plain note ${id}`, status: 'active', source_type: 'agent',
@@ -217,7 +220,7 @@ describe('dashboard memories', () => {
 
 describe('dashboard memory mural', () => {
   const mural = (image: Buffer | string, memoryIds = '[1]', content = 'harmless') => store((db) => {
-    memory(db, 1, { content });
+    memory(db, 1, { content, mural_cue: 'short cue', mural_cue_hash: sha(content), mural_cue_at: 1_789_999_999_000 });
     db.prepare('INSERT INTO mural_manifest VALUES (?, ?, ?, ?, ?, ?)').run(GIT, image, 1_790_000_000_000, memoryIds, 10, 20);
   });
 
@@ -236,6 +239,38 @@ describe('dashboard memory mural', () => {
     assert.deepEqual(await reason(mural(PNG, '[1]', `api_key=${SECRET}`)), [null, 'hidden_secret']);
     assert.deepEqual(await reason(mural(PNG, '[1,99]')), [null, 'unchecked']);
     assert.deepEqual(await reason(mural(PNG, 'broken')), [null, 'unchecked']);
+  });
+
+  test('withholds a picture whose cue text cannot be matched with the current memory', async () => {
+    const reason = async (cue: Record<string, string | number | null>) => {
+      const file = await store((db) => {
+        memory(db, 1, { content: 'harmless', mural_cue: 'short cue', mural_cue_hash: sha('harmless'), mural_cue_at: 1_789_999_999_000, ...cue });
+        db.prepare('INSERT INTO mural_manifest VALUES (?, ?, ?, ?, ?, ?)').run(GIT, PNG, 1_790_000_000_000, '[1]', 10, 20);
+      });
+      const found = (await readMural(file, GIT)).mural!;
+      return [found.png === null, found.withheld];
+    };
+    assert.deepEqual(await reason({}), [false, null]);
+    // The content changed after the cue was written, for example a credential was removed.
+    assert.deepEqual(await reason({ mural_cue_hash: sha(`api_key=${SECRET}`) }), [true, 'unchecked']);
+    // The cue is newer than the picture, so the picture shows an older cue.
+    assert.deepEqual(await reason({ mural_cue_at: 1_790_000_000_001 }), [true, 'unchecked']);
+    assert.deepEqual(await reason({ mural_cue: null, mural_cue_hash: null, mural_cue_at: null }), [true, 'unchecked']);
+    assert.deepEqual(await reason({ mural_cue: '' }), [true, 'unchecked']);
+    assert.deepEqual(await reason({ mural_cue_at: null }), [true, 'unchecked']);
+    assert.deepEqual(await reason({ mural_cue: `uses api_key=${SECRET}` }), [true, 'hidden_secret']);
+  });
+
+  test('withholds a picture when the database has no cue columns', async () => {
+    for (const column of ['mural_cue', 'mural_cue_hash', 'mural_cue_at']) {
+      const file = await store((db) => {
+        memory(db, 1, { content: 'harmless', mural_cue: 'short cue', mural_cue_hash: sha('harmless'), mural_cue_at: 1 });
+        db.prepare('INSERT INTO mural_manifest VALUES (?, ?, ?, ?, ?, ?)').run(GIT, PNG, 1_790_000_000_000, '[1]', 10, 20);
+        db.exec(`ALTER TABLE memories DROP COLUMN ${column}`);
+      });
+      const found = (await readMural(file, GIT)).mural!;
+      assert.deepEqual([found.png, found.withheld], [null, 'unchecked'], column);
+    }
   });
 
   test('tells a project without a mural from a database without murals', async () => {

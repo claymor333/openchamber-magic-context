@@ -389,10 +389,11 @@ export const readMemoryProjects = async (
 type MuralData = NonNullable<Mural['mural']>;
 
 /**
- * Why an image is not sent. A picture of memory text cannot be redacted, so it is sent only when
- * every memory that it shows can be read and holds nothing that would be hidden as text.
+ * Why an image is not sent. A picture of memory text cannot be redacted. It draws the short cue that
+ * each memory had at rendering time, so it is sent only when every cue can be read, belongs to the
+ * current content, is not newer than the picture, and holds nothing that would be hidden as text.
  */
-const withheld = (database: DatabaseSync, image: Uint8Array, memoryIds: unknown): MuralData['withheld'] => {
+const withheld = (database: DatabaseSync, image: Uint8Array, memoryIds: unknown, renderedAt: number | null): MuralData['withheld'] => {
   if (!PNG_SIGNATURE.equals(image.subarray(0, PNG_SIGNATURE.length))) return 'not_png';
   let ids: unknown;
   try {
@@ -401,12 +402,18 @@ const withheld = (database: DatabaseSync, image: Uint8Array, memoryIds: unknown)
     return 'unchecked';
   }
   if (!Array.isArray(ids) || !ids.length || !ids.every((id) => Number.isSafeInteger(id))) return 'unchecked';
-  if (!hasColumns(tableColumns(database, 'memories'), 'id', 'content')) return 'unchecked';
-  const read = database.prepare('SELECT content FROM memories WHERE id = ?');
+  if (renderedAt === null || !hasColumns(tableColumns(database, 'memories'), 'id', 'content', 'mural_cue', 'mural_cue_hash', 'mural_cue_at')) return 'unchecked';
+  const read = database.prepare('SELECT content, mural_cue, mural_cue_hash, mural_cue_at FROM memories WHERE id = ?');
   for (const id of new Set(ids as number[])) {
-    const content = stringValue(read.get(id)?.content);
+    const row = read.get(id);
+    const content = stringValue(row?.content);
+    const cue = stringValue(row?.mural_cue);
     if (content === null) return 'unchecked';
-    if (redactSecretText(content) !== content) return 'hidden_secret';
+    if (redactSecretText(content) !== content || (cue !== null && redactSecretText(cue) !== cue)) return 'hidden_secret';
+    // Magic Context marks a cue with the SHA-256 of the content that it was made from.
+    const cuedAt = finiteNumber(row?.mural_cue_at);
+    if (!cue || cuedAt === null || cuedAt > renderedAt
+      || stringValue(row?.mural_cue_hash) !== createHash('sha256').update(content).digest('hex')) return 'unchecked';
   }
   return null;
 };
@@ -424,7 +431,7 @@ export const readMural = async (databasePath: string, project: string, now = () 
     let png: string | null = null;
     if (!reason) {
       const image = database.prepare('SELECT image FROM mural_manifest WHERE project_path = ?').get(project)?.image as Uint8Array;
-      reason = withheld(database, image, row.memory_ids_json);
+      reason = withheld(database, image, row.memory_ids_json, finiteNumber(row.rendered_at));
       if (!reason) png = Buffer.from(image).toString('base64');
     }
     return {
