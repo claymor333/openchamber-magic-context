@@ -18,6 +18,7 @@ type Copy = {
   running: string; done: string; failed: string; nothingNew: string; none: string; unavailable: string;
   sections: string; messages: string; taskCounts: string; note: string; noSession: string; noDatabase: string;
   stale: string; openDetails: string; recompRequested: string; wrapupRequested: string; embedRequested: string;
+  rebuildDone: string; rebuildFailed: string; dreamDone: string; dreamFailed: string;
 };
 
 const copy: Record<Locale, Copy> = {
@@ -29,6 +30,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Open a session to see its command results.', noDatabase: 'The Magic Context database is not available.',
     stale: 'Update failed. These are the last known values.', openDetails: 'Open details',
     recompRequested: 'Rebuild requested', wrapupRequested: 'Wrapup requested', embedRequested: 'Embedding requested',
+    rebuildDone: 'History rebuild finished', rebuildFailed: 'History rebuild failed', dreamDone: 'Dreamer run finished', dreamFailed: 'Dreamer run failed',
   },
   es: {
     title: 'Resultados de comandos', rebuild: 'Reconstrucción', history: 'Actualización del historial', dreamer: 'Dreamer', drops: 'Descartes en cola', embedded: 'Secciones con embeddings',
@@ -38,6 +40,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Abre una sesión para ver sus resultados de comandos.', noDatabase: 'La base de datos de Magic Context no está disponible.',
     stale: 'Falló la actualización. Se muestran los últimos valores conocidos.', openDetails: 'Abrir detalles',
     recompRequested: 'Reconstrucción solicitada', wrapupRequested: 'Wrapup solicitado', embedRequested: 'Embeddings solicitados',
+    rebuildDone: 'Reconstrucción del historial completada', rebuildFailed: 'Falló la reconstrucción del historial', dreamDone: 'Ejecución de Dreamer completada', dreamFailed: 'Falló la ejecución de Dreamer',
   },
   fr: {
     title: 'Résultats des commandes', rebuild: 'Reconstruction', history: 'Mise à jour de l’historique', dreamer: 'Dreamer', drops: 'Suppressions en attente', embedded: 'Sections vectorisées',
@@ -47,6 +50,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Ouvrez une session pour voir les résultats de ses commandes.', noDatabase: 'La base de données Magic Context est indisponible.',
     stale: 'Échec de l’actualisation. Dernières valeurs connues.', openDetails: 'Ouvrir les détails',
     recompRequested: 'Reconstruction demandée', wrapupRequested: 'Wrapup demandé', embedRequested: 'Vectorisation demandée',
+    rebuildDone: 'Reconstruction de l’historique terminée', rebuildFailed: 'Échec de la reconstruction de l’historique', dreamDone: 'Exécution de Dreamer terminée', dreamFailed: 'Échec de l’exécution de Dreamer',
   },
   de: {
     title: 'Befehlsergebnisse', rebuild: 'Neuaufbau', history: 'Verlaufsaktualisierung', dreamer: 'Dreamer', drops: 'Vorgemerkte Drops', embedded: 'Eingebettete Abschnitte',
@@ -56,6 +60,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Öffne eine Sitzung, um ihre Befehlsergebnisse zu sehen.', noDatabase: 'Die Magic-Context-Datenbank ist nicht verfügbar.',
     stale: 'Aktualisierung fehlgeschlagen. Letzte bekannte Werte.', openDetails: 'Details öffnen',
     recompRequested: 'Neuaufbau angefordert', wrapupRequested: 'Wrapup angefordert', embedRequested: 'Einbettung angefordert',
+    rebuildDone: 'Neuaufbau des Verlaufs abgeschlossen', rebuildFailed: 'Neuaufbau des Verlaufs fehlgeschlagen', dreamDone: 'Dreamer-Lauf abgeschlossen', dreamFailed: 'Dreamer-Lauf fehlgeschlagen',
   },
   ja: {
     title: 'コマンドの結果', rebuild: '再構築', history: '履歴の更新', dreamer: 'Dreamer', drops: '待機中の削除', embedded: '埋め込み済みセクション',
@@ -65,6 +70,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'セッションを開くとコマンドの結果が表示されます。', noDatabase: 'Magic Context のデータベースを利用できません。',
     stale: '更新に失敗しました。前回の値を表示しています。', openDetails: '詳細を開く',
     recompRequested: '再構築の要求', wrapupRequested: 'wrapup の要求', embedRequested: '埋め込みの要求',
+    rebuildDone: '履歴の再構築が完了しました', rebuildFailed: '履歴の再構築に失敗しました', dreamDone: 'Dreamer の実行が完了しました', dreamFailed: 'Dreamer の実行に失敗しました',
   },
   ko: {
     title: '명령 결과', rebuild: '재구성', history: '기록 업데이트', dreamer: 'Dreamer', drops: '대기 중인 삭제', embedded: '임베딩된 섹션',
@@ -74,6 +80,7 @@ const copy: Record<Locale, Copy> = {
     noSession: '세션을 열면 명령 결과가 표시됩니다.', noDatabase: 'Magic Context 데이터베이스를 사용할 수 없습니다.',
     stale: '업데이트에 실패했습니다. 마지막으로 확인한 값입니다.', openDetails: '세부 정보 열기',
     recompRequested: '재구성 요청', wrapupRequested: 'wrapup 요청', embedRequested: '임베딩 요청',
+    rebuildDone: '기록 재구성이 완료되었습니다', rebuildFailed: '기록 재구성에 실패했습니다', dreamDone: 'Dreamer 실행이 완료되었습니다', dreamFailed: 'Dreamer 실행에 실패했습니다',
   },
   pl: {
     title: 'Wyniki poleceń', rebuild: 'Przebudowa', history: 'Aktualizacja historii', dreamer: 'Dreamer', drops: 'Usunięcia w kolejce', embedded: 'Osadzone sekcje',
@@ -83,6 +90,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Otwórz sesję, aby zobaczyć wyniki jej poleceń.', noDatabase: 'Baza danych Magic Context jest niedostępna.',
     stale: 'Aktualizacja nie powiodła się. Ostatnie znane wartości.', openDetails: 'Otwórz szczegóły',
     recompRequested: 'Zlecono przebudowę', wrapupRequested: 'Zlecono wrapup', embedRequested: 'Zlecono osadzanie',
+    rebuildDone: 'Przebudowa historii zakończona', rebuildFailed: 'Przebudowa historii nie powiodła się', dreamDone: 'Przebieg Dreamera zakończony', dreamFailed: 'Przebieg Dreamera nie powiódł się',
   },
   'pt-BR': {
     title: 'Resultados dos comandos', rebuild: 'Reconstrução', history: 'Atualização do histórico', dreamer: 'Dreamer', drops: 'Descartes na fila', embedded: 'Seções com embeddings',
@@ -92,6 +100,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Abra uma sessão para ver os resultados dos comandos.', noDatabase: 'O banco de dados do Magic Context não está disponível.',
     stale: 'Falha ao atualizar. Últimos valores conhecidos.', openDetails: 'Abrir detalhes',
     recompRequested: 'Reconstrução solicitada', wrapupRequested: 'Wrapup solicitado', embedRequested: 'Embeddings solicitados',
+    rebuildDone: 'Reconstrução do histórico concluída', rebuildFailed: 'Falha na reconstrução do histórico', dreamDone: 'Execução do Dreamer concluída', dreamFailed: 'Falha na execução do Dreamer',
   },
   tr: {
     title: 'Komut sonuçları', rebuild: 'Yeniden oluşturma', history: 'Geçmiş güncellemesi', dreamer: 'Dreamer', drops: 'Sıradaki silmeler', embedded: 'Gömülü bölümler',
@@ -101,6 +110,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Komut sonuçlarını görmek için bir oturum açın.', noDatabase: 'Magic Context veritabanı kullanılamıyor.',
     stale: 'Güncelleme başarısız. Son bilinen değerler.', openDetails: 'Ayrıntıları aç',
     recompRequested: 'Yeniden oluşturma istendi', wrapupRequested: 'Wrapup istendi', embedRequested: 'Gömme istendi',
+    rebuildDone: 'Geçmiş yeniden oluşturuldu', rebuildFailed: 'Geçmiş yeniden oluşturulamadı', dreamDone: 'Dreamer çalışması tamamlandı', dreamFailed: 'Dreamer çalışması başarısız oldu',
   },
   uk: {
     title: 'Результати команд', rebuild: 'Перебудова', history: 'Оновлення історії', dreamer: 'Dreamer', drops: 'Видалення в черзі', embedded: 'Вбудовані розділи',
@@ -110,6 +120,7 @@ const copy: Record<Locale, Copy> = {
     noSession: 'Відкрийте сеанс, щоб побачити результати його команд.', noDatabase: 'База даних Magic Context недоступна.',
     stale: 'Не вдалося оновити. Останні відомі значення.', openDetails: 'Відкрити подробиці',
     recompRequested: 'Запитано перебудову', wrapupRequested: 'Запитано wrapup', embedRequested: 'Запитано вбудовування',
+    rebuildDone: 'Перебудову історії завершено', rebuildFailed: 'Не вдалося перебудувати історію', dreamDone: 'Запуск Dreamer завершено', dreamFailed: 'Запуск Dreamer завершився помилкою',
   },
   'zh-CN': {
     title: '命令结果', rebuild: '重建', history: '历史更新', dreamer: 'Dreamer', drops: '排队中的删除', embedded: '已嵌入的分段',
@@ -119,6 +130,7 @@ const copy: Record<Locale, Copy> = {
     noSession: '打开一个会话即可查看其命令结果。', noDatabase: 'Magic Context 数据库不可用。',
     stale: '更新失败。显示上次获取的值。', openDetails: '打开详情',
     recompRequested: '已请求重建', wrapupRequested: '已请求 wrapup', embedRequested: '已请求嵌入',
+    rebuildDone: '历史重建已完成', rebuildFailed: '历史重建失败', dreamDone: 'Dreamer 运行已完成', dreamFailed: 'Dreamer 运行失败',
   },
   'zh-TW': {
     title: '指令結果', rebuild: '重建', history: '歷史更新', dreamer: 'Dreamer', drops: '佇列中的刪除', embedded: '已嵌入的區段',
@@ -128,6 +140,7 @@ const copy: Record<Locale, Copy> = {
     noSession: '開啟工作階段即可查看其指令結果。', noDatabase: 'Magic Context 資料庫無法使用。',
     stale: '更新失敗。顯示上次取得的值。', openDetails: '開啟詳細資料',
     recompRequested: '已要求重建', wrapupRequested: '已要求 wrapup', embedRequested: '已要求嵌入',
+    rebuildDone: '歷史重建已完成', rebuildFailed: '歷史重建失敗', dreamDone: 'Dreamer 執行已完成', dreamFailed: 'Dreamer 執行失敗',
   },
 };
 
@@ -155,7 +168,7 @@ export const loadCommandState = async (previous: CommandState, sessionId: string
   }
 };
 
-const fill = (template: string, values: Record<string, number>): string =>
+export const fill = (template: string, values: Record<string, number>): string =>
   template.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
 
 const timeText = (value: string, locale: Locale): string => {

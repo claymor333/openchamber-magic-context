@@ -21,8 +21,9 @@
   },
   "openchamber": {
     "apiVersion": 1,
-    "engines": { "openchamber": ">=1.24.0" },
+    "engines": { "openchamber": ">=2.10.2" },
     "contributes": {
+      "capabilities": ["notify"],
       "panel": {
         "id": "magic-context-sidebar",
         "name": "Magic Context",
@@ -31,7 +32,8 @@
       },
       "service": {
         "entry": "service/main.js",
-        "runtime": "host"
+        "runtime": "host",
+        "keepRunning": true
       },
       "statusSection": {
         "entry": "status/index.html",

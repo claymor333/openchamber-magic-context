@@ -25,6 +25,18 @@ One rebuild writes one row for each pass. The service joins the passes of the la
 
 Magic Context writes one log line when `/ctx-recomp`, `/ctx-wrapup`, or `/ctx-embed start` runs. The service keeps only the time of the last line of each command, for up to 200 sessions, in memory. The line shows that a command was requested, not how it ended. The service reads the last 256 KiB of the log when it starts and then only new text, so an older request is not shown.
 
+## Notifications
+
+The extension sends a notification when a history rebuild (run kind `recomp`) ends and when a Dreamer run ends, and says whether it succeeded or failed. Ordinary history runs send nothing. The notification carries section counts or task names only. It needs the `notify` permission and OpenChamber 2.10.2 or later. Mute it in OpenChamber's notification settings.
+
+This is the one exception to the rule that data refreshes only while the panel needs it. The service sets `keepRunning`, so it starts with OpenChamber and reads the Magic Context database every 15 seconds with no panel open. Each read is read-only and returns at most 200 rows of each kind.
+
+- A rebuild has ended when its latest pass failed, or when the session stops compacting (or the latest pass is 30 minutes old). It succeeded only if every history section of the session is newer than that pass; passes that were never published count as failed. A rebuild that stops before its first pass leaves no row and sends nothing.
+- **Bursts:** at most one notification of each kind per minute. Runs that end in between are grouped into one with the counts of successful and failed runs.
+- **Restart:** a run that ended before the service started is never reported, so a run that ends while OpenChamber is down is lost. A run is not reported twice.
+- **Locked or missing database, missing table or column:** that read is skipped and tried again 15 seconds later.
+- **Delivery:** a failed delivery is tried three times and then dropped.
+
 ## What cannot be shown
 
 - The dialog text of a command.

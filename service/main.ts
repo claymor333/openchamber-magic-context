@@ -1,14 +1,30 @@
 import http from 'node:http';
-import { resolveServiceConfig } from './config.js';
+import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, OPENCHAMBER_LOCALE_ENV, createServiceHost } from '@openchamber/sdk';
+import { NOTIFY_POLL_MS, createRunNotifier } from './run-notifier.js';
+import { resolveServiceConfig, type ServiceConfig } from './config.js';
 import { createExtensionService } from './server.js';
 
 const port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 const token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? '';
 
+// The one background read: it runs with no panel open, so that a run that ends is reported.
+const startNotifications = (config: ServiceConfig): void => {
+  if (config.state === 'invalid' || !process.env[OPENCHAMBER_HOST_CALLBACK_URL_ENV]) return;
+  const host = createServiceHost({ env: process.env });
+  const notifier = createRunNotifier({
+    databasePath: config.paths.magicContextDatabase,
+    startedAt: Date.now(),
+    send: (notification) => host.notify(notification),
+    // A host that cannot say which language it is in gets the one it started the service with.
+    readLocale: async () => await host.readLocale?.().catch(() => undefined) ?? process.env[OPENCHAMBER_LOCALE_ENV] ?? 'en',
+  });
+  setInterval(() => { void notifier.tick(); }, NOTIFY_POLL_MS);
+};
+
 const start = async (): Promise<http.Server> => {
   const config = await resolveServiceConfig();
   const server = createExtensionService({ port, token, config });
-  server.listen(port, '127.0.0.1');
+  server.listen(port, '127.0.0.1', () => startNotifications(config));
   return server;
 };
 

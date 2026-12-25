@@ -25,6 +25,9 @@ The extension supports OpenChamber web and desktop. VS Code and mobile do not lo
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
 - What the `/ctx-*` commands left in the database, in a Work Status section and in the panel. See [Command results](docs/features/command-results.md).
+- A notification when a history rebuild or a Dreamer run ends.
+
+The extension needs OpenChamber 2.10.2 or later. It asks for the service and notification permissions, and its service runs all the time so that it can report ended runs.
 
 Source state, last observation, freshness, and compatibility capabilities are reported separately. A failed or unsupported provider does not turn into successful empty data, and the panel keeps last-good values with an explicit stale/error indicator. Details are in [`docs/features/sidebar.md`](docs/features/sidebar.md) and [`docs/features/diagnostics.md`](docs/features/diagnostics.md).
 

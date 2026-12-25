@@ -17,7 +17,7 @@ type Outcomes = Pick<CommandOutcomes, 'recomp' | 'history' | 'dream' | 'queuedDr
 
 const unavailable = (): Outcomes => ({ recomp: null, history: null, dream: null, queuedDrops: null, embedding: null });
 
-const hasColumns = (database: DatabaseSyncType, table: string, needed: readonly string[]): boolean => {
+export const hasColumns = (database: DatabaseSyncType, table: string, needed: readonly string[]): boolean => {
   const columns = tableColumns(database, table);
   return needed.every((column) => columns.has(column));
 };
@@ -42,7 +42,16 @@ const isCompacting = (database: DatabaseSyncType, sessionId: string): boolean =>
   return finiteNumber(row?.compartment_in_progress) === 1;
 };
 
-const rebuildOutcome = (database: DatabaseSyncType, sessionId: string, now: number): Outcomes['recomp'] => {
+// A published rebuild replaces every section of the session, so all of them are newer than its last pass.
+// Passes that succeeded but were never published leave the old sections in place.
+const isPublished = (database: DatabaseSyncType, sessionId: string, lastPassAt: number): boolean => {
+  if (!hasColumns(database, 'compartments', ['session_id', 'created_at'])) return true;
+  const row = database.prepare('SELECT MIN(created_at) AS created_at FROM compartments WHERE session_id = ?').get(sessionId);
+  const oldest = finiteNumber(row?.created_at);
+  return oldest !== null && oldest >= lastPassAt;
+};
+
+export const rebuildOutcome = (database: DatabaseSyncType, sessionId: string, now: number): Outcomes['recomp'] => {
   const rows = historianRows(database, sessionId, REBUILD_KINDS);
   if (!rows) return null;
   const [newest] = rows;
@@ -63,9 +72,10 @@ const rebuildOutcome = (database: DatabaseSyncType, sessionId: string, now: numb
     sections += finiteNumber(earlier.compartments_produced) ?? 0;
   }
   const running = status === 'success' && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
+  const published = status !== 'success' || running || isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0);
   return {
     latest: {
-      status: running ? 'running' : status,
+      status: running ? 'running' : published ? status : 'failed',
       sections,
       fromMessage: finiteNumber(first.chunk_start_ordinal),
       toMessage: finiteNumber(newest.chunk_end_ordinal),
@@ -85,7 +95,7 @@ const historyOutcome = (database: DatabaseSyncType, sessionId: string): Outcomes
 };
 
 // Only task names leave this function; task results and error texts stay in the database.
-const taskNames = (value: SQLOutputValue | undefined): string[] => {
+export const taskNames = (value: SQLOutputValue | undefined): string[] => {
   let decoded: unknown;
   try {
     decoded = JSON.parse(stringValue(value) ?? '[]');

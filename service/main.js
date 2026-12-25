@@ -1,117 +1,265 @@
-// service/config.ts
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-var CONFIG_RELATIVE_PATH = path.join(".config", "openchamber", "extensions", "openchamber-magic-context.json");
-var MAX_CONFIG_BYTES = 16 * 1024;
-var MAX_PATH_LENGTH = 4096;
-var logIn = (folder) => path.join(folder, "magic-context", "magic-context.log");
-var logFallbacks = (storageDir, temp) => [
-  logIn(path.join(temp, "opencode2")),
-  path.join(storageDir, "logs", "opencode2", "magic-context.log"),
-  path.join(storageDir, "logs", "opencode", "magic-context.log")
-];
-var defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()) => {
-  const magicContextStorageDir = path.join(home, ".local", "share", "cortexkit", "magic-context");
-  return {
-    magicContextStorageDir,
-    magicContextDatabase: path.join(magicContextStorageDir, "context.db"),
-    openCodeDatabase: path.join(home, ".local", "share", "opencode", "opencode.db"),
-    magicContextLog: logIn(path.join(temp, "opencode")),
-    magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp)
-  };
-};
-var configFilePath = (home = os.homedir()) => path.join(home, CONFIG_RELATIVE_PATH);
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var validAbsolutePath = (value) => typeof value === "string" && value.length > 0 && value.length <= MAX_PATH_LENGTH && !value.includes("\x00") && path.isAbsolute(value);
-var parseOverrides = (value) => {
-  if (!isRecord(value))
-    return null;
-  const allowed = new Set(["magicContextStorageDir", "openCodeDatabasePath", "magicContextLogPath"]);
-  if (Object.keys(value).some((key) => !allowed.has(key)))
-    return null;
-  const overrides = {};
-  for (const key of allowed) {
-    const item = value[key];
-    if (item === undefined)
-      continue;
-    if (!validAbsolutePath(item))
-      return null;
-    if (key === "magicContextStorageDir")
-      overrides.magicContextStorageDir = path.resolve(item);
-    if (key === "openCodeDatabasePath")
-      overrides.openCodeDatabasePath = path.resolve(item);
-    if (key === "magicContextLogPath")
-      overrides.magicContextLogPath = path.resolve(item);
+// node_modules/@openchamber/sdk/dist/scrollbar-style.js
+var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
+var GUEST_SCROLLBAR_CSS = `
+:root {
+  /* Quiet at rest like the app's own thumbs; hover gives a clear grab target. */
+  --oc-scrollbar-thumb: color-mix(in srgb, var(--oc-muted, currentColor) 18%, transparent);
+  --oc-scrollbar-thumb-hover: color-mix(in srgb, var(--oc-muted, currentColor) 36%, transparent);
+  scrollbar-gutter: stable;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+:hover, [${GUEST_SCROLLING_ATTRIBUTE}] {
+  scrollbar-color: var(--oc-scrollbar-thumb) transparent;
+}
+/* Chromium's standard scrollbar properties otherwise override its pseudo-elements. */
+@supports selector(::-webkit-scrollbar) {
+  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 999px;
+    min-width: 24px;
+    min-height: 24px;
   }
-  return overrides;
-};
-var readBoundedConfig = async (filePath) => {
-  let handle = null;
-  try {
-    handle = await fs.open(filePath, "r");
-    const info = await handle.stat();
-    if (!info.isFile() || info.size > MAX_CONFIG_BYTES)
-      return null;
-    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > MAX_CONFIG_BYTES)
-      return null;
-    return buffer.subarray(0, bytesRead).toString("utf8");
-  } finally {
-    await handle?.close().catch(() => {
+  :hover::-webkit-scrollbar-thumb, [${GUEST_SCROLLING_ATTRIBUTE}]::-webkit-scrollbar-thumb { background: var(--oc-scrollbar-thumb); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--oc-scrollbar-thumb-hover); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+}
+@media (forced-colors: active) {
+  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-color: auto; }
+  ::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover { background: CanvasText; }
+}
+`;
+function installGuestScrollbarActivity(doc) {
+  const root = doc.documentElement;
+  if (root.hasAttribute("data-oc-scrollbar-activity"))
+    return;
+  root.setAttribute("data-oc-scrollbar-activity", "");
+  const timers = new WeakMap;
+  doc.addEventListener("scroll", (event) => {
+    const target = event.target === doc ? root : event.target;
+    if (!(target instanceof Element))
       return;
-    });
+    if (!target.hasAttribute("data-oc-scrolling"))
+      target.setAttribute("data-oc-scrolling", "");
+    const pending = timers.get(target);
+    if (pending !== undefined)
+      clearTimeout(pending);
+    timers.set(target, setTimeout(() => {
+      timers.delete(target);
+      target.removeAttribute("data-oc-scrolling");
+    }, 1000));
+  }, { capture: true, passive: true });
+}
+var GUEST_SCROLLBAR_SCRIPT = `(${installGuestScrollbarActivity.toString()})(document);`;
+// node_modules/@openchamber/sdk/dist/manifest.js
+var GUEST_PROVIDER_LOGO_BYTES_MAX = 1024 * 1024;
+var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
+var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
+// node_modules/@openchamber/sdk/dist/session-events.js
+var GUEST_SESSION_EVENT_TYPES = [
+  "turn-finished",
+  "turn-failed",
+  "permission-asked",
+  "question-asked",
+  "turn-started",
+  "session-created",
+  "session-archived",
+  "session-deleted"
+];
+var SESSION_EVENTS_IDLE_MS = 10 * 60000;
+var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
+// node_modules/@openchamber/sdk/dist/service-host.js
+var SERVICE_HOST_PATH = "/service/call";
+var OPENCHAMBER_HOST_CALLBACK_URL_ENV = "OPENCHAMBER_HOST_CALLBACK_URL";
+var OPENCHAMBER_LOCALE_ENV = "OPENCHAMBER_LOCALE";
+var SERVICE_HOST_TIMEOUT_MS = 30000;
+var SERVICE_SCHEDULE_IDLE_MS = 10 * 60000;
+var MENTIONS_IDLE_MS = 10 * 60000;
+class ServiceHostError extends Error {
+  code;
+  status;
+  constructor(message, code, status) {
+    super(message);
+    this.name = "ServiceHostError";
+    this.code = code;
+    this.status = status;
   }
-};
-var resolveServiceConfig = async ({
-  home = os.homedir(),
-  temp = os.tmpdir(),
-  filePath = configFilePath(home)
-} = {}) => {
-  const defaults = defaultDataPaths(home, temp);
-  let text;
-  try {
-    text = await readBoundedConfig(filePath);
-  } catch (error) {
-    return error.code === "ENOENT" ? { paths: defaults, state: "default" } : { paths: defaults, state: "invalid" };
-  }
-  if (text === null)
-    return { paths: defaults, state: "invalid" };
-  let decoded;
-  try {
-    decoded = JSON.parse(text);
-  } catch {
-    return { paths: defaults, state: "invalid" };
-  }
-  const overrides = parseOverrides(decoded);
-  if (!overrides)
-    return { paths: defaults, state: "invalid" };
-  const magicContextStorageDir = overrides.magicContextStorageDir ?? defaults.magicContextStorageDir;
+}
+var createServiceHost = ({ env }) => {
+  const call = async (method, input) => {
+    const base = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV];
+    const token = env.OPENCHAMBER_SERVICE_TOKEN;
+    if (!base || !token)
+      throw new ServiceHostError("This service was not started by OpenChamber.", "HOST_UNAVAILABLE", 0);
+    let response;
+    try {
+      response = await fetch(`${base.replace(/\/+$/, "")}${SERVICE_HOST_PATH}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ method, input }),
+        signal: AbortSignal.timeout(SERVICE_HOST_TIMEOUT_MS)
+      });
+    } catch {
+      throw new ServiceHostError("OpenChamber did not answer.", "HOST_UNAVAILABLE", 0);
+    }
+    const body = await response.json().catch(() => null);
+    if (response.ok && body?.result !== undefined)
+      return body.result;
+    throw new ServiceHostError(body?.error?.message ?? `OpenChamber answered HTTP ${response.status}.`, body?.error?.code ?? "HOST_UNAVAILABLE", response.status);
+  };
   return {
-    paths: {
-      magicContextStorageDir,
-      magicContextDatabase: path.join(magicContextStorageDir, "context.db"),
-      openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
-      magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
-      ...overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) }
+    sessions: {
+      start: (input) => call("sessions.start", input),
+      send: (sessionId, prompt) => call("sessions.send", { sessionId, prompt }),
+      retry: (sessionId) => call("sessions.retry", { sessionId }),
+      status: (sessionId) => call("sessions.status", { sessionId }),
+      lastReply: (sessionId) => call("sessions.lastReply", { sessionId }),
+      stop: (sessionId) => call("sessions.stop", { sessionId }),
+      answerPermission: (sessionId, requestId, answer) => call("sessions.answerPermission", { sessionId, requestId, ...answer }),
+      answerForm: (sessionId, formId, values, message) => call("sessions.answerForm", { sessionId, formId, values, ...message === undefined ? {} : { message } })
     },
-    state: Object.keys(decoded).length ? "configured" : "default"
+    setInstructions: (directory, text) => call("instructions.set", { directory, text }),
+    emit: (topic, data) => call("panels.emit", { topic, data }),
+    readSettings: () => call("settings.read", {}).then(({ settings }) => settings),
+    readLocale: () => call("locale.read", {}).then(({ locale }) => locale),
+    opencodePlugin: {
+      getOptions: () => call("opencodePlugin.getOptions", {}),
+      setOptions: (options, update) => {
+        const input = { options };
+        if (update?.unset !== undefined)
+          input.unset = update.unset;
+        if (update?.replace !== undefined)
+          input.replace = update.replace;
+        return call("opencodePlugin.setOptions", input);
+      }
+    },
+    needsConfiguration: (message) => call("status.set", { needsConfiguration: message }),
+    setMark: (target, mark) => call("marks.set", { target, mark }),
+    notify: (input) => call("notifications.send", input),
+    providerAccounts: {
+      list: () => call("providerAccounts.list", {}).then(({ providers }) => providers),
+      activate: (input) => call("providerAccounts.activate", input)
+    }
   };
 };
-
-// service/server.ts
-import { timingSafeEqual } from "node:crypto";
-import http from "node:http";
-
-// service/diagnostics.ts
-import { stat } from "node:fs";
-
+// node_modules/@openchamber/sdk/dist/file-editor.js
+var patternExpressions = new Map;
+// node_modules/@openchamber/sdk/dist/opencode-plugin.js
+var RESERVED_OPTION_KEYS = new Set(["prototype", "constructor"]);
+// node_modules/@openchamber/sdk/dist/contract.js
+var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
+var GUEST_GENERATE_LATE_KEEP_MS = 60 * 60000;
+var HOST_REQUEST_ERROR_CODES = [
+  "HOST_UNAVAILABLE",
+  "HOST_TIMEOUT",
+  "HOST_REJECTED",
+  "DISCONNECTED",
+  "DISABLED",
+  "BAD_PATH",
+  "NO_INTEGRATION",
+  "NO_SERVICE",
+  "SERVICE_FAILED",
+  "REQUEST_FAILED",
+  "RESPONSE_TOO_LARGE",
+  "NO_SESSION",
+  "SESSION_BUSY",
+  "NOT_GRANTED",
+  "NO_DIRECTORY",
+  "NOT_FOUND",
+  "FILE_TOO_LARGE",
+  "DENIED",
+  "NO_MODEL",
+  "MODEL_FAILED",
+  "TOO_MANY_NOTIFICATIONS",
+  "UNSUPPORTED"
+];
+var SERVICE_STATUS_VALUES = ["stopped", "starting", "ready", "failed"];
+var hostRequestErrorCodeSet = new Set(HOST_REQUEST_ERROR_CODES);
+var serviceStatusSet = new Set(SERVICE_STATUS_VALUES);
+var fileStatKindSet = new Set(GUEST_FILE_STAT_KINDS);
+var HOST_PUSH_TYPES = new Set([
+  "workspace",
+  "shells",
+  "knowledge",
+  "workflow-runs",
+  "ready",
+  "directory",
+  "session",
+  "connection",
+  "settings",
+  "opencode-plugin-options",
+  "session-lifecycle",
+  "item",
+  "resolve",
+  "action",
+  "service-event",
+  "status-control-event",
+  "popover-closed",
+  "file-open",
+  "file-snapshot",
+  "file-saved",
+  "generate-late",
+  "microphone-audio",
+  "microphone-ended"
+]);
+// node_modules/@openchamber/sdk/dist/service-providers.js
+var BROWSER_CONTROL_ACTIONS = [
+  "browser.open",
+  "browser.snapshot",
+  "browser.click",
+  "browser.type",
+  "browser.select",
+  "browser.scroll",
+  "browser.back",
+  "browser.forward",
+  "browser.inspect",
+  "browser.capture",
+  "browser.resize",
+  "browser.close"
+];
+var BROWSER_PROVIDER_IDLE_MS = 10 * 60000;
+var CONTROL_ACTIONS = new Set(BROWSER_CONTROL_ACTIONS);
+var SOURCE_CONTROL_PROVIDER_IDLE_MS = 10 * 60000;
+var NOTIFICATIONS_PROVIDER_IDLE_MS = 10 * 60000;
+var TRACKER_PROVIDER_IDLE_MS = 10 * 60000;
+var QUOTA_PROVIDER_IDLE_MS = 10 * 60000;
+// node_modules/@openchamber/sdk/dist/service-surface.js
+var SURFACE_CONTROLLERS = ["none", "agent", "user"];
+var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
 // node_modules/zod/v4/core/util.js
+function getEnumValues(entries) {
+  const numericValues = Object.values(entries).filter((v) => typeof v === "number");
+  const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
+  return values;
+}
 function jsonStringifyReplacer(_, value) {
   if (typeof value === "bigint")
     return value.toString();
   return value;
+}
+
+class Cached {
+  constructor(getter) {
+    this._getter = getter;
+    this._value = undefined;
+  }
+  get value() {
+    const getter = this._getter;
+    if (getter !== undefined) {
+      this._value = getter();
+      this._getter = undefined;
+    }
+    return this._value;
+  }
+}
+function cached(getter) {
+  return new Cached(getter);
 }
 function nullish(input) {
   return input === null || input === undefined;
@@ -121,7 +269,22 @@ function cleanRegex(source) {
   const end = source.endsWith("$") ? source.length - 1 : source.length;
   return source.slice(start, end);
 }
+function assignProp(target, prop, value) {
+  Object.defineProperty(target, prop, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  });
+}
 var captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace : (..._args) => {};
+function isObject(data) {
+  return typeof data === "object" && data !== null && !Array.isArray(data);
+}
+var propertyKeyTypes = /* @__PURE__ */ new Set(["string", "number", "symbol"]);
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
   if (!def || params?.parent)
@@ -144,6 +307,11 @@ function normalizeParams(_params) {
     return { ...params, error: () => params.error };
   return params;
 }
+function optionalKeys(shape) {
+  return Object.keys(shape).filter((k) => {
+    return shape[k]._zod.optin !== undefined && shape[k]._zod.optout === "optional";
+  });
+}
 function aborted(x, startIndex = 0) {
   if (x.aborted === true)
     return true;
@@ -163,6 +331,14 @@ function explicitlyAborted(x, startIndex = 0) {
     }
   }
   return false;
+}
+function prefixIssues(path, issues) {
+  return issues.map((iss) => {
+    var _a;
+    (_a = iss).path ?? (_a.path = []);
+    iss.path.unshift(path);
+    return iss;
+  });
 }
 function unwrapMessage(message) {
   return typeof message === "string" ? message : message?.message;
@@ -245,6 +421,10 @@ function defineBound(proto, key, fn) {
     }
   });
 }
+function claim(inst, sentinel) {
+  const proto = Object.getPrototypeOf(inst);
+  return sentinel in proto ? undefined : proto;
+}
 var installing;
 var broke = false;
 var breaker = {
@@ -283,6 +463,24 @@ function defineLazyInternal(inst, key, compute) {
     },
     set(value) {
       Object.defineProperty(this, key, { configurable: true, writable: true, value });
+    }
+  });
+}
+function installLazyProp(inst, key, make, enumerable) {
+  const proto = claim(inst, key);
+  if (!proto)
+    return;
+  Object.defineProperty(proto, key, {
+    configurable: true,
+    get() {
+      const desc = { configurable: true, writable: true, enumerable, value: undefined };
+      Object.defineProperty(this, key, desc);
+      desc.value = make(this);
+      Object.defineProperty(this, key, desc);
+      return desc.value;
+    },
+    set(value) {
+      Object.defineProperty(this, key, { configurable: true, writable: true, enumerable, value });
     }
   });
 }
@@ -519,6 +717,7 @@ var safeParseAsync = /* @__PURE__ */ _safeParseAsync($ZodRealError);
 var anyString = /^[\s\S]{0,}$/;
 var bigint = /^-?\d+n?$/;
 var number = /^-?\d+(?:\.\d+)?$/;
+var boolean = /^(?:true|false)$/i;
 
 // node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
@@ -738,6 +937,26 @@ var $ZodNumber = /* @__PURE__ */ $constructor("$ZodNumber", (inst, def) => {
     return payload;
   };
 });
+var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
+  $ZodType.init(inst, def);
+  inst._zod.pattern = boolean;
+  inst._zod.parse = (payload, _ctx) => {
+    if (def.coerce)
+      try {
+        payload.value = Boolean(payload.value);
+      } catch (_) {}
+    const input = payload.value;
+    if (typeof input === "boolean")
+      return payload;
+    payload.issues.push({
+      expected: "boolean",
+      code: "invalid_type",
+      input,
+      inst
+    });
+    return payload;
+  };
+});
 var $ZodBigInt = /* @__PURE__ */ $constructor("$ZodBigInt", (inst, def) => {
   $ZodType.init(inst, def);
   inst._zod.pattern = bigint;
@@ -755,6 +974,227 @@ var $ZodBigInt = /* @__PURE__ */ $constructor("$ZodBigInt", (inst, def) => {
       inst
     });
     return payload;
+  };
+});
+function handleArrayResult(result, final, index) {
+  if (result.issues.length) {
+    final.issues.push(...prefixIssues(index, result.issues));
+  }
+  final.value[index] = result.value;
+}
+var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
+  $ZodType.init(inst, def);
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!Array.isArray(input)) {
+      payload.issues.push({
+        expected: "array",
+        code: "invalid_type",
+        input,
+        inst
+      });
+      return payload;
+    }
+    payload.value = memo ? memo.alloc(inst, payload, Array(input.length), ctx) : Array(input.length);
+    const proms = [];
+    const abortEarly = ctx?.abortEarly;
+    for (let i = 0;i < input.length; i++) {
+      const item = input[i];
+      const result = def.element._zod.run({
+        value: item,
+        issues: []
+      }, ctx);
+      if (result instanceof Promise) {
+        proms.push(result.then((result) => handleArrayResult(result, payload, i)));
+      } else {
+        handleArrayResult(result, payload, i);
+        if (abortEarly && result.issues.length !== 0 && aborted(result))
+          break;
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => payload);
+    }
+    return payload;
+  };
+});
+function handlePropertyResult(result, final, key, input, optin, optout) {
+  const isPresent = key in input;
+  const isOptionalOut = optout === "optional";
+  if (!isPresent && isOptionalOut && optin === "optional") {
+    return;
+  }
+  if (result.issues.length) {
+    if (optin !== undefined && isOptionalOut && !isPresent) {
+      return;
+    }
+    final.issues.push(...prefixIssues(key, result.issues));
+  }
+  if (!isPresent && optin === undefined) {
+    if (!result.issues.length) {
+      final.issues.push({
+        code: "invalid_type",
+        expected: "nonoptional",
+        input: undefined,
+        path: [key]
+      });
+    }
+    return;
+  }
+  if (result.value === undefined) {
+    if (isPresent || optin === "defaulted" && !isOptionalOut) {
+      final.value[key] = undefined;
+    }
+  } else {
+    final.value[key] = result.value;
+  }
+}
+var NO_SYMBOL_KEYS = [];
+function normalizeDef(def) {
+  const keys = Object.keys(def.shape);
+  const ownSymbols = Object.getOwnPropertySymbols(def.shape);
+  const symbolKeys = ownSymbols.length ? ownSymbols : NO_SYMBOL_KEYS;
+  const allKeys = symbolKeys.length ? [...keys, ...symbolKeys] : keys;
+  for (const k of allKeys) {
+    if (!def.shape?.[k]?._zod?.traits?.has("$ZodType")) {
+      throw new Error(`Invalid element at key "${String(k)}": expected a Zod schema`);
+    }
+  }
+  const okeys = optionalKeys(def.shape);
+  return {
+    ...def,
+    allKeys,
+    symbolKeys,
+    keySet: new Set(keys),
+    numKeys: keys.length,
+    optionalKeys: new Set(okeys)
+  };
+}
+function handleCatchall(proms, input, payload, ctx, def, inst, abortEarly) {
+  const unrecognized = [];
+  const keySet = def.keySet;
+  const _catchall = def.catchall._zod;
+  const t = _catchall.def.type;
+  const optin = _catchall.optin;
+  const optout = _catchall.optout;
+  let seen = 0;
+  for (const key in input) {
+    if (abortEarly && payload.issues.length !== seen) {
+      if (aborted(payload, seen))
+        break;
+      seen = payload.issues.length;
+    }
+    if (keySet.has(key))
+      continue;
+    if (key === "__proto__") {
+      if (t === "never")
+        unrecognized.push(key);
+      continue;
+    }
+    if (t === "never") {
+      unrecognized.push(key);
+      continue;
+    }
+    const r = _catchall.run({ value: input[key], issues: [] }, ctx);
+    if (r instanceof Promise) {
+      proms.push(r.then((r) => handlePropertyResult(r, payload, key, input, optin, optout)));
+    } else {
+      handlePropertyResult(r, payload, key, input, optin, optout);
+    }
+  }
+  if (unrecognized.length) {
+    payload.issues.push({
+      code: "unrecognized_keys",
+      keys: unrecognized,
+      input,
+      inst,
+      continue: true
+    });
+  }
+  if (!proms.length)
+    return payload;
+  return Promise.all(proms).then(() => {
+    return payload;
+  });
+}
+var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
+  $ZodType.init(inst, def);
+  const desc = Object.getOwnPropertyDescriptor(def, "shape");
+  const sh = desc?.get ? desc.get.raw : def.shape ?? {};
+  if (sh) {
+    const get = () => {
+      const newSh = { ...sh };
+      Object.defineProperty(def, "shape", { value: newSh });
+      get.raw = newSh;
+      return newSh;
+    };
+    get.raw = sh;
+    Object.defineProperty(def, "shape", { get });
+  }
+  const _normalized = cached(() => normalizeDef(def));
+  defineLazyInternal(inst, "propValues", (zod) => {
+    const shape = zod.def.shape;
+    const propValues = {};
+    for (const key in shape) {
+      const field = shape[key]._zod;
+      if (field.values) {
+        if (!Object.prototype.hasOwnProperty.call(propValues, key)) {
+          assignProp(propValues, key, new Set);
+        }
+        for (const v of field.values)
+          propValues[key].add(v);
+        if (field.optin !== undefined)
+          propValues[key].add(undefined);
+      }
+    }
+    return propValues;
+  });
+  const isObject2 = isObject;
+  const catchall = def.catchall;
+  let value;
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    value ?? (value = _normalized.value);
+    const input = payload.value;
+    if (!isObject2(input)) {
+      payload.issues.push({
+        expected: "object",
+        code: "invalid_type",
+        input,
+        inst
+      });
+      return payload;
+    }
+    payload.value = memo ? memo.alloc(inst, payload, {}, ctx) : {};
+    const proms = [];
+    const shape = value.shape;
+    const abortEarly = ctx?.abortEarly;
+    let seen = payload.issues.length;
+    for (const key of value.allKeys) {
+      if (abortEarly && payload.issues.length !== seen) {
+        if (aborted(payload, seen))
+          break;
+        seen = payload.issues.length;
+      }
+      if (key === "__proto__")
+        continue;
+      const el = shape[key];
+      const optin = el._zod.optin;
+      const optout = el._zod.optout;
+      const r = el._zod.run({ value: input[key], issues: [] }, ctx);
+      if (r instanceof Promise) {
+        proms.push(r.then((r) => handlePropertyResult(r, payload, key, input, optin, optout)));
+      } else {
+        handlePropertyResult(r, payload, key, input, optin, optout);
+      }
+    }
+    if (!catchall) {
+      return proms.length ? Promise.all(proms).then(() => payload) : payload;
+    }
+    return handleCatchall(proms, input, payload, ctx, _normalized.value, inst, abortEarly === true);
   };
 });
 function handleUnionResults(results, final, inst, ctx) {
@@ -822,6 +1262,68 @@ var $ZodUnion = /* @__PURE__ */ $constructor("$ZodUnion", (inst, def) => {
     });
   };
 });
+var $ZodEnum = /* @__PURE__ */ $constructor("$ZodEnum", (inst, def) => {
+  $ZodType.init(inst, def);
+  const values = getEnumValues(def.entries);
+  const valuesSet = new Set(values);
+  inst._zod.values = valuesSet;
+  defineLazyInternal(inst, "pattern", (zod) => {
+    const patternValues = getEnumValues(zod.def.entries).filter((k) => propertyKeyTypes.has(typeof k));
+    return new RegExp(patternValues.length ? `^(${patternValues.map((o) => escapeRegex(o.toString())).join("|")})$` : "^[^\\s\\S]$");
+  });
+  inst._zod.parse = (payload, _ctx) => {
+    const input = payload.value;
+    if (valuesSet.has(input)) {
+      return payload;
+    }
+    payload.issues.push({
+      code: "invalid_value",
+      values,
+      input,
+      inst
+    });
+    return payload;
+  };
+});
+var $ZodLiteral = /* @__PURE__ */ $constructor("$ZodLiteral", (inst, def) => {
+  $ZodType.init(inst, def);
+  const values = new Set(def.values);
+  inst._zod.values = values;
+  defineLazyInternal(inst, "pattern", (zod) => {
+    const vals = zod.def.values;
+    return new RegExp(vals.length ? `^(${vals.map((o) => typeof o === "string" ? escapeRegex(o) : o ? escapeRegex(o.toString()) : String(o)).join("|")})$` : "^[^\\s\\S]$");
+  });
+  inst._zod.parse = (payload, _ctx) => {
+    const input = payload.value;
+    if (values.has(input)) {
+      return payload;
+    }
+    payload.issues.push({
+      code: "invalid_value",
+      values: def.values,
+      input,
+      inst
+    });
+    return payload;
+  };
+});
+var $ZodNullable = /* @__PURE__ */ $constructor("$ZodNullable", (inst, def) => {
+  $ZodType.init(inst, def);
+  defineLazyInternal(inst, "optin", (zod) => zod.def.innerType._zod.optin);
+  defineLazyInternal(inst, "optout", (zod) => zod.def.innerType._zod.optout);
+  defineLazyInternal(inst, "pattern", (zod) => {
+    const pattern = zod.def.innerType._zod.pattern;
+    return pattern ? new RegExp(`^(${cleanRegex(pattern.source)}|null)$`) : undefined;
+  });
+  defineLazyInternal(inst, "values", (zod) => {
+    return zod.def.innerType._zod.values ? new Set([...zod.def.innerType._zod.values, null]) : undefined;
+  });
+  inst._zod.parse = (payload, ctx) => {
+    if (payload.value === null)
+      return payload;
+    return def.innerType._zod.run(payload, ctx);
+  };
+});
 
 // node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
@@ -834,6 +1336,12 @@ function _string(Class, params) {
 }
 function _number(Class, params) {
   return new Class(snapshotChecks({ type: "number", checks: [], ...normalizeParams(params) }));
+}
+function _boolean(Class, params) {
+  return new Class({
+    type: "boolean",
+    ...normalizeParams(params)
+  });
 }
 function _bigint(Class, params) {
   return new Class({
@@ -921,12 +1429,43 @@ var ZodMiniNumber = /* @__PURE__ */ $constructor("ZodMiniNumber", (inst, def) =>
 function number2(params) {
   return _number(ZodMiniNumber, params);
 }
+var ZodMiniBoolean = /* @__PURE__ */ $constructor("ZodMiniBoolean", (inst, def) => {
+  $ZodBoolean.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function boolean2(params) {
+  return _boolean(ZodMiniBoolean, params);
+}
 var ZodMiniBigInt = /* @__PURE__ */ $constructor("ZodMiniBigInt", (inst, def) => {
   $ZodBigInt.init(inst, def);
   ZodMiniType.init(inst, def);
 });
 function bigint2(params) {
   return _bigint(ZodMiniBigInt, params);
+}
+var ZodMiniArray = /* @__PURE__ */ $constructor("ZodMiniArray", (inst, def) => {
+  $ZodArray.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function array(element, params) {
+  return new ZodMiniArray({
+    type: "array",
+    element,
+    ...normalizeParams(params)
+  });
+}
+var ZodMiniObject = /* @__PURE__ */ $constructor("ZodMiniObject", (inst, def) => {
+  $ZodObject.init(inst, def);
+  ZodMiniType.init(inst, def);
+  installLazyProp(inst, "shape", (self) => self._zod.def.shape, false);
+});
+function object(shape, params) {
+  const def = {
+    type: "object",
+    shape: shape ?? {},
+    ...normalizeParams(params)
+  };
+  return new ZodMiniObject(def);
 }
 var ZodMiniUnion = /* @__PURE__ */ $constructor("ZodMiniUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
@@ -939,6 +1478,704 @@ function union(options, params) {
     ...normalizeParams(params)
   });
 }
+var ZodMiniEnum = /* @__PURE__ */ $constructor("ZodMiniEnum", (inst, def) => {
+  $ZodEnum.init(inst, def);
+  ZodMiniType.init(inst, def);
+  inst.options = [...inst._zod.values];
+});
+function _enum(values, params) {
+  const entries = Array.isArray(values) ? Object.fromEntries(values.map((v) => [v, v])) : values;
+  return new ZodMiniEnum({
+    type: "enum",
+    entries,
+    ...normalizeParams(params)
+  });
+}
+var ZodMiniLiteral = /* @__PURE__ */ $constructor("ZodMiniLiteral", (inst, def) => {
+  $ZodLiteral.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function literal(value, params) {
+  return new ZodMiniLiteral({
+    type: "literal",
+    values: Array.isArray(value) ? value : [value],
+    ...normalizeParams(params)
+  });
+}
+var ZodMiniNullable = /* @__PURE__ */ $constructor("ZodMiniNullable", (inst, def) => {
+  $ZodNullable.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function nullable(innerType) {
+  return new ZodMiniNullable({
+    type: "nullable",
+    innerType
+  });
+}
+// shared.ts
+var sourceStateSchema = _enum(["ready", "partial", "missing", "unsupported", "error", "unknown"]);
+var freshnessSchema = _enum(["fresh", "stale", "unknown"]);
+var sourceIdSchema = _enum(["magic-context-rpc", "magic-context-db", "opencode-db", "magic-context-log"]);
+var capabilityIdSchema = _enum([
+  "rpc.discovery",
+  "rpc.sidebar-snapshot",
+  "rpc.sidebar-composition",
+  "rpc.sidebar-counts",
+  "rpc.status-detail",
+  "rpc.activity-status",
+  "rpc.transform-status",
+  "rpc.cache-status",
+  "rpc.bearer-auth",
+  "db.session-usage",
+  "db.session-counts",
+  "db.transform-decisions",
+  "db.assistant-usage",
+  "log.incremental-tail",
+  "log.metadata-parser"
+]);
+var capabilityStateSchema = _enum(["available", "partial", "unsupported", "unavailable"]);
+var providerStatusSchema = object({
+  source: sourceIdSchema,
+  state: sourceStateSchema,
+  observedAt: nullable(string2()),
+  freshness: freshnessSchema,
+  ageMs: nullable(number2()),
+  capabilities: array(object({
+    id: capabilityIdSchema,
+    state: capabilityStateSchema
+  }))
+});
+var cacheCauseSchema = _enum(["emergency", "threshold", "materialized", "compaction", "cache", "unknown"]);
+var cacheEventSchema = object({
+  at: nullable(string2()),
+  inputTokens: nullable(number2()),
+  cacheRead: nullable(number2()),
+  cacheWrite: nullable(number2()),
+  totalTokens: nullable(number2()),
+  hitRatio: nullable(number2()),
+  cause: nullable(cacheCauseSchema)
+});
+var transformPhaseSchema = _enum(["recomp", "migration", "done", "failed", "skipped"]);
+var recompProgressSchema = object({
+  kind: nullable(_enum(["recomp", "upgrade", "embed", "wrapup"])),
+  phase: transformPhaseSchema,
+  processedMessages: nullable(number2()),
+  totalMessages: nullable(number2()),
+  passCount: nullable(number2()),
+  compartmentsCreated: nullable(number2())
+});
+var liveSidebarSchema = object({
+  usage: object({
+    inputTokens: nullable(number2()),
+    contextLimit: nullable(number2()),
+    usagePercent: nullable(number2())
+  }),
+  composition: object({
+    systemPromptTokens: nullable(number2()),
+    conversationTokens: nullable(number2()),
+    toolCallTokens: nullable(number2()),
+    toolDefinitionTokens: nullable(number2()),
+    compartmentTokens: nullable(number2()),
+    factTokens: nullable(number2()),
+    memoryTokens: nullable(number2()),
+    docsTokens: nullable(number2()),
+    profileTokens: nullable(number2())
+  }),
+  counts: object({
+    compartments: nullable(number2()),
+    memories: nullable(number2()),
+    memoryBlocks: nullable(number2()),
+    pendingOperations: nullable(number2()),
+    sessionNotes: nullable(number2()),
+    readySmartNotes: nullable(number2())
+  }),
+  activity: object({
+    historianRunning: nullable(boolean2()),
+    dreamerRunning: nullable(boolean2()),
+    lastDreamerRunAt: nullable(number2()),
+    historianFailures: nullable(number2())
+  }),
+  transform: object({
+    hasLastError: nullable(boolean2()),
+    inProgress: nullable(boolean2()),
+    recomp: nullable(recompProgressSchema)
+  }),
+  cache: object({
+    ttlMs: nullable(number2()),
+    remainingMs: nullable(number2()),
+    expired: nullable(boolean2()),
+    thresholdPercent: nullable(number2())
+  })
+});
+var durableCountsSchema = object({
+  compartments: nullable(number2()),
+  memories: nullable(number2()),
+  pendingOps: nullable(number2()),
+  sessionNotes: nullable(number2())
+});
+var durableContextSchema = object({
+  inputTokens: nullable(number2()),
+  contextLimit: nullable(number2()),
+  usagePercent: nullable(number2())
+});
+var databaseDiagnosticsSchema = object({
+  magicContext: object({
+    counts: nullable(durableCountsSchema),
+    context: nullable(durableContextSchema)
+  }),
+  openCode: object({
+    lastInputTokens: nullable(number2()),
+    cacheEvents: array(cacheEventSchema)
+  })
+});
+var savedSidebarSchema = object({
+  source: literal("magic-context-db"),
+  savedAt: nullable(string2()),
+  systemPromptTokens: nullable(number2()),
+  conversationTokens: nullable(number2()),
+  toolCallTokens: nullable(number2()),
+  compartmentInProgress: nullable(boolean2()),
+  cacheTtl: nullable(string2()),
+  lastDreamerRunAt: nullable(string2())
+});
+var runStatusSchema = _enum(["success", "noop", "failed", "running"]);
+var commandOutcomesSchema = object({
+  schemaVersion: literal(1),
+  sessionId: string2(),
+  database: _enum(["ready", "missing", "unsupported", "error"]),
+  recomp: nullable(object({
+    latest: nullable(object({
+      status: runStatusSchema,
+      sections: number2(),
+      fromMessage: nullable(number2()),
+      toMessage: nullable(number2()),
+      at: string2()
+    }))
+  })),
+  history: nullable(object({
+    latest: nullable(object({ status: runStatusSchema, sections: number2(), at: string2() }))
+  })),
+  dream: nullable(object({
+    latest: nullable(object({ at: string2(), tasks: array(string2()), succeeded: number2(), failed: number2() }))
+  })),
+  queuedDrops: nullable(number2()),
+  embedding: nullable(object({ embedded: number2(), sections: number2() })),
+  requests: nullable(object({ recomp: nullable(string2()), wrapup: nullable(string2()), embed: nullable(string2()) }))
+});
+var snapshotDtoSchema = object({
+  schemaVersion: literal(2),
+  observedAt: string2(),
+  sessionId: nullable(string2()),
+  sources: object({
+    liveRpc: providerStatusSchema,
+    magicContextDatabase: providerStatusSchema,
+    openCodeDatabase: providerStatusSchema,
+    logTail: providerStatusSchema
+  }),
+  liveSidebar: nullable(liveSidebarSchema),
+  savedSidebar: nullable(savedSidebarSchema),
+  database: databaseDiagnosticsSchema
+});
+var streamEventSchema = object({
+  id: string2(),
+  at: nullable(string2()),
+  level: _enum(["trace", "debug", "info", "warn", "error"]),
+  category: _enum(["cache", "stream", "historian", "dreamer", "transform"]),
+  inputTokens: nullable(number2()),
+  cacheRead: nullable(number2()),
+  cacheWrite: nullable(number2())
+});
+var eventGapSchema = _enum([
+  "initial-tail",
+  "rotation",
+  "truncation",
+  "backpressure",
+  "retention",
+  "cursor-expired",
+  "source-unavailable",
+  "format-unsupported"
+]);
+var eventPageDtoSchema = object({
+  schemaVersion: literal(1),
+  observedAt: string2(),
+  source: providerStatusSchema,
+  cursor: nullable(string2()),
+  events: array(streamEventSchema),
+  gaps: array(eventGapSchema),
+  retainedEvents: number2()
+});
+
+// command-view.ts
+var supportedLocales = ["en", "es", "fr", "de", "ja", "ko", "pl", "pt-BR", "tr", "uk", "zh-CN", "zh-TW"];
+var localeFor = (localeTag) => {
+  const normalized = localeTag.replaceAll("_", "-").toLowerCase();
+  if (normalized.startsWith("zh-tw") || normalized.startsWith("zh-hant"))
+    return "zh-TW";
+  if (normalized.startsWith("zh"))
+    return "zh-CN";
+  if (normalized.startsWith("pt"))
+    return "pt-BR";
+  const language = normalized.split("-")[0];
+  return supportedLocales.find((supported) => supported.toLowerCase() === language) ?? "en";
+};
+var copy = {
+  en: {
+    title: "Command results",
+    rebuild: "Rebuild",
+    history: "History update",
+    dreamer: "Dreamer",
+    drops: "Queued drops",
+    embedded: "Embedded sections",
+    running: "Running",
+    done: "Done",
+    failed: "Failed",
+    nothingNew: "Nothing new",
+    none: "No run yet",
+    unavailable: "Unavailable",
+    sections: "sections: {count}",
+    messages: "messages {from}–{to}",
+    taskCounts: "done: {done}, failed: {failed}",
+    note: "OpenChamber cannot show the text of a /ctx-* command. These are the results that Magic Context saved.",
+    noSession: "Open a session to see its command results.",
+    noDatabase: "The Magic Context database is not available.",
+    stale: "Update failed. These are the last known values.",
+    openDetails: "Open details",
+    recompRequested: "Rebuild requested",
+    wrapupRequested: "Wrapup requested",
+    embedRequested: "Embedding requested",
+    rebuildDone: "History rebuild finished",
+    rebuildFailed: "History rebuild failed",
+    dreamDone: "Dreamer run finished",
+    dreamFailed: "Dreamer run failed"
+  },
+  es: {
+    title: "Resultados de comandos",
+    rebuild: "Reconstrucción",
+    history: "Actualización del historial",
+    dreamer: "Dreamer",
+    drops: "Descartes en cola",
+    embedded: "Secciones con embeddings",
+    running: "En curso",
+    done: "Completado",
+    failed: "Fallido",
+    nothingNew: "Nada nuevo",
+    none: "Sin ejecuciones",
+    unavailable: "No disponible",
+    sections: "secciones: {count}",
+    messages: "mensajes {from}–{to}",
+    taskCounts: "completadas: {done}, fallidas: {failed}",
+    note: "OpenChamber no puede mostrar el texto de un comando /ctx-*. Estos son los resultados que guardó Magic Context.",
+    noSession: "Abre una sesión para ver sus resultados de comandos.",
+    noDatabase: "La base de datos de Magic Context no está disponible.",
+    stale: "Falló la actualización. Se muestran los últimos valores conocidos.",
+    openDetails: "Abrir detalles",
+    recompRequested: "Reconstrucción solicitada",
+    wrapupRequested: "Wrapup solicitado",
+    embedRequested: "Embeddings solicitados",
+    rebuildDone: "Reconstrucción del historial completada",
+    rebuildFailed: "Falló la reconstrucción del historial",
+    dreamDone: "Ejecución de Dreamer completada",
+    dreamFailed: "Falló la ejecución de Dreamer"
+  },
+  fr: {
+    title: "Résultats des commandes",
+    rebuild: "Reconstruction",
+    history: "Mise à jour de l’historique",
+    dreamer: "Dreamer",
+    drops: "Suppressions en attente",
+    embedded: "Sections vectorisées",
+    running: "En cours",
+    done: "Terminé",
+    failed: "Échec",
+    nothingNew: "Rien de nouveau",
+    none: "Aucune exécution",
+    unavailable: "Indisponible",
+    sections: "sections : {count}",
+    messages: "messages {from}–{to}",
+    taskCounts: "réussies : {done}, échouées : {failed}",
+    note: "OpenChamber ne peut pas afficher le texte d’une commande /ctx-*. Voici les résultats enregistrés par Magic Context.",
+    noSession: "Ouvrez une session pour voir les résultats de ses commandes.",
+    noDatabase: "La base de données Magic Context est indisponible.",
+    stale: "Échec de l’actualisation. Dernières valeurs connues.",
+    openDetails: "Ouvrir les détails",
+    recompRequested: "Reconstruction demandée",
+    wrapupRequested: "Wrapup demandé",
+    embedRequested: "Vectorisation demandée",
+    rebuildDone: "Reconstruction de l’historique terminée",
+    rebuildFailed: "Échec de la reconstruction de l’historique",
+    dreamDone: "Exécution de Dreamer terminée",
+    dreamFailed: "Échec de l’exécution de Dreamer"
+  },
+  de: {
+    title: "Befehlsergebnisse",
+    rebuild: "Neuaufbau",
+    history: "Verlaufsaktualisierung",
+    dreamer: "Dreamer",
+    drops: "Vorgemerkte Drops",
+    embedded: "Eingebettete Abschnitte",
+    running: "Läuft",
+    done: "Fertig",
+    failed: "Fehlgeschlagen",
+    nothingNew: "Nichts Neues",
+    none: "Noch kein Lauf",
+    unavailable: "Nicht verfügbar",
+    sections: "Abschnitte: {count}",
+    messages: "Nachrichten {from}–{to}",
+    taskCounts: "fertig: {done}, fehlgeschlagen: {failed}",
+    note: "OpenChamber kann den Text eines /ctx-*-Befehls nicht anzeigen. Dies sind die von Magic Context gespeicherten Ergebnisse.",
+    noSession: "Öffne eine Sitzung, um ihre Befehlsergebnisse zu sehen.",
+    noDatabase: "Die Magic-Context-Datenbank ist nicht verfügbar.",
+    stale: "Aktualisierung fehlgeschlagen. Letzte bekannte Werte.",
+    openDetails: "Details öffnen",
+    recompRequested: "Neuaufbau angefordert",
+    wrapupRequested: "Wrapup angefordert",
+    embedRequested: "Einbettung angefordert",
+    rebuildDone: "Neuaufbau des Verlaufs abgeschlossen",
+    rebuildFailed: "Neuaufbau des Verlaufs fehlgeschlagen",
+    dreamDone: "Dreamer-Lauf abgeschlossen",
+    dreamFailed: "Dreamer-Lauf fehlgeschlagen"
+  },
+  ja: {
+    title: "コマンドの結果",
+    rebuild: "再構築",
+    history: "履歴の更新",
+    dreamer: "Dreamer",
+    drops: "待機中の削除",
+    embedded: "埋め込み済みセクション",
+    running: "実行中",
+    done: "完了",
+    failed: "失敗",
+    nothingNew: "新しい内容なし",
+    none: "未実行",
+    unavailable: "利用不可",
+    sections: "セクション: {count}",
+    messages: "メッセージ {from}–{to}",
+    taskCounts: "完了: {done}、失敗: {failed}",
+    note: "OpenChamber は /ctx-* コマンドの文章を表示できません。ここには Magic Context が保存した結果が表示されます。",
+    noSession: "セッションを開くとコマンドの結果が表示されます。",
+    noDatabase: "Magic Context のデータベースを利用できません。",
+    stale: "更新に失敗しました。前回の値を表示しています。",
+    openDetails: "詳細を開く",
+    recompRequested: "再構築の要求",
+    wrapupRequested: "wrapup の要求",
+    embedRequested: "埋め込みの要求",
+    rebuildDone: "履歴の再構築が完了しました",
+    rebuildFailed: "履歴の再構築に失敗しました",
+    dreamDone: "Dreamer の実行が完了しました",
+    dreamFailed: "Dreamer の実行に失敗しました"
+  },
+  ko: {
+    title: "명령 결과",
+    rebuild: "재구성",
+    history: "기록 업데이트",
+    dreamer: "Dreamer",
+    drops: "대기 중인 삭제",
+    embedded: "임베딩된 섹션",
+    running: "실행 중",
+    done: "완료",
+    failed: "실패",
+    nothingNew: "새 항목 없음",
+    none: "실행 기록 없음",
+    unavailable: "사용할 수 없음",
+    sections: "섹션: {count}",
+    messages: "메시지 {from}–{to}",
+    taskCounts: "완료: {done}, 실패: {failed}",
+    note: "OpenChamber는 /ctx-* 명령의 텍스트를 표시할 수 없습니다. 아래는 Magic Context가 저장한 결과입니다.",
+    noSession: "세션을 열면 명령 결과가 표시됩니다.",
+    noDatabase: "Magic Context 데이터베이스를 사용할 수 없습니다.",
+    stale: "업데이트에 실패했습니다. 마지막으로 확인한 값입니다.",
+    openDetails: "세부 정보 열기",
+    recompRequested: "재구성 요청",
+    wrapupRequested: "wrapup 요청",
+    embedRequested: "임베딩 요청",
+    rebuildDone: "기록 재구성이 완료되었습니다",
+    rebuildFailed: "기록 재구성에 실패했습니다",
+    dreamDone: "Dreamer 실행이 완료되었습니다",
+    dreamFailed: "Dreamer 실행에 실패했습니다"
+  },
+  pl: {
+    title: "Wyniki poleceń",
+    rebuild: "Przebudowa",
+    history: "Aktualizacja historii",
+    dreamer: "Dreamer",
+    drops: "Usunięcia w kolejce",
+    embedded: "Osadzone sekcje",
+    running: "W toku",
+    done: "Gotowe",
+    failed: "Błąd",
+    nothingNew: "Nic nowego",
+    none: "Brak uruchomień",
+    unavailable: "Niedostępne",
+    sections: "sekcje: {count}",
+    messages: "wiadomości {from}–{to}",
+    taskCounts: "ukończone: {done}, nieudane: {failed}",
+    note: "OpenChamber nie może pokazać tekstu polecenia /ctx-*. To wyniki zapisane przez Magic Context.",
+    noSession: "Otwórz sesję, aby zobaczyć wyniki jej poleceń.",
+    noDatabase: "Baza danych Magic Context jest niedostępna.",
+    stale: "Aktualizacja nie powiodła się. Ostatnie znane wartości.",
+    openDetails: "Otwórz szczegóły",
+    recompRequested: "Zlecono przebudowę",
+    wrapupRequested: "Zlecono wrapup",
+    embedRequested: "Zlecono osadzanie",
+    rebuildDone: "Przebudowa historii zakończona",
+    rebuildFailed: "Przebudowa historii nie powiodła się",
+    dreamDone: "Przebieg Dreamera zakończony",
+    dreamFailed: "Przebieg Dreamera nie powiódł się"
+  },
+  "pt-BR": {
+    title: "Resultados dos comandos",
+    rebuild: "Reconstrução",
+    history: "Atualização do histórico",
+    dreamer: "Dreamer",
+    drops: "Descartes na fila",
+    embedded: "Seções com embeddings",
+    running: "Em andamento",
+    done: "Concluído",
+    failed: "Falhou",
+    nothingNew: "Nada novo",
+    none: "Nenhuma execução",
+    unavailable: "Indisponível",
+    sections: "seções: {count}",
+    messages: "mensagens {from}–{to}",
+    taskCounts: "concluídas: {done}, com falha: {failed}",
+    note: "O OpenChamber não consegue mostrar o texto de um comando /ctx-*. Estes são os resultados salvos pelo Magic Context.",
+    noSession: "Abra uma sessão para ver os resultados dos comandos.",
+    noDatabase: "O banco de dados do Magic Context não está disponível.",
+    stale: "Falha ao atualizar. Últimos valores conhecidos.",
+    openDetails: "Abrir detalhes",
+    recompRequested: "Reconstrução solicitada",
+    wrapupRequested: "Wrapup solicitado",
+    embedRequested: "Embeddings solicitados",
+    rebuildDone: "Reconstrução do histórico concluída",
+    rebuildFailed: "Falha na reconstrução do histórico",
+    dreamDone: "Execução do Dreamer concluída",
+    dreamFailed: "Falha na execução do Dreamer"
+  },
+  tr: {
+    title: "Komut sonuçları",
+    rebuild: "Yeniden oluşturma",
+    history: "Geçmiş güncellemesi",
+    dreamer: "Dreamer",
+    drops: "Sıradaki silmeler",
+    embedded: "Gömülü bölümler",
+    running: "Çalışıyor",
+    done: "Tamamlandı",
+    failed: "Başarısız",
+    nothingNew: "Yeni bir şey yok",
+    none: "Henüz çalışmadı",
+    unavailable: "Kullanılamıyor",
+    sections: "bölüm: {count}",
+    messages: "{from}–{to} iletileri",
+    taskCounts: "tamamlanan: {done}, başarısız: {failed}",
+    note: "OpenChamber bir /ctx-* komutunun metnini gösteremez. Bunlar Magic Context’in kaydettiği sonuçlardır.",
+    noSession: "Komut sonuçlarını görmek için bir oturum açın.",
+    noDatabase: "Magic Context veritabanı kullanılamıyor.",
+    stale: "Güncelleme başarısız. Son bilinen değerler.",
+    openDetails: "Ayrıntıları aç",
+    recompRequested: "Yeniden oluşturma istendi",
+    wrapupRequested: "Wrapup istendi",
+    embedRequested: "Gömme istendi",
+    rebuildDone: "Geçmiş yeniden oluşturuldu",
+    rebuildFailed: "Geçmiş yeniden oluşturulamadı",
+    dreamDone: "Dreamer çalışması tamamlandı",
+    dreamFailed: "Dreamer çalışması başarısız oldu"
+  },
+  uk: {
+    title: "Результати команд",
+    rebuild: "Перебудова",
+    history: "Оновлення історії",
+    dreamer: "Dreamer",
+    drops: "Видалення в черзі",
+    embedded: "Вбудовані розділи",
+    running: "Триває",
+    done: "Готово",
+    failed: "Помилка",
+    nothingNew: "Нічого нового",
+    none: "Ще не запускалося",
+    unavailable: "Недоступно",
+    sections: "розділів: {count}",
+    messages: "повідомлення {from}–{to}",
+    taskCounts: "виконано: {done}, з помилкою: {failed}",
+    note: "OpenChamber не може показати текст команди /ctx-*. Це результати, які зберіг Magic Context.",
+    noSession: "Відкрийте сеанс, щоб побачити результати його команд.",
+    noDatabase: "База даних Magic Context недоступна.",
+    stale: "Не вдалося оновити. Останні відомі значення.",
+    openDetails: "Відкрити подробиці",
+    recompRequested: "Запитано перебудову",
+    wrapupRequested: "Запитано wrapup",
+    embedRequested: "Запитано вбудовування",
+    rebuildDone: "Перебудову історії завершено",
+    rebuildFailed: "Не вдалося перебудувати історію",
+    dreamDone: "Запуск Dreamer завершено",
+    dreamFailed: "Запуск Dreamer завершився помилкою"
+  },
+  "zh-CN": {
+    title: "命令结果",
+    rebuild: "重建",
+    history: "历史更新",
+    dreamer: "Dreamer",
+    drops: "排队中的删除",
+    embedded: "已嵌入的分段",
+    running: "运行中",
+    done: "完成",
+    failed: "失败",
+    nothingNew: "没有新内容",
+    none: "尚未运行",
+    unavailable: "不可用",
+    sections: "分段：{count}",
+    messages: "消息 {from}–{to}",
+    taskCounts: "完成：{done}，失败：{failed}",
+    note: "OpenChamber 无法显示 /ctx-* 命令的文字。以下是 Magic Context 保存的结果。",
+    noSession: "打开一个会话即可查看其命令结果。",
+    noDatabase: "Magic Context 数据库不可用。",
+    stale: "更新失败。显示上次获取的值。",
+    openDetails: "打开详情",
+    recompRequested: "已请求重建",
+    wrapupRequested: "已请求 wrapup",
+    embedRequested: "已请求嵌入",
+    rebuildDone: "历史重建已完成",
+    rebuildFailed: "历史重建失败",
+    dreamDone: "Dreamer 运行已完成",
+    dreamFailed: "Dreamer 运行失败"
+  },
+  "zh-TW": {
+    title: "指令結果",
+    rebuild: "重建",
+    history: "歷史更新",
+    dreamer: "Dreamer",
+    drops: "佇列中的刪除",
+    embedded: "已嵌入的區段",
+    running: "執行中",
+    done: "完成",
+    failed: "失敗",
+    nothingNew: "沒有新內容",
+    none: "尚未執行",
+    unavailable: "無法取得",
+    sections: "區段：{count}",
+    messages: "訊息 {from}–{to}",
+    taskCounts: "完成：{done}，失敗：{failed}",
+    note: "OpenChamber 無法顯示 /ctx-* 指令的文字。以下是 Magic Context 儲存的結果。",
+    noSession: "開啟工作階段即可查看其指令結果。",
+    noDatabase: "Magic Context 資料庫無法使用。",
+    stale: "更新失敗。顯示上次取得的值。",
+    openDetails: "開啟詳細資料",
+    recompRequested: "已要求重建",
+    wrapupRequested: "已要求 wrapup",
+    embedRequested: "已要求嵌入",
+    rebuildDone: "歷史重建已完成",
+    rebuildFailed: "歷史重建失敗",
+    dreamDone: "Dreamer 執行已完成",
+    dreamFailed: "Dreamer 執行失敗"
+  }
+};
+var commandText = (locale) => copy[locale];
+var fill = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values) ? String(values[key]) : match);
+
+// service/diagnostics.ts
+import { stat } from "node:fs";
+
+// service/config.ts
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+var CONFIG_RELATIVE_PATH = path.join(".config", "openchamber", "extensions", "openchamber-magic-context.json");
+var MAX_CONFIG_BYTES = 16 * 1024;
+var MAX_PATH_LENGTH = 4096;
+var logIn = (folder) => path.join(folder, "magic-context", "magic-context.log");
+var logFallbacks = (storageDir, temp) => [
+  logIn(path.join(temp, "opencode2")),
+  path.join(storageDir, "logs", "opencode2", "magic-context.log"),
+  path.join(storageDir, "logs", "opencode", "magic-context.log")
+];
+var defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()) => {
+  const magicContextStorageDir = path.join(home, ".local", "share", "cortexkit", "magic-context");
+  return {
+    magicContextStorageDir,
+    magicContextDatabase: path.join(magicContextStorageDir, "context.db"),
+    openCodeDatabase: path.join(home, ".local", "share", "opencode", "opencode.db"),
+    magicContextLog: logIn(path.join(temp, "opencode")),
+    magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp)
+  };
+};
+var configFilePath = (home = os.homedir()) => path.join(home, CONFIG_RELATIVE_PATH);
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var validAbsolutePath = (value) => typeof value === "string" && value.length > 0 && value.length <= MAX_PATH_LENGTH && !value.includes("\x00") && path.isAbsolute(value);
+var parseOverrides = (value) => {
+  if (!isRecord(value))
+    return null;
+  const allowed = new Set(["magicContextStorageDir", "openCodeDatabasePath", "magicContextLogPath"]);
+  if (Object.keys(value).some((key) => !allowed.has(key)))
+    return null;
+  const overrides = {};
+  for (const key of allowed) {
+    const item = value[key];
+    if (item === undefined)
+      continue;
+    if (!validAbsolutePath(item))
+      return null;
+    if (key === "magicContextStorageDir")
+      overrides.magicContextStorageDir = path.resolve(item);
+    if (key === "openCodeDatabasePath")
+      overrides.openCodeDatabasePath = path.resolve(item);
+    if (key === "magicContextLogPath")
+      overrides.magicContextLogPath = path.resolve(item);
+  }
+  return overrides;
+};
+var readBoundedConfig = async (filePath) => {
+  let handle = null;
+  try {
+    handle = await fs.open(filePath, "r");
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_CONFIG_BYTES)
+      return null;
+    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > MAX_CONFIG_BYTES)
+      return null;
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await handle?.close().catch(() => {
+      return;
+    });
+  }
+};
+var resolveServiceConfig = async ({
+  home = os.homedir(),
+  temp = os.tmpdir(),
+  filePath = configFilePath(home)
+} = {}) => {
+  const defaults = defaultDataPaths(home, temp);
+  let text;
+  try {
+    text = await readBoundedConfig(filePath);
+  } catch (error) {
+    return error.code === "ENOENT" ? { paths: defaults, state: "default" } : { paths: defaults, state: "invalid" };
+  }
+  if (text === null)
+    return { paths: defaults, state: "invalid" };
+  let decoded;
+  try {
+    decoded = JSON.parse(text);
+  } catch {
+    return { paths: defaults, state: "invalid" };
+  }
+  const overrides = parseOverrides(decoded);
+  if (!overrides)
+    return { paths: defaults, state: "invalid" };
+  const magicContextStorageDir = overrides.magicContextStorageDir ?? defaults.magicContextStorageDir;
+  return {
+    paths: {
+      magicContextStorageDir,
+      magicContextDatabase: path.join(magicContextStorageDir, "context.db"),
+      openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
+      magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
+      ...overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) }
+    },
+    state: Object.keys(decoded).length ? "configured" : "default"
+  };
+};
+
 // service/magic-context-rpc.ts
 import { createHash } from "node:crypto";
 import fs2 from "node:fs/promises";
@@ -1845,6 +3082,13 @@ var isCompacting = (database, sessionId) => {
   const row = database.prepare("SELECT compartment_in_progress FROM session_meta WHERE session_id = ? LIMIT 1").get(sessionId);
   return finiteNumber(row?.compartment_in_progress) === 1;
 };
+var isPublished = (database, sessionId, lastPassAt) => {
+  if (!hasColumns(database, "compartments", ["session_id", "created_at"]))
+    return true;
+  const row = database.prepare("SELECT MIN(created_at) AS created_at FROM compartments WHERE session_id = ?").get(sessionId);
+  const oldest = finiteNumber(row?.created_at);
+  return oldest !== null && oldest >= lastPassAt;
+};
 var rebuildOutcome = (database, sessionId, now) => {
   const rows = historianRows(database, sessionId, REBUILD_KINDS);
   if (!rows)
@@ -1869,9 +3113,10 @@ var rebuildOutcome = (database, sessionId, now) => {
     sections += finiteNumber(earlier.compartments_produced) ?? 0;
   }
   const running = status === "success" && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
+  const published = status !== "success" || running || isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0);
   return {
     latest: {
-      status: running ? "running" : status,
+      status: running ? "running" : published ? status : "failed",
       sections,
       fromMessage: finiteNumber(first.chunk_start_ordinal),
       toMessage: finiteNumber(newest.chunk_end_ordinal),
@@ -1967,6 +3212,113 @@ var readCommandOutcomes = async ({
     database?.close();
   }
 };
+
+// service/run-notifier.ts
+var NOTIFY_POLL_MS = 15000;
+var COOLDOWN_MS = 60000;
+var BUSY_TIMEOUT_MS = 250;
+var MAX_ROWS = 200;
+var MAX_PENDING = 50;
+var MAX_ATTEMPTS = 3;
+var createRunNotifier = ({
+  databasePath,
+  startedAt,
+  send,
+  readLocale
+}) => {
+  const pending = { rebuild: [], dream: [] };
+  const lastSent = { rebuild: Number.NEGATIVE_INFINITY, dream: Number.NEGATIVE_INFINITY };
+  const attempts = { rebuild: 0, dream: 0 };
+  const reportedRebuilds = new Map;
+  let lastDreamId = 0;
+  let busy = false;
+  const scanRebuilds = (database, now) => {
+    if (!hasColumns(database, "historian_runs", ["id", "session_id", "run_kind", "created_at"]))
+      return;
+    const harness = tableColumns(database, "historian_runs").has("harness") ? ` AND harness IN (${OPENCODE_HARNESSES.map(() => "?").join(", ")})` : "";
+    const rows = database.prepare(`SELECT session_id, MAX(id) AS id FROM historian_runs
+       WHERE run_kind = 'recomp' AND created_at >= ?${harness} GROUP BY session_id ORDER BY id LIMIT ${MAX_ROWS}`).all(startedAt, ...harness ? OPENCODE_HARNESSES : []);
+    for (const row of rows) {
+      const session = stringValue(row.session_id);
+      const id = finiteNumber(row.id);
+      if (!session || id === null || id <= (reportedRebuilds.get(session) ?? 0))
+        continue;
+      const latest = rebuildOutcome(database, session, now)?.latest;
+      if (!latest || latest.status === "running")
+        continue;
+      reportedRebuilds.set(session, id);
+      pending.rebuild.push({ failed: latest.status === "failed", detail: { sections: latest.sections } });
+    }
+  };
+  const scanDreams = (database) => {
+    if (!hasColumns(database, "dream_runs", ["id", "finished_at", "tasks_json", "tasks_failed"]))
+      return;
+    const rows = database.prepare(`SELECT id, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
+       FROM dream_runs WHERE id > ? AND finished_at >= ? ORDER BY id LIMIT ${MAX_ROWS}`).all(lastDreamId, startedAt);
+    for (const row of rows) {
+      lastDreamId = finiteNumber(row.id) ?? lastDreamId;
+      pending.dream.push({ failed: (finiteNumber(row.tasks_failed) ?? 0) > 0, detail: { tasks: taskNames(row.tasks_json) } });
+    }
+  };
+  const scan = async (now) => {
+    const sqlite = await loadSqlite();
+    if (!sqlite || await fileState(databasePath) !== "ready")
+      return;
+    let database = null;
+    try {
+      database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
+      database.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+      scanRebuilds(database, now);
+      scanDreams(database);
+    } catch {} finally {
+      database?.close();
+    }
+  };
+  const compose = async (kind, runs) => {
+    const text = commandText(localeFor(await readLocale().catch(() => "en")));
+    const failed = runs.filter((run) => run.failed).length;
+    const title = kind === "rebuild" ? failed ? text.rebuildFailed : text.rebuildDone : failed ? text.dreamFailed : text.dreamDone;
+    const [only] = runs;
+    const body = runs.length > 1 ? fill(text.taskCounts, { done: runs.length - failed, failed }) : ("sections" in only.detail) ? fill(text.sections, { count: only.detail.sections }) : only.detail.tasks.join(", ");
+    return { title, body };
+  };
+  const deliver = async (kind, now) => {
+    const queue = pending[kind];
+    if (!queue.length || now - lastSent[kind] < COOLDOWN_MS)
+      return;
+    queue.splice(0, queue.length - MAX_PENDING);
+    const count = queue.length;
+    try {
+      const { delivered } = await send(await compose(kind, queue.slice(0, count)));
+      if (delivered)
+        lastSent[kind] = now;
+    } catch {
+      attempts[kind] += 1;
+      if (attempts[kind] < MAX_ATTEMPTS)
+        return;
+    }
+    attempts[kind] = 0;
+    queue.splice(0, count);
+  };
+  return {
+    tick: async (now = Date.now()) => {
+      if (busy)
+        return;
+      busy = true;
+      try {
+        await scan(now);
+        await deliver("rebuild", now);
+        await deliver("dream", now);
+      } finally {
+        busy = false;
+      }
+    }
+  };
+};
+
+// service/server.ts
+import { timingSafeEqual } from "node:crypto";
+import http from "node:http";
 
 // service/log-tail.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
@@ -2514,10 +3866,26 @@ var createExtensionService = ({
 // service/main.ts
 var port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 var token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? "";
+var startNotifications = (config) => {
+  if (config.state === "invalid" || !process.env[OPENCHAMBER_HOST_CALLBACK_URL_ENV])
+    return;
+  const host = createServiceHost({ env: process.env });
+  const notifier = createRunNotifier({
+    databasePath: config.paths.magicContextDatabase,
+    startedAt: Date.now(),
+    send: (notification) => host.notify(notification),
+    readLocale: async () => await host.readLocale?.().catch(() => {
+      return;
+    }) ?? process.env[OPENCHAMBER_LOCALE_ENV] ?? "en"
+  });
+  setInterval(() => {
+    notifier.tick();
+  }, NOTIFY_POLL_MS);
+};
 var start = async () => {
   const config = await resolveServiceConfig();
   const server = createExtensionService({ port, token, config });
-  server.listen(port, "127.0.0.1");
+  server.listen(port, "127.0.0.1", () => startNotifications(config));
   return server;
 };
 start().catch(() => {
