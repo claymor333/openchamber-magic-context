@@ -18,7 +18,7 @@ One card per project identity that has a session, newest activity first, with a 
 
 The counting rules are those of the Magic Context dashboard v0.20.0:
 
-- Sessions are the live primary OpenCode sessions. Archived and subagent sessions do not count. A session that both OpenCode stores hold counts once, in the newer store.
+- Sessions are the live primary OpenCode sessions. Archived sessions do not count, and neither do sessions that Magic Context flagged as subagents. A child session without that flag counts here, as in the Magic Context dashboard; the Cache list also treats a session with a parent ID as a subagent. A session that both OpenCode stores hold counts once, in the newer store.
 - A session belongs to the project that Magic Context recorded for it (`session_projects`). A session without that record is not listed.
 - Memories are the `active` and `permanent` rows of `memories` for the identity, including older rows that stored the directory.
 - The name comes from the project's directory. A main checkout wins over a worktree, then the shorter path. Archived sessions can provide the directory.

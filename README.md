@@ -14,7 +14,7 @@ https://github.com/claymor333/openchamber-magic-context.git
 
 Review the service permission prompt before enabling it. The service runs on the OpenChamber server with that user's filesystem access and no OS sandbox. With a remote OpenChamber server, the extension reads files on that server, not on the browser device.
 
-The extension supports OpenChamber web and desktop. On a phone, only the full-screen page opens. VS Code does not load guest extensions.
+The extension supports OpenChamber web and desktop. On a phone, the full-screen page opens, and the **Magic Context commands** section shows in the Status tab. The Magic Context panel, with Sidebar and Diagnostics, does not open there. VS Code does not load guest extensions.
 
 ## What it shows
 
