@@ -196,6 +196,20 @@ const countRows = (database: DatabaseSyncType, table: string, sessionId: string 
   return finiteNumber(result?.count);
 };
 
+// Whether the schema can answer every count of a session. This is about the tables and columns only: a
+// count without a session or a known project has no value, and the database is complete all the same.
+const COUNT_COLUMNS: Record<(typeof COUNT_TABLES)[number] | 'session_projects', string[]> = {
+  compartments: [],
+  memories: ['project_path', 'status'],
+  session_projects: ['session_id', 'project_path'],
+  pending_ops: [],
+  notes: ['session_id', 'type', 'status'],
+};
+const hasCountSchema = (database: DatabaseSyncType): boolean => Object.entries(COUNT_COLUMNS).every(([table, required]) => {
+  const columns = tableColumns(database, table);
+  return columns.size > 0 && required.every((column) => columns.has(column));
+});
+
 const usageFromContextDb = (database: DatabaseSyncType, sessionId: string | null): DatabaseDiagnostics['magicContext']['context'] => {
   if (!sessionId) return null;
   const tables = tableNames(database);
@@ -274,7 +288,6 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
     const context = usageFromContextDb(database, sessionId);
     const saved = savedFromContextDb(database, sessionId);
     const causes = readDecisionCauses(database, sessionId, messageIds);
-    const anyTable = COUNT_TABLES.some((table) => tables.has(table)) || tables.has('session_meta');
     let transformDecisionsCapability: ProviderStatus['capabilities'][number]['state'] = 'unsupported';
     if (tables.has('transform_decisions')) {
       const columns = tableColumns(database, 'transform_decisions');
@@ -284,7 +297,7 @@ const contextDatabase = async (filePath: string, sessionId: string | null, messa
         : 'partial';
     }
     return {
-      state: anyTable ? 'ready' : 'partial',
+      state: hasCountSchema(database) ? 'ready' : 'partial',
       counts,
       context,
       causes,
@@ -479,10 +492,7 @@ export const readDatabaseProviders = async ({
       : contextWithCauses.counts && mcCountValues.every((value) => value !== null)
         ? 'available'
         : 'partial';
-  const mcState = contextWithCauses.state === 'ready' && mcCountsCapability === 'available'
-    ? 'ready'
-    : contextWithCauses.state === 'ready' ? 'partial' : contextWithCauses.state;
-  const magicContextStatus = statusFor('magic-context-db', mcState, observedAt, [
+  const magicContextStatus = statusFor('magic-context-db', contextWithCauses.state, observedAt, [
     { id: 'db.session-counts', state: mcCountsCapability },
     { id: 'db.session-usage', state: contextWithCauses.state === 'unsupported' ? 'unsupported' : contextWithCauses.state === 'missing' || contextWithCauses.state === 'error' ? 'unavailable' : contextWithCauses.context ? 'available' : 'partial' },
     { id: 'db.transform-decisions', state: contextWithCauses.state === 'unsupported' ? 'unsupported' : contextWithCauses.state === 'missing' || contextWithCauses.state === 'error' ? 'unavailable' : contextWithCauses.transformDecisionsCapability },

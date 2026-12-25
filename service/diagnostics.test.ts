@@ -254,6 +254,37 @@ describe('read-only database providers and normalized snapshots', () => {
     assert.equal(noSession.database.magicContext.counts?.sessionNotes, null);
   });
 
+  // The panel says that tables are missing for a partial database, so partial is about the schema only.
+  test('reports a database with every table as ready when a count has nothing to count', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    for (const sessionId of [null, 'ses_without_project', 'ses_fixture']) {
+      const result = await readDatabaseProviders({ sessionId, paths: fixtureDataPaths(root, databases) });
+      assert.equal(result.magicContextStatus.state, 'ready', String(sessionId));
+      // The count stays unavailable, and says so.
+      assert.equal(result.magicContextStatus.capabilities[0].state, sessionId === 'ses_fixture' ? 'available' : 'partial', String(sessionId));
+    }
+  });
+
+  test('reports a database without an expected table or column as partial, with and without a session', async () => {
+    const changes = [
+      'DROP TABLE compartments', 'DROP TABLE memories', 'DROP TABLE session_projects', 'DROP TABLE pending_ops', 'DROP TABLE notes',
+      'ALTER TABLE memories DROP COLUMN project_path', 'ALTER TABLE memories DROP COLUMN status',
+      'ALTER TABLE session_projects DROP COLUMN project_path', 'ALTER TABLE notes DROP COLUMN type',
+    ];
+    for (const change of changes) {
+      const root = await temporaryRoot();
+      const databases = createDatabases(root);
+      const db = new DatabaseSync(databases.magicContext);
+      db.exec(change);
+      db.close();
+      for (const sessionId of [null, 'ses_fixture']) {
+        const result = await readDatabaseProviders({ sessionId, paths: fixtureDataPaths(root, databases) });
+        assert.equal(result.magicContextStatus.state, 'partial', `${change}, ${sessionId}`);
+      }
+    }
+  });
+
   test('counts only the active memories of the session project', async () => {
     const root = await temporaryRoot();
     const databases = createDatabases(root);

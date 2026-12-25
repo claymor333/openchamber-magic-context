@@ -2138,7 +2138,6 @@ var readLiveSidebar = async ({
 // service/diagnostics.ts
 var MAX_CACHE_ROWS = 50;
 var MESSAGE_TABLES = ["message", "session_message"];
-var COUNT_TABLES = ["compartments", "memories", "pending_ops", "notes"];
 var OPENCODE_HARNESSES = ["opencode", "opencode2"];
 var USAGE_COLUMNS = [
   "last_input_tokens",
@@ -2316,6 +2315,17 @@ var countRows = (database, table, sessionId) => {
   const result = database.prepare(`SELECT COUNT(*) AS count FROM ${quoteIdentifier(table)}${where}`).get(...parameters);
   return finiteNumber(result?.count);
 };
+var COUNT_COLUMNS = {
+  compartments: [],
+  memories: ["project_path", "status"],
+  session_projects: ["session_id", "project_path"],
+  pending_ops: [],
+  notes: ["session_id", "type", "status"]
+};
+var hasCountSchema = (database) => Object.entries(COUNT_COLUMNS).every(([table, required]) => {
+  const columns = tableColumns(database, table);
+  return columns.size > 0 && required.every((column) => columns.has(column));
+});
 var usageFromContextDb = (database, sessionId) => {
   if (!sessionId)
     return null;
@@ -2397,7 +2407,6 @@ var contextDatabase = async (filePath, sessionId, messageIds, sqlite) => {
     const context = usageFromContextDb(database, sessionId);
     const saved = savedFromContextDb(database, sessionId);
     const causes = readDecisionCauses(database, sessionId, messageIds);
-    const anyTable = COUNT_TABLES.some((table) => tables.has(table)) || tables.has("session_meta");
     let transformDecisionsCapability = "unsupported";
     if (tables.has("transform_decisions")) {
       const columns = tableColumns(database, "transform_decisions");
@@ -2405,7 +2414,7 @@ var contextDatabase = async (filePath, sessionId, messageIds, sqlite) => {
       transformDecisionsCapability = columns.has("session_id") && columns.has("message_id") && hasDecisionFields ? "available" : "partial";
     }
     return {
-      state: anyTable ? "ready" : "partial",
+      state: hasCountSchema(database) ? "ready" : "partial",
       counts,
       context,
       causes,
@@ -2574,8 +2583,7 @@ var readDatabaseProviders = async ({
   const observedAt = now().toISOString();
   const mcCountValues = contextWithCauses.counts ? Object.values(contextWithCauses.counts) : [];
   const mcCountsCapability = contextWithCauses.state === "unsupported" ? "unsupported" : contextWithCauses.state === "missing" || contextWithCauses.state === "error" ? "unavailable" : contextWithCauses.counts && mcCountValues.every((value) => value !== null) ? "available" : "partial";
-  const mcState = contextWithCauses.state === "ready" && mcCountsCapability === "available" ? "ready" : contextWithCauses.state === "ready" ? "partial" : contextWithCauses.state;
-  const magicContextStatus = statusFor("magic-context-db", mcState, observedAt, [
+  const magicContextStatus = statusFor("magic-context-db", contextWithCauses.state, observedAt, [
     { id: "db.session-counts", state: mcCountsCapability },
     { id: "db.session-usage", state: contextWithCauses.state === "unsupported" ? "unsupported" : contextWithCauses.state === "missing" || contextWithCauses.state === "error" ? "unavailable" : contextWithCauses.context ? "available" : "partial" },
     { id: "db.transform-decisions", state: contextWithCauses.state === "unsupported" ? "unsupported" : contextWithCauses.state === "missing" || contextWithCauses.state === "error" ? "unavailable" : contextWithCauses.transformDecisionsCapability }
