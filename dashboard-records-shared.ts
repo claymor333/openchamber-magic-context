@@ -1,7 +1,7 @@
 // Data of the Memories, Dreamer, Primers, and Workspaces views. The page checks every answer against
 // these shapes. A null list or number means that it could not be read, never that there is none.
 import * as z from 'zod/mini';
-import { configFileStateSchema, readStateSchema } from './dashboard-shared.js';
+import { cacheEventsSchema, configFileStateSchema, readStateSchema } from './dashboard-shared.js';
 
 const envelope = { schemaVersion: z.literal(1), observedAt: z.string(), state: readStateSchema };
 const count = z.nullable(z.number());
@@ -388,3 +388,40 @@ export const sessionMessagesSchema = z.object({
   older: text,
 });
 export type SessionMessages = z.infer<typeof sessionMessagesSchema>;
+
+// Claude Code and Codex in the Cache view
+
+const tool = z.enum(['claude_code', 'codex']);
+export type Tool = z.infer<typeof tool>;
+
+export const toolSessionsSchema = z.object({
+  ...envelope,
+  // State `partial`: the scan has not read every file yet, or a limit left something out.
+  sessions: z.nullable(z.array(z.object({
+    harness: tool,
+    id: z.string(),
+    // The name of the folder that the session ran in.
+    folder: z.string(),
+    lastActivity: text,
+    managed: z.boolean(),
+    events: z.number(),
+    busts: z.number(),
+    ratio: z.nullable(z.number()),
+    neutral: z.boolean(),
+  }))),
+  // Sessions left out because Magic Context does not manage them.
+  unmanaged: z.number(),
+  // Tools whose session folder does not exist.
+  absent: z.array(tool),
+  pendingFiles: z.number(),
+  pendingBytes: z.number(),
+});
+export type ToolSessions = z.infer<typeof toolSessionsSchema>;
+
+export const toolEventsSchema = z.object({
+  ...envelope,
+  harness: tool,
+  session: z.string(),
+  events: cacheEventsSchema.shape.events,
+});
+export type ToolEvents = z.infer<typeof toolEventsSchema>;
