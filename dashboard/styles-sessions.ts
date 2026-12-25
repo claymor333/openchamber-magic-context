@@ -41,6 +41,17 @@ export const sessionStyles = `
 .mcp .mcp-comp-body { margin-top: 10px; padding: 10px; background: var(--bg-base); border-radius: var(--radius-md); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .mcp .mcp-line { white-space: pre-wrap; color: var(--text-secondary); margin-bottom: 2px; min-height: 1.6em; }
 .mcp .mcp-line.user { font-weight: 600; color: var(--text-primary); }
+/* Stored text keeps its line breaks and never widens the page. */
+.mcp .mcp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; }
+.mcp .category-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
+.mcp .category-count { color: var(--text-muted); font-weight: 400; }
+.mcp .mcp-smart { border-left: 3px solid var(--accent); }
+.mcp .mcp-trigger { margin-top: 8px; font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.mcp .mcp-trigger-label { font-weight: 500; margin-right: 4px; }
+.mcp .mcp-note-state { margin-top: 6px; flex-wrap: wrap; }
+.mcp .mcp-status { text-transform: uppercase; background: var(--badge-neutral-bg); color: var(--badge-neutral-text); }
+.mcp .mcp-status.ready { background: var(--success); color: var(--on-accent); }
+.mcp .mcp-reason { font-size: 11px; font-style: italic; color: var(--text-secondary); overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .mcp .filter-bar, .mcp .mcp-tab > .list-gap, .mcp .section-header, .mcp .tab-pills, .mcp .mcp-part, .mcp .mcp-timeline { padding-left: 10px; padding-right: 10px; }
   .mcp .mcp-summary { margin-left: 10px; margin-right: 10px; }

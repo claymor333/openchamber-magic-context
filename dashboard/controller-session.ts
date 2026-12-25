@@ -6,6 +6,7 @@ import { copy } from './copy.js';
 import { append, button, node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
 import { compartmentsPart } from './session-compartments.js';
+import { factsPart, notesPart } from './session-facts-notes.js';
 import { emptyState, type PartContext, type SessionPart, type SessionPartFactory } from './session-part.js';
 import type { Session } from './controller-sessions.js';
 import type { Page } from './view.js';
@@ -13,7 +14,7 @@ import { harnessBadge } from './view-badges.js';
 import { truncate } from './view-sessions.js';
 
 /** The parts in the order of the dashboard. */
-const PARTS: SessionPartFactory[] = [compartmentsPart];
+const PARTS: SessionPartFactory[] = [compartmentsPart, factsPart, notesPart];
 
 export const createSession = (page: Page, row: Session, onBack: () => void) => {
   const element = node('div', 'mcp-session-view');
