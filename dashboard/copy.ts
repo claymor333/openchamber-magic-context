@@ -6,9 +6,10 @@ import { configCopy } from './copy-config.js';
 import { directivesCopy } from './copy-directives.js';
 import { logsCopy } from './copy-logs.js';
 import { projectsCopy } from './copy-projects.js';
+import { sessionsCopy } from './copy-sessions.js';
 import { sharedCopy } from './copy-shared.js';
 
-const join = (locale: Locale) => ({ ...sharedCopy[locale], ...projectsCopy[locale], ...cacheCopy[locale], ...directivesCopy[locale], ...configCopy[locale], ...logsCopy[locale] });
+const join = (locale: Locale) => ({ ...sharedCopy[locale], ...projectsCopy[locale], ...sessionsCopy[locale], ...cacheCopy[locale], ...directivesCopy[locale], ...configCopy[locale], ...logsCopy[locale] });
 
 export type Copy = ReturnType<typeof join>;
 

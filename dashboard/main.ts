@@ -94,6 +94,7 @@ const load = async (returning = false): Promise<void> => {
 };
 
 const open = (id: string): void => {
+  active.leave?.();
   active = views.find((view) => view.id === id) ?? active;
   content.replaceChildren(active.element);
   document.documentElement.setAttribute('data-view', active.id);

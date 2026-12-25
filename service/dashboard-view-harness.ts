@@ -1,0 +1,102 @@
+// Runs one view of the dashboard page on the fake DOM, with a service that a test answers.
+import type { Page, View, ViewFactory } from '../dashboard/view.js';
+import { FakeElement, installFakeDocument } from './fake-dom.js';
+
+export type Ask = { path: string; query: Record<string, string> };
+type Reply = { status: number; body: string };
+
+export const envelope = { schemaVersion: 1, observedAt: '2026-01-01T00:00:00.000Z', state: 'ready' };
+
+const observers: Array<{ callback: (entries: Array<{ isIntersecting: boolean }>) => void; target: unknown; visible: boolean }> = [];
+
+/** Whether the end of a list is on screen. An observer reports it when it starts and when it changes. */
+let endVisible = false;
+
+class FakeObserver {
+  private entry: (typeof observers)[number];
+
+  constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+    this.entry = { callback, target: null, visible: false };
+  }
+
+  observe(target: unknown): void {
+    this.entry.target = target;
+    if (!observers.includes(this.entry)) observers.push(this.entry);
+    queueMicrotask(() => { if (observers.includes(this.entry)) this.entry.callback([{ isIntersecting: endVisible }]); });
+  }
+
+  unobserve(): void {}
+
+  disconnect(): void {
+    const index = observers.indexOf(this.entry);
+    if (index >= 0) observers.splice(index, 1);
+  }
+}
+
+export const settle = async (): Promise<void> => {
+  for (let turn = 0; turn < 8; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+/**
+ * `answer` gives the body for a request, or null for a failed read. A test that sets `hold` answers
+ * later, with `release`.
+ */
+export const openView = async (factory: ViewFactory, answer: (ask: Ask) => object | null) => {
+  installFakeDocument();
+  observers.length = 0;
+  endVisible = false;
+  Object.assign(globalThis, { IntersectionObserver: FakeObserver, CSS: { escape: (value: string) => value } });
+  const asked: Ask[] = [];
+  const held: Array<() => void> = [];
+  let holding = false;
+  let view: View;
+  const page: Page = {
+    get: (path, query = {}) => new Promise<Reply>((resolve) => {
+      asked.push({ path, query });
+      const reply = () => {
+        const body = answer({ path, query });
+        resolve(body ? { status: 200, body: JSON.stringify(body) } : { status: 500, body: '' });
+      };
+      if (holding) held.push(reply);
+      else reply();
+    }),
+    locale: () => 'en',
+    render: () => view.render(),
+    load: async (target) => { await Promise.all(target.resources().map((resource) => resource.reload())); },
+  };
+  view = factory(page);
+  view.render();
+  await page.load(view);
+  await settle();
+
+  const root = () => view.element as unknown as FakeElement;
+  const visible = (element: FakeElement): FakeElement[] => element.hidden ? [] : [element, ...element.children.flatMap(visible)];
+  const all = () => visible(root());
+  const byFocus = (key: string) => all().find((element) => element.getAttribute('data-focus') === key);
+  const byClass = (name: string) => all().filter((element) => element.className.split(' ').includes(name));
+  return {
+    view,
+    root,
+    byFocus,
+    byClass,
+    byTag: (name: string) => all().filter((element) => element.tagName === name),
+    /** The text that is on screen. */
+    text: () => all().map((element) => element.textContent).filter(Boolean).join(' '),
+    /** The requests since the last call. */
+    asked: () => asked.splice(0),
+    click: async (key: string) => {
+      const element = byFocus(key);
+      if (!element) throw new Error(`No control ${key} on screen`);
+      element.emit('click');
+      await settle();
+    },
+    hold: () => { holding = true; },
+    release: async () => { holding = false; for (const reply of held.splice(0)) reply(); await settle(); },
+    /** The user scrolls the end of the list into view, or away from it. */
+    scrollToEnd: async (shown = true) => {
+      endVisible = shown;
+      for (const observer of [...observers]) observer.callback([{ isIntersecting: shown }]);
+      await settle();
+    },
+  };
+};

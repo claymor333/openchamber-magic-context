@@ -11,6 +11,8 @@ export type View = {
   /** Null: the view reads on open and on Refresh only. */
   refreshMs: number | null;
   paused?: () => boolean;
+  /** Called when the user opens another view, or this one again. */
+  leave?: () => void;
   /** The read on the timer, when it is less than a read of everything the view shows. */
   poll?: () => Promise<void>;
   render: () => void;

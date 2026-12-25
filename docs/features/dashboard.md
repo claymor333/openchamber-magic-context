@@ -16,7 +16,7 @@ All stored text is inserted as text, so markup in it stays visible and does noth
 
 One card per project identity that has a session, newest activity first, with a search over name, directory, identity, and workspace name. A card shows the project name, its OpenCode store badges (`OC`, `OC2`), its Magic Context workspace, the number of sessions and memories, and the time of the last activity. The directory is the card's tooltip. The first read shows **Loading projects…**; a later read keeps the cards on screen until the new ones arrive.
 
-The dashboard's menu that moves a project into a workspace is not here, because this page does not edit.
+Selecting a card opens the project. The dashboard's menu that moves a project into a workspace is not here, because this page does not edit.
 
 The counting rules are those of the Magic Context dashboard v0.21.7:
 
@@ -26,7 +26,17 @@ The counting rules are those of the Magic Context dashboard v0.21.7:
 - The name comes from the project's directory. A main checkout wins over a worktree, then the shorter path. Archived sessions make no card and give no name or directory to one.
 - A project without memories is left out when it has only subagent sessions or its directory no longer exists.
 
-Only OpenCode sessions are read. Claude Code, Codex, and Pi sessions are not.
+The cards count OpenCode sessions only. Claude Code, Codex, and Pi sessions make no card and are not counted.
+
+## Project page
+
+A project page has a back button, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar. The one tab is **Sessions**. The dashboard also has Memories, Dreamer, and Primers tabs there. As in the dashboard, opening another view, or this view again, goes back to the cards.
+
+### Sessions
+
+The list shows the project's OpenCode sessions, newest activity first: the harness badge, the title (or the start of the ID, when there is none), a **subagent** badge, the project name, and the time of the last activity. Archived sessions are left out.
+
+The controls are a search over title, project name, and ID, which starts 300 ms after the last key; a harness menu (**All**, **OpenCode**, **OpenCode 2**); and **Subagents**, which adds subagent sessions. The dashboard also offers Pi and OMP, which this page does not read. The list loads 50 sessions, and the next 50 when its end comes into view. **Refresh** starts again with the first 50. Credentials in titles are hidden, and the search looks only at the hidden form.
 
 ## Cache
 
@@ -103,11 +113,12 @@ The log text is read only while this view is open. It never enters notifications
 
 ## Data and limits
 
-The service reads the configured Magic Context database read-only, with `PRAGMA query_only`. Each view has its own fixed route, and no route accepts a path.
+The service reads the configured Magic Context database read-only, with `PRAGMA query_only`. Each view has its own fixed routes, and no route accepts a path.
 
 | Read | Limit |
 | --- | --- |
 | Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |
+| Session list | every session row of both OpenCode stores; 50 per page. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |

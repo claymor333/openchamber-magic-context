@@ -1,7 +1,7 @@
 import type { Locale } from '../command-view.js';
 import type { ProjectCard, Projects } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, fill, node, relativeTime } from './dom.js';
+import { append, button, fill, node, relativeTime, replaceKeepingFocus } from './dom.js';
 
 type ProjectData = Pick<Projects, 'cards' | 'truncated'>;
 
@@ -10,7 +10,7 @@ const HARNESS: Record<string, string> = { opencode: 'OC', opencode2: 'OC2' };
 const matches = (card: ProjectCard, query: string): boolean => !query
   || [card.name, card.path, card.identity, card.workspace ?? ''].some((value) => value.toLowerCase().includes(query));
 
-export const renderProjects = (container: HTMLElement, data: ProjectData, query: string, locale: Locale): void => {
+export const renderProjects = (container: HTMLElement, data: ProjectData, query: string, locale: Locale, onOpen?: (card: ProjectCard) => void): void => {
   const t = copy[locale];
   const number = (value: number | null) => value === null ? '—' : new Intl.NumberFormat(locale).format(value);
   const shown = data.cards.filter((card) => matches(card, query.trim().toLowerCase()));
@@ -26,10 +26,17 @@ export const renderProjects = (container: HTMLElement, data: ProjectData, query:
         node('span', '', fill(t.memoryCount, { count: number(card.memories) }))),
       node('div', 'mc-meta', card.lastActivity ? fill(t.lastActive, { age: relativeTime(card.lastActivity, locale) }) : t.noActivity));
     item.setAttribute('title', card.path || card.identity);
+    if (onOpen) {
+      // One button over the whole card, so the card opens the project and its text stays text.
+      const open = button('mc-open', '', `project:${card.identity}`, () => onOpen(card));
+      open.setAttribute('aria-label', card.name);
+      item.className = 'mc-item mc-card';
+      item.append(open);
+    }
     grid.append(item);
   }
   const empty = data.cards.length ? t.noProjectMatch : t.noProjects;
-  container.replaceChildren(...[
+  replaceKeepingFocus(container, ...[
     node('div', 'mc-muted', fill(t.projectCount, { shown: number(shown.length), total: number(data.cards.length) })),
     data.truncated ? node('p', 'mc-note', t.truncated) : null,
     shown.length ? grid : node('p', 'mc-empty', empty),
