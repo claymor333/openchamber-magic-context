@@ -72,7 +72,7 @@ export const createExtensionService = ({
     throw new Error('OpenChamber service port and token are required');
   }
   const logTail = logProvider === undefined
-    ? config.state === 'invalid' ? null : new MagicContextLogTailProvider(config.paths.magicContextLog)
+    ? config.state === 'invalid' ? null : new MagicContextLogTailProvider(config.paths.magicContextLog, config.paths.magicContextLogFallbacks)
     : logProvider;
   let activeRequests = 0;
 

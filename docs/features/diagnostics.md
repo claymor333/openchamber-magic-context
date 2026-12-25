@@ -10,6 +10,8 @@ The live RPC adapter may show current transform failure presence, recomp progres
 
 ## Incremental log events
 
+The log is the configured file, or else the newest default log that the service account owns: the `opencode2` or `opencode` temp folder, or `logs/<harness>/` in the Magic Context storage folder. The reader stays on one file until another one is more than 60 seconds newer. A change of file reports a rotation gap and starts again at the bounded tail.
+
 The optional log provider scans at most 64 KiB per poll, bootstraps from a bounded 256 KiB tail, and keeps at most 500 sanitized events in memory. Each response contains at most 100 events and an opaque cursor. Deduplication uses a hash of normalized metadata; the cursor map is bounded and is not persisted. The provider handles incomplete lines and reports initial-tail, backpressure, rotation, truncation, retention, expired-cursor, unavailable-source, and unsupported-format gaps.
 
 Only an allowlisted category, level, timestamp, parsed token counts, and a stable opaque event ID reach the panel. Known Rust `rust pass:` lines are classified as transform metadata, but their full `mc_pass_trace` store is not read. Raw log lines never leave the service. The format parser is best-effort; unknown log formats become partial availability rather than an authoritative empty result. Restarting the service expires cursors and may leave a visible gap. No second unbounded history is written.

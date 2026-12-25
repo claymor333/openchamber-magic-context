@@ -11,6 +11,8 @@ export type DataPaths = {
   magicContextDatabase: string;
   openCodeDatabase: string;
   magicContextLog: string;
+  /** Other default log places. Absent when a log path is configured. */
+  magicContextLogFallbacks?: string[];
 };
 
 export type ServiceConfig = {
@@ -24,13 +26,24 @@ type PathOverrides = {
   magicContextLogPath?: string;
 };
 
+const logIn = (folder: string): string => path.join(folder, 'magic-context', 'magic-context.log');
+
+// Magic Context logs to <tmp>/<harness>/magic-context, or to <storage>/logs/<harness> when that
+// temp folder is unusable. OpenCode 2 uses the harness name "opencode2".
+const logFallbacks = (storageDir: string, temp: string): string[] => [
+  logIn(path.join(temp, 'opencode2')),
+  path.join(storageDir, 'logs', 'opencode2', 'magic-context.log'),
+  path.join(storageDir, 'logs', 'opencode', 'magic-context.log'),
+];
+
 export const defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()): DataPaths => {
   const magicContextStorageDir = path.join(home, '.local', 'share', 'cortexkit', 'magic-context');
   return {
     magicContextStorageDir,
     magicContextDatabase: path.join(magicContextStorageDir, 'context.db'),
     openCodeDatabase: path.join(home, '.local', 'share', 'opencode', 'opencode.db'),
-    magicContextLog: path.join(temp, 'opencode', 'magic-context', 'magic-context.log'),
+    magicContextLog: logIn(path.join(temp, 'opencode')),
+    magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp),
   };
 };
 
@@ -112,6 +125,7 @@ export const resolveServiceConfig = async ({
       magicContextDatabase: path.join(magicContextStorageDir, 'context.db'),
       openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
       magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
+      ...(overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) }),
     },
     state: Object.keys(decoded as Record<string, unknown>).length ? 'configured' : 'default',
   };

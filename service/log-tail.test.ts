@@ -20,6 +20,23 @@ const temporaryLog = async (): Promise<string> => {
 const line = (at: string, message: string): string => `${at} INFO magic-context: ${message}`;
 
 describe('bounded incremental Magic Context log provider', () => {
+  test('reads the newest default log among the harness and fallback folders', async () => {
+    const primary = await temporaryLog();
+    const fallback = await temporaryLog();
+    await fs.writeFile(fallback, `${line('2026-09-26T12:00:00.000Z', 'transform pass tokens.input=11')}\n`);
+    const provider = new MagicContextLogTailProvider(primary, [fallback]);
+    const first = await provider.poll(null);
+    assert.equal(first.state, 'ready');
+    assert.deepEqual(first.events.map((event) => event.inputTokens), [11]);
+
+    await fs.writeFile(primary, `${line('2026-09-26T12:05:00.000Z', 'transform pass tokens.input=22')}\n`);
+    const later = new Date(Date.now() + 5 * 60_000);
+    await fs.utimes(primary, later, later);
+    const second = await provider.poll(first.cursor);
+    assert.deepEqual(second.events.map((event) => event.inputTokens), [22]);
+    assert.ok(second.gaps.includes('rotation'));
+  });
+
   test('parses only allowlisted metadata and never returns raw log text', async () => {
     const filePath = await temporaryLog();
     const secret = 'private prompt text never forwarded';

@@ -97,6 +97,11 @@ describe('read-only database providers and normalized snapshots', () => {
       magicContextDatabase: '/home/test/.local/share/cortexkit/magic-context/context.db',
       openCodeDatabase: '/home/test/.local/share/opencode/opencode.db',
       magicContextLog: '/tmp/opencode/magic-context/magic-context.log',
+      magicContextLogFallbacks: [
+        '/tmp/opencode2/magic-context/magic-context.log',
+        '/home/test/.local/share/cortexkit/magic-context/logs/opencode2/magic-context.log',
+        '/home/test/.local/share/cortexkit/magic-context/logs/opencode/magic-context.log',
+      ],
     });
   });
 

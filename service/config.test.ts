@@ -29,7 +29,26 @@ describe('extension service configuration', () => {
       magicContextDatabase: path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'context.db'),
       openCodeDatabase: path.join(home, '.local', 'share', 'opencode', 'opencode.db'),
       magicContextLog: path.join(temp, 'opencode', 'magic-context', 'magic-context.log'),
+      magicContextLogFallbacks: [
+        path.join(temp, 'opencode2', 'magic-context', 'magic-context.log'),
+        path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', 'opencode2', 'magic-context.log'),
+        path.join(home, '.local', 'share', 'cortexkit', 'magic-context', 'logs', 'opencode', 'magic-context.log'),
+      ],
     });
+  });
+
+  test('moves the storage log fallbacks with a configured storage folder and drops them for a configured log', async () => {
+    const home = await temporaryHome();
+    const temp = path.join(home, 'tmp');
+    const storage = path.join(home, 'custom', 'mc');
+    const filePath = path.join(home, 'extension-config.json');
+    await fs.writeFile(filePath, JSON.stringify({ magicContextStorageDir: storage }));
+    const moved = await resolveServiceConfig({ home, temp, filePath });
+    assert.equal(moved.paths.magicContextLogFallbacks?.[1], path.join(storage, 'logs', 'opencode2', 'magic-context.log'));
+    await fs.writeFile(filePath, JSON.stringify({ magicContextLogPath: path.join(home, 'mc.log') }));
+    const configured = await resolveServiceConfig({ home, temp, filePath });
+    assert.equal(configured.paths.magicContextLog, path.join(home, 'mc.log'));
+    assert.equal(configured.paths.magicContextLogFallbacks, undefined);
   });
 
   test('applies only absolute path overrides from the fixed server-side file', async () => {

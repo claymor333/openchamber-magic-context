@@ -11,6 +11,8 @@ const MAX_SEEN_EVENTS = 2_000;
 const MAX_CURSORS = 256;
 const CURSOR_TTL_MS = 10 * 60 * 1_000;
 const LOG_FRESHNESS_MS = 10_000;
+// Two hosts can write two default logs. Stay on one until another is clearly newer.
+const LOG_SWITCH_MS = 60_000;
 
 type ParsedEvent = Omit<StreamEvent, 'id'>;
 type SequencedEvent = { sequence: number; event: StreamEvent };
@@ -84,7 +86,8 @@ export const parseMagicContextLogLine = (line: string): ParsedEvent | null => {
 const eventId = (event: ParsedEvent): string => createHash('sha256').update(JSON.stringify(event)).digest('hex');
 
 export class MagicContextLogTailProvider {
-  private readonly filePath: string;
+  private readonly candidates: readonly string[];
+  private filePath: string;
   private identity: string | null = null;
   private offset = 0;
   private partialLine = Buffer.alloc(0);
@@ -103,8 +106,9 @@ export class MagicContextLogTailProvider {
   private supportedEnvelopeSeen = false;
   private formatGapRecorded = false;
 
-  constructor(filePath: string) {
+  constructor(filePath: string, fallbacks: readonly string[] = []) {
     this.filePath = filePath;
+    this.candidates = [filePath, ...fallbacks];
   }
 
   status(now = Date.now()): ProviderStatus {
@@ -169,18 +173,56 @@ export class MagicContextLogTailProvider {
     };
   }
 
+  /** The newest default log that this account owns, or null when there is none. */
+  private async currentPath(): Promise<string | null> {
+    if (this.candidates.length === 1) return this.candidates[0];
+    const uid = process.getuid?.();
+    const found: { filePath: string; modified: number }[] = [];
+    for (const filePath of this.candidates) {
+      const info = await fs.stat(filePath).catch(() => null);
+      // The temp folder is shared between accounts; another account's log is not ours.
+      if (info?.isFile() && (uid === undefined || info.uid === uid)) found.push({ filePath, modified: info.mtimeMs });
+    }
+    const newest = found.sort((left, right) => right.modified - left.modified)[0];
+    if (!newest) return null;
+    const current = this.initialized ? found.find((entry) => entry.filePath === this.filePath) : undefined;
+    return current && newest.modified - current.modified <= LOG_SWITCH_MS ? current.filePath : newest.filePath;
+  }
+
+  private restartTail(): void {
+    this.offset = 0;
+    this.partialLine = Buffer.alloc(0);
+    this.discardUntilNewline = false;
+    this.nonEmptyLines = 0;
+    this.supportedEnvelopeSeen = false;
+    this.formatGapRecorded = false;
+  }
+
   private async scan(now: number): Promise<void> {
     const observedAt = new Date(now).toISOString();
     let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
     try {
-      handle = await fs.open(this.filePath, 'r');
+      const filePath = await this.currentPath();
+      if (filePath === null) {
+        this.setFailure('missing', observedAt, now);
+        return;
+      }
+      const gaps = new Set<EventGapDto>();
+      if (filePath !== this.filePath) {
+        this.filePath = filePath;
+        if (this.initialized) {
+          this.initialized = false;
+          this.restartTail();
+          gaps.add('rotation');
+        }
+      }
+      handle = await fs.open(filePath, 'r');
       const info = await handle.stat();
       if (!info.isFile()) {
         this.setFailure('unsupported', observedAt, now);
         return;
       }
       const identity = `${info.dev}:${info.ino}`;
-      const gaps = new Set<EventGapDto>();
       if (!this.initialized) {
         this.initialized = true;
         this.identity = identity;
@@ -191,20 +233,10 @@ export class MagicContextLogTailProvider {
         }
       } else if (identity !== this.identity) {
         this.identity = identity;
-        this.offset = 0;
-        this.partialLine = Buffer.alloc(0);
-        this.discardUntilNewline = false;
-        this.nonEmptyLines = 0;
-        this.supportedEnvelopeSeen = false;
-        this.formatGapRecorded = false;
+        this.restartTail();
         gaps.add('rotation');
       } else if (info.size < this.offset) {
-        this.offset = 0;
-        this.partialLine = Buffer.alloc(0);
-        this.discardUntilNewline = false;
-        this.nonEmptyLines = 0;
-        this.supportedEnvelopeSeen = false;
-        this.formatGapRecorded = false;
+        this.restartTail();
         gaps.add('truncation');
       }
 

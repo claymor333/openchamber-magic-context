@@ -5,13 +5,20 @@ import path from "node:path";
 var CONFIG_RELATIVE_PATH = path.join(".config", "openchamber", "extensions", "openchamber-magic-context.json");
 var MAX_CONFIG_BYTES = 16 * 1024;
 var MAX_PATH_LENGTH = 4096;
+var logIn = (folder) => path.join(folder, "magic-context", "magic-context.log");
+var logFallbacks = (storageDir, temp) => [
+  logIn(path.join(temp, "opencode2")),
+  path.join(storageDir, "logs", "opencode2", "magic-context.log"),
+  path.join(storageDir, "logs", "opencode", "magic-context.log")
+];
 var defaultDataPaths = (home = os.homedir(), temp = os.tmpdir()) => {
   const magicContextStorageDir = path.join(home, ".local", "share", "cortexkit", "magic-context");
   return {
     magicContextStorageDir,
     magicContextDatabase: path.join(magicContextStorageDir, "context.db"),
     openCodeDatabase: path.join(home, ".local", "share", "opencode", "opencode.db"),
-    magicContextLog: path.join(temp, "opencode", "magic-context", "magic-context.log")
+    magicContextLog: logIn(path.join(temp, "opencode")),
+    magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp)
   };
 };
 var configFilePath = (home = os.homedir()) => path.join(home, CONFIG_RELATIVE_PATH);
@@ -86,7 +93,8 @@ var resolveServiceConfig = async ({
       magicContextStorageDir,
       magicContextDatabase: path.join(magicContextStorageDir, "context.db"),
       openCodeDatabase: overrides.openCodeDatabasePath ?? defaults.openCodeDatabase,
-      magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog
+      magicContextLog: overrides.magicContextLogPath ?? defaults.magicContextLog,
+      ...overrides.magicContextLogPath ? {} : { magicContextLogFallbacks: logFallbacks(magicContextStorageDir, temp) }
     },
     state: Object.keys(decoded).length ? "configured" : "default"
   };
@@ -1775,6 +1783,7 @@ var MAX_SEEN_EVENTS = 2000;
 var MAX_CURSORS = 256;
 var CURSOR_TTL_MS = 10 * 60 * 1000;
 var LOG_FRESHNESS_MS = 1e4;
+var LOG_SWITCH_MS = 60000;
 var logCategory = (message) => {
   const lower = message.toLowerCase();
   if (lower.startsWith("rust pass:"))
@@ -1831,6 +1840,7 @@ var parseMagicContextLogLine = (line) => {
 var eventId = (event) => createHash2("sha256").update(JSON.stringify(event)).digest("hex");
 
 class MagicContextLogTailProvider {
+  candidates;
   filePath;
   identity = null;
   offset = 0;
@@ -1849,8 +1859,9 @@ class MagicContextLogTailProvider {
   nonEmptyLines = 0;
   supportedEnvelopeSeen = false;
   formatGapRecorded = false;
-  constructor(filePath) {
+  constructor(filePath, fallbacks = []) {
     this.filePath = filePath;
+    this.candidates = [filePath, ...fallbacks];
   }
   status(now = Date.now()) {
     const ageMs = this.lastGoodAt === null ? null : Math.max(0, now - this.lastGoodAt);
@@ -1908,18 +1919,55 @@ class MagicContextLogTailProvider {
       retainedEvents: this.retained.length
     };
   }
+  async currentPath() {
+    if (this.candidates.length === 1)
+      return this.candidates[0];
+    const uid = process.getuid?.();
+    const found = [];
+    for (const filePath of this.candidates) {
+      const info = await fs3.stat(filePath).catch(() => null);
+      if (info?.isFile() && (uid === undefined || info.uid === uid))
+        found.push({ filePath, modified: info.mtimeMs });
+    }
+    const newest = found.sort((left, right) => right.modified - left.modified)[0];
+    if (!newest)
+      return null;
+    const current = this.initialized ? found.find((entry) => entry.filePath === this.filePath) : undefined;
+    return current && newest.modified - current.modified <= LOG_SWITCH_MS ? current.filePath : newest.filePath;
+  }
+  restartTail() {
+    this.offset = 0;
+    this.partialLine = Buffer.alloc(0);
+    this.discardUntilNewline = false;
+    this.nonEmptyLines = 0;
+    this.supportedEnvelopeSeen = false;
+    this.formatGapRecorded = false;
+  }
   async scan(now) {
     const observedAt = new Date(now).toISOString();
     let handle = null;
     try {
-      handle = await fs3.open(this.filePath, "r");
+      const filePath = await this.currentPath();
+      if (filePath === null) {
+        this.setFailure("missing", observedAt, now);
+        return;
+      }
+      const gaps = new Set;
+      if (filePath !== this.filePath) {
+        this.filePath = filePath;
+        if (this.initialized) {
+          this.initialized = false;
+          this.restartTail();
+          gaps.add("rotation");
+        }
+      }
+      handle = await fs3.open(filePath, "r");
       const info = await handle.stat();
       if (!info.isFile()) {
         this.setFailure("unsupported", observedAt, now);
         return;
       }
       const identity = `${info.dev}:${info.ino}`;
-      const gaps = new Set;
       if (!this.initialized) {
         this.initialized = true;
         this.identity = identity;
@@ -1930,20 +1978,10 @@ class MagicContextLogTailProvider {
         }
       } else if (identity !== this.identity) {
         this.identity = identity;
-        this.offset = 0;
-        this.partialLine = Buffer.alloc(0);
-        this.discardUntilNewline = false;
-        this.nonEmptyLines = 0;
-        this.supportedEnvelopeSeen = false;
-        this.formatGapRecorded = false;
+        this.restartTail();
         gaps.add("rotation");
       } else if (info.size < this.offset) {
-        this.offset = 0;
-        this.partialLine = Buffer.alloc(0);
-        this.discardUntilNewline = false;
-        this.nonEmptyLines = 0;
-        this.supportedEnvelopeSeen = false;
-        this.formatGapRecorded = false;
+        this.restartTail();
         gaps.add("truncation");
       }
       const bytesToRead = Math.max(0, Math.min(MAX_READ_BYTES, info.size - this.offset));
@@ -2128,7 +2166,7 @@ var createExtensionService = ({
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !token) {
     throw new Error("OpenChamber service port and token are required");
   }
-  const logTail = logProvider === undefined ? config.state === "invalid" ? null : new MagicContextLogTailProvider(config.paths.magicContextLog) : logProvider;
+  const logTail = logProvider === undefined ? config.state === "invalid" ? null : new MagicContextLogTailProvider(config.paths.magicContextLog, config.paths.magicContextLogFallbacks) : logProvider;
   let activeRequests = 0;
   return http.createServer((request, response) => {
     if (!isAuthorized(request.headers.authorization, token)) {
