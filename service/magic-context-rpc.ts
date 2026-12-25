@@ -422,7 +422,7 @@ export const readLiveSidebar = async ({
     return {
       status: status(unsupported ? 'unsupported' : 'error', now().toISOString(), [
         { id: 'rpc.discovery', state: discovery.sawUnsupportedRecord ? 'partial' : 'available' },
-        { id: 'rpc.bearer-auth', state: 'available' },
+        { id: 'rpc.bearer-auth', state: sidebarReply.status === 401 ? 'unavailable' : 'available' },
         { id: 'rpc.sidebar-snapshot', state: unsupported ? 'unsupported' : 'unavailable' },
         { id: 'rpc.status-detail', state: 'unavailable' },
         { id: 'rpc.activity-status', state: 'unavailable' },
@@ -458,8 +458,10 @@ export const readLiveSidebar = async ({
 
   let detail: Record<string, unknown> | null = null;
   let detailCapability: ProviderStatus['capabilities'][number]['state'] = 'unavailable';
+  let bearerRejected = false;
   try {
     const result = await invokeAllowlistedRpc(discovery.endpoint, 'status-detail', parameters, fetcher);
+    bearerRejected = result.status === 401;
     if (result.status === 404) detailCapability = 'unsupported';
     else if (result.status >= 200 && result.status < 300 && isRecord(result.body)
       && typeof result.body.error === 'string') detailCapability = 'unavailable';
@@ -512,7 +514,7 @@ export const readLiveSidebar = async ({
   return {
     status: status(state, now().toISOString(), [
       { id: 'rpc.discovery', state: discovery.sawUnsupportedRecord ? 'partial' : 'available' },
-      { id: 'rpc.bearer-auth', state: 'available' },
+      { id: 'rpc.bearer-auth', state: bearerRejected ? 'unavailable' : 'available' },
       { id: 'rpc.sidebar-snapshot', state: requiredUsage ? 'available' : 'partial' },
       { id: 'rpc.sidebar-composition', state: compositionCapability },
       { id: 'rpc.sidebar-counts', state: countsCapability },

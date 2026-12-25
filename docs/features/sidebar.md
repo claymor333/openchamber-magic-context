@@ -15,7 +15,7 @@ The Sidebar tab summarizes live context and memory metadata for the active OpenC
 - The stored results of the `/ctx-*` commands. See [Command results](command-results.md).
 - Active session title, or an explicit no-session state. Cache samples are not queried across every session when no session is selected.
 
-The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel.
+The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel. When Magic Context answers an RPC read with 401, the bearer-authentication capability is shown as unavailable.
 
 ## Refresh and failure behavior
 

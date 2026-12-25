@@ -212,6 +212,32 @@ describe('Magic Context RPC discovery and compatibility adapter', () => {
     assert.equal(isAllowlistedRpcMethod('../../health'), false);
   });
 
+  test('reports bearer authentication as unavailable after a 401 response', async () => {
+    const storageDir = await temporaryRoot();
+    await writeRecord(storageDir);
+    const read = (snapshot: () => Response) => readLiveSidebar({
+      storageDir,
+      directory,
+      sessionId: 'session_1',
+      fetcher: fetcherFor((url) => {
+        if (url.endsWith('/health')) return response({ ok: true, pid, instance_id: instanceId });
+        if (url.endsWith('/rpc/sidebar-snapshot')) return snapshot();
+        return response({ error: 'Unauthorized' }, 401);
+      }),
+    });
+    const bearer = (result: Awaited<ReturnType<typeof read>>) => result.status.capabilities.find(({ id }) => id === 'rpc.bearer-auth')?.state;
+
+    const rejected = await read(() => response({ error: 'Unauthorized' }, 401));
+    assert.equal(rejected.status.state, 'error');
+    assert.equal(rejected.sidebar, null);
+    assert.equal(bearer(rejected), 'unavailable');
+
+    // The token can stop working between the two reads.
+    const rejectedLater = await read(() => response(validSnapshot('session_1')));
+    assert.equal(rejectedLater.status.state, 'partial');
+    assert.equal(bearer(rejectedLater), 'unavailable');
+  });
+
   test('reports missing methods and changed response fields as partial or unsupported', async () => {
     const storageDir = await temporaryRoot();
     await writeRecord(storageDir);
