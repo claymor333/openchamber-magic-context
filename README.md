@@ -33,7 +33,9 @@ Source state, last observation, freshness, and compatibility capabilities are re
 
 Version 1.1.0 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2.
 
-**Live values need Bun.** Magic Context starts its RPC server only when OpenCode runs under Bun. On a Node-hosted OpenCode there is no server to ask, so live composition, Historian and Dreamer state, the threshold and rebuild progress stay unavailable; the panel shows the saved values instead. The same limit means the `/ctx-*` command dialogs never reach OpenChamber, which is why command results are read from stored data.
+**Live values need Bun.** Magic Context starts its RPC server only when OpenCode runs under Bun. On a Node-hosted OpenCode there is no server to ask, so live composition, Historian and Dreamer state, the threshold and rebuild progress stay unavailable; the panel shows the saved values instead.
+
+The `/ctx-*` command dialogs go to the queue of the Magic Context terminal app, which OpenChamber does not read on either runtime. That is why command results are read from stored data.
 
 Magic Context's RPC routes, discovery files, database schemas, and log formats are private interfaces, not a compatibility guarantee. The service probes the supported RPC methods, verifies the loopback server's process/instance identity, validates response shapes, and visibly degrades when a method or field is missing. This is tested compatibility, not an update-proof contract.
 
