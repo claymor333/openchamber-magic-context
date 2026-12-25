@@ -43,7 +43,7 @@ The dashboard's page also creates, renames, and deletes workspaces, adds and rem
 
 ## Project page
 
-A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar with **Sessions** and **Memories**. The dashboard also has Dreamer and Primers tabs there. As in the dashboard, opening another view, or this view again, goes back to the cards.
+A project page has a back button, which returns the keyboard focus to the project's card, the project's name (the directory or identity is its tooltip), its harness badges and workspace, and a tab bar with **Sessions**, **Memories**, and **Dreamer**. The dashboard also has a Primers tab there. As in the dashboard, opening another view, or this view again, goes back to the cards.
 
 ### Sessions
 
@@ -74,6 +74,22 @@ Selecting a memory opens a panel with all of its text, its category, status, sou
 When the project has a memory mural, it is above the search box with the time it was made and its token estimate, and its heading closes and opens it. The picture is not shown when a memory on it has a hidden credential, when it cannot be checked against the current memories, or when it is too large; the section then says which. The dashboard shows it in each of these cases.
 
 Memory text is read only while the tab is open. Selecting another tab or leaving the project or the page removes it. This tab does not edit: the dashboard's checkboxes, bulk actions, and the panel's edit, archive, and delete controls are not here.
+
+### Dreamer
+
+The first line rates the project with a colored dot (red when an enabled task last failed, amber while a broad verification is unfinished or an enabled task never ran, green after a success, else gray), and shows **{count} on**, **{count} failed**, **per-project** or **inherited**, and the project directory, with the identity as its tooltip.
+
+Below it is one card per task of the dashboard's registry: its name, description, a dot for its last run, its schedule in words, and the time to its next run or **overdue**, or **Disabled**. A schedule that the page cannot describe with certainty shows as stored. A card shows the failure of the task's newest listed run, or else the stored error, cut after two lines with the full text in its tooltip. An unfinished broad verification shows that it resumes by itself. The dashboard's on/off switch and settings button are not here. The `evaluate-smart-notes` task is left out when the user file sets `smart_notes.enabled` to false.
+
+**Run History** lists the last 50 runs, newest first: start, task, status, duration, output, tokens in and out (with the cache counts in the tooltip), backlog, changed memories, and detail (the progress, the skip reason, or the failure). The table scrolls sideways on a narrow page. Selecting a run that changed memories shows the written, merged, and archived ones with their categories. They are read once, and **Retry** reads them again after a failure. Older runs recorded only counts; as in the dashboard, the memories listed for them are those that changed while the run ran.
+
+The history shows **Loading dream history...** and then **No dream runs yet** when there is none. **No dreamer activity** appears when the project has no task, no run was found, and no lease or earlier run is recorded. A list, a schedule, or a value that could not be read is shown as unavailable or **—**, never as empty or zero, and a shortened list says so.
+
+Differences from dashboard v0.21.7: there is no editing, and a value that the dashboard would leave blank or cannot show is marked as unavailable.
+
+The dashboard has a State, Lease, and Last Run banner only on its view of all projects, which v0.21.7 no longer opens, so this page does not show it.
+
+Leaving the tab or the project removes what was read from the page, and the next visit reads it again. **Refresh** reads the tasks, the runs, and the open run again.
 
 ## Cache
 
@@ -172,6 +188,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Session list | every session row of both OpenCode stores; 50 per page. |
 | Messages | pages of 50, 500 characters each. |
 | Compartments, facts, notes | pages of 100, at most 2,000 of each; 16,000 characters per text. |
+| Dreamer | the last 50 runs, 100 tasks per run, and 4,000 characters per error or progress text; 500 memories per group of changes. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |
@@ -180,7 +197,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 
 ## Credential redaction
 
-The service removes credentials from every text before it sends it to the page: memory and directive text, session titles, configuration strings, and log messages. Search looks only at the redacted text.
+The service removes credentials from every text before it sends it to the page: memory and directive text, session titles, Dreamer errors and progress, configuration strings, and log messages. Search looks only at the redacted text.
 
 `service/redaction.ts` ports the rules that Magic Context applies when it writes its log, and adds these:
 

@@ -4,6 +4,7 @@ import type { Locale } from '../command-view.js';
 import { cacheCopy } from './copy-cache.js';
 import { configCopy } from './copy-config.js';
 import { directivesCopy } from './copy-directives.js';
+import { dreamerCopy } from './copy-dreamer.js';
 import { logsCopy } from './copy-logs.js';
 import { memoriesCopy } from './copy-memories.js';
 import { projectsCopy } from './copy-projects.js';
@@ -11,7 +12,7 @@ import { sessionsCopy } from './copy-sessions.js';
 import { sharedCopy } from './copy-shared.js';
 import { workspacesCopy } from './copy-workspaces.js';
 
-const join = (locale: Locale) => ({ ...sharedCopy[locale], ...projectsCopy[locale], ...sessionsCopy[locale], ...cacheCopy[locale], ...directivesCopy[locale], ...configCopy[locale], ...logsCopy[locale], ...workspacesCopy[locale], ...memoriesCopy[locale] });
+const join = (locale: Locale) => ({ ...sharedCopy[locale], ...projectsCopy[locale], ...sessionsCopy[locale], ...cacheCopy[locale], ...directivesCopy[locale], ...configCopy[locale], ...logsCopy[locale], ...workspacesCopy[locale], ...memoriesCopy[locale], ...dreamerCopy[locale] });
 
 export type Copy = ReturnType<typeof join>;
 

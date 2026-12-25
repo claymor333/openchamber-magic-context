@@ -4,6 +4,7 @@ import { projectsView } from '../dashboard/controller-projects.js';
 import { cacheCopy } from '../dashboard/copy-cache.js';
 import { configCopy } from '../dashboard/copy-config.js';
 import { directivesCopy } from '../dashboard/copy-directives.js';
+import { dreamerCopy } from '../dashboard/copy-dreamer.js';
 import { logsCopy } from '../dashboard/copy-logs.js';
 import { memoriesCopy } from '../dashboard/copy-memories.js';
 import { projectsCopy } from '../dashboard/copy-projects.js';
@@ -27,7 +28,7 @@ describe('dashboard project page', () => {
     assert.equal(view.byClass('project-detail-title')[0]!.getAttribute('title'), '/work/alpha');
     assert.match(view.text(), /OC OC2/);
     assert.match(view.text(), /🗂 team/);
-    assert.deepEqual(view.byClass('project-tab').map((tab) => tab.textContent), ['Sessions', 'Memories']);
+    assert.deepEqual(view.byClass('project-tab').map((tab) => tab.textContent), ['Sessions', 'Memories', 'Dreamer']);
     assert.deepEqual(view.asked(), [{ path: '/dashboard/sessions', query: { project: 'git:abc1234', offset: '0' } }]);
     assert.equal(view.view.resources().length, 1);
   });
@@ -162,7 +163,7 @@ describe('dashboard project page', () => {
 
   // Two files with one key would overwrite each other's text without a type error.
   test('gives every text its own key', () => {
-    const files = [sharedCopy, projectsCopy, sessionsCopy, cacheCopy, directivesCopy, configCopy, logsCopy, memoriesCopy];
+    const files = [sharedCopy, projectsCopy, sessionsCopy, cacheCopy, directivesCopy, configCopy, logsCopy, memoriesCopy, dreamerCopy];
     const keys = files.flatMap((file) => Object.keys(file.en));
     assert.deepEqual(keys.filter((key, index) => keys.indexOf(key) !== index), []);
   });
