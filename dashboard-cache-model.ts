@@ -1,5 +1,6 @@
 // Pure rules of the Cache view, used by the service for the card figures and by the page for the
 // turn list and timeline. They follow the Magic Context dashboard v0.20.0.
+// MIT License, Copyright (c) 2025 Ufuk Altinok. See THIRD_PARTY_NOTICES.md.
 import type { CacheEvent, Severity } from './dashboard-shared.js';
 
 export const prompt = (event: Pick<CacheEvent, 'input' | 'read' | 'write'>): number => event.input + event.read + event.write;
@@ -79,10 +80,11 @@ export const contextFill = (events: CacheEvent[]): { prompt: number; limit: numb
   return latest ? { prompt: prompt(latest), limit: latest.limit, ratio: prompt(latest) / latest.limit } : null;
 };
 
-/** The newest model, and how many other models the loaded steps used. */
-export const modelSummary = (events: CacheEvent[]): { model: string; provider: string | null; others: number } | null => {
-  const latest = [...events].reverse().find((event) => event.model);
+/** The newest model, and the other models the loaded steps used. */
+export const modelSummary = (events: CacheEvent[]): { model: string; provider: string | null; others: number; all: string[] } | null => {
+  const newestFirst = [...events].reverse().filter((event) => event.model);
+  const latest = newestFirst[0];
   if (!latest?.model) return null;
-  const all = new Set(events.filter((event) => event.model).map((event) => `${event.provider}/${event.model}`));
-  return { model: latest.model, provider: latest.provider, others: all.size - 1 };
+  const all = [...new Set(newestFirst.map((event) => event.provider ? `${event.provider}/${event.model}` : event.model!))];
+  return { model: latest.model, provider: latest.provider, others: all.length - 1, all };
 };

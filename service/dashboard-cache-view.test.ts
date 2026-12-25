@@ -1,0 +1,208 @@
+// The Cache view shows what the Magic Context dashboard v0.20.0 shows: its rows, rules, labels and formats.
+import assert from 'node:assert/strict';
+import { beforeEach, describe, test } from 'node:test';
+import { cardsFitting, formatDateTime, formatTokensShort } from '../dashboard/cache-format.js';
+import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns } from '../dashboard/view-cache.js';
+import type { CacheCard, CacheEvent } from '../dashboard-shared.js';
+import { FakeElement, installFakeDocument } from './fake-dom.js';
+
+beforeEach(() => installFakeDocument());
+
+const fake = (element: HTMLElement) => element as unknown as FakeElement;
+const at = new Date(2026, 11, 25, 17, 20).getTime();
+
+const event = (id: string, extra: Partial<CacheEvent> = {}): CacheEvent => ({
+  id, time: at, input: 2, read: 255_961, write: 1_345, hit: 1, severity: 'stable', cause: null, turn: id, limit: 872_000, estimated: false, drop: false,
+  provider: 'anthropic', model: 'model-a', ...extra,
+});
+const card = (id: string, extra: Partial<CacheCard> = {}): CacheCard => ({
+  id, harness: 'opencode2', title: `<i>${id}</i>`, subagent: false, lastActivity: null, events: 139, busts: 13, ratio: 0.915, neutral: false, ...extra,
+});
+
+const byClass = (element: FakeElement, name: string) => element.findAll((node) => node.className.split(' ').includes(name));
+const texts = (element: FakeElement, name: string) => byClass(element, name).map((node) => node.text);
+const nothing = () => undefined;
+const toolbarHandlers = { limit: nothing, harness: nothing, unmanaged: nothing, subagents: nothing, pause: nothing };
+const toolbarState = { limit: 200, harness: '' as const, unmanaged: false, subagents: false, paused: false };
+
+describe('cache view formats', () => {
+  test('writes times as month, day and 24-hour clock', () => {
+    assert.equal(formatDateTime(at, 'en'), 'Dec 25 17:20');
+    assert.equal(formatDateTime(new Date(2026, 0, 5, 9, 4).getTime(), 'en'), 'Jan 5 09:04');
+    assert.match(formatDateTime(at, 'de'), /17:20/);
+  });
+
+  test('writes token counts short', () => {
+    assert.deepEqual([0, 999, 1_000, 256_600, 872_000, 1_000_000, 1_500_000, 12_000_000].map(formatTokensShort),
+      ['0', '999', '1k', '257k', '872k', '1M', '1.5M', '12M']);
+  });
+
+  test('fits as many cards as the dashboard does, and all of them on a narrow page', () => {
+    assert.deepEqual([1_700, 1_684, 1_683, 940, 600, 2_500].map(cardsFitting), [9, 9, 8, 5, 3, 10]);
+    assert.equal(cardsFitting(360), 10);
+    assert.equal(cardsFitting(0), 10);
+  });
+});
+
+describe('cache view toolbar', () => {
+  test('has the dashboard controls in its order, with OpenCode generations as the only harnesses', () => {
+    const view = fake(renderCacheToolbar(toolbarState, 'en', toolbarHandlers));
+    assert.equal(view.find((node) => node.tagName === 'h1')?.textContent, 'Cache Diagnostics');
+    const [recent, harness] = byClass(view, 'fsel');
+    // The dashboard draws its own picker: a button that shows the choice, and a list under it.
+    assert.equal(byClass(recent!, 'fsel-trigger')[0]!.text, 'Recent: 200 ▾');
+    assert.equal(byClass(harness!, 'fsel-trigger')[0]!.text, 'Harness: All ▾');
+    assert.deepEqual(byClass(recent!, 'fsel-option').map((option) => option.textContent), ['Recent: 200', 'Recent: 400', 'Recent: 600', 'Recent: 800', 'Recent: 1000']);
+    assert.deepEqual(byClass(harness!, 'fsel-option').map((option) => option.textContent), ['Harness: All', 'OpenCode', 'OpenCode 2']);
+    assert.deepEqual(byClass(view, 'toggle-chip').map((node) => node.text), ['Show unmanaged', 'Show subagents']);
+    assert.equal(byClass(view, 'toolbar-btn')[0]!.text, 'Pause');
+    assert.match(view.text, /Live/);
+    assert.match(fake(renderCacheToolbar({ ...toolbarState, paused: true }, 'en', toolbarHandlers)).text, /Paused.*Resume/);
+  });
+
+  test('opens a picker from its button and closes it with Escape or a choice', () => {
+    const view = fake(renderCacheToolbar(toolbarState, 'en', toolbarHandlers));
+    const picker = byClass(view, 'fsel')[0]!;
+    const trigger = byClass(picker, 'fsel-trigger')[0]!;
+    const list = byClass(picker, 'fsel-dropdown')[0]!;
+    assert.deepEqual([list.hidden, trigger.getAttribute('aria-expanded')], [true, 'false']);
+    trigger.emit('click');
+    assert.deepEqual([list.hidden, trigger.getAttribute('aria-expanded')], [false, 'true']);
+    picker.emit('keydown', { key: 'Escape', preventDefault: () => undefined });
+    assert.deepEqual([list.hidden, trigger.getAttribute('aria-expanded')], [true, 'false']);
+    trigger.emit('click');
+    byClass(picker, 'fsel-option')[1]!.emit('click');
+    assert.equal(list.hidden, true);
+  });
+
+  test('reports each change', () => {
+    const seen: unknown[] = [];
+    const view = fake(renderCacheToolbar(toolbarState, 'en', {
+      limit: (value) => seen.push(value), harness: (value) => seen.push(value), unmanaged: () => seen.push('unmanaged'),
+      subagents: () => seen.push('subagents'), pause: () => seen.push('pause'),
+    }));
+    const [recent, harness] = byClass(view, 'fsel');
+    byClass(recent!, 'fsel-option')[2]!.emit('click');
+    byClass(harness!, 'fsel-option')[2]!.emit('click');
+    for (const node of [...byClass(view, 'toggle-chip'), ...byClass(view, 'toolbar-btn')]) node.emit('click');
+    assert.deepEqual(seen, [600, 'opencode2', 'unmanaged', 'subagents', 'pause']);
+  });
+});
+
+describe('cache session cards', () => {
+  // The dashboard filters only Claude Code, Codex and Broca sessions by whether Magic Context manages them.
+  test('list OpenCode sessions whether Show unmanaged is on or off', () => {
+    for (const unmanaged of [false, true]) {
+      const toolbar = fake(renderCacheToolbar({ ...toolbarState, unmanaged }, 'en', toolbarHandlers));
+      assert.equal(toolbar.find((node) => node.getAttribute('data-focus') === 'cache-unmanaged')?.getAttribute('aria-pressed'), String(unmanaged));
+    }
+    assert.equal(byClass(fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode' })], 'ses_a', 'en', nothing)), 'cache-card').length, 2);
+  });
+
+  test('show the badge before the ID, and events and busts on one line', () => {
+    let chosen = '';
+    const view = fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode', ratio: null, busts: 1, events: 1 })], 'ses_a', 'en', (id) => { chosen = id; }));
+    assert.equal(view.find((node) => node.className === 'section-eyebrow')?.textContent, 'Recent sessions');
+    const [first, second] = byClass(view, 'cache-card');
+    assert.equal(first!.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(byClass(first!, 'cache-card-meta')[0]!.children.map((node) => node.textContent), ['OC2', 'ses_a']);
+    assert.equal(byClass(first!, 'cache-card-figure')[0]!.textContent, '91.5%');
+    assert.equal(byClass(first!, 'cache-card-foot')[0]!.text, '139 events 13 busts');
+    assert.equal(byClass(second!, 'cache-card-foot')[0]!.text, '1 event no cache reads 1 bust');
+    assert.equal(byClass(second!, 'pill')[0]!.textContent, 'OC');
+    assert.equal(byClass(first!, 'cache-card-name')[0]!.textContent, '<i>ses_a</i>');
+    second!.emit('click');
+    assert.equal(chosen, 'ses_b');
+  });
+});
+
+describe('cache hit timeline', () => {
+  const session = { id: 'ses_a', title: 'Title', harness: 'opencode2' as const };
+  const events = [
+    event('m1', { read: 0, input: 42_000, write: 0, severity: 'info', cause: 'first_message' }),
+    event('m2', { read: 40_000, input: 0, write: 290_000, severity: 'bust', cause: 'unattributed' }),
+    event('m3', { read: 222_518, input: 2, write: 2_119, drop: true, cause: 'execute' }),
+  ];
+  const draw = (list = events, step = '') => fake(renderChart(session, list, step, 'en', nothing));
+
+  test('has a token axis that covers the prompts, and names the window above it', () => {
+    const view = draw();
+    assert.deepEqual(byClass(view, 'ctx-axis')[0]!.children.map((node) => node.textContent), ['400k', '200k', '0']);
+    assert.equal(byClass(view, 'ctx-segment-caption')[0]!.text, '872k window ↑');
+    assert.equal(byClass(view, 'ctx-gridline').length, 3);
+    assert.equal(byClass(view, 'ctx-window-line').length, 0);
+    assert.equal(byClass(draw([event('m1', { read: 700_000 })]), 'ctx-window-line').length, 1);
+  });
+
+  test('has the header of the dashboard: badge, title, ID, model, steps and context', () => {
+    const view = draw();
+    assert.equal(view.find((node) => node.className === 'section-eyebrow')?.textContent, 'Cache hit timeline');
+    assert.equal(byClass(view, 'cache-chart-title')[0]!.text, 'OC2 Title ses_a');
+    assert.equal(byClass(view, 'cache-chart-sub')[0]!.text, 'anthropic · model-a');
+    assert.equal(byClass(view, 'cache-chart-steps')[0]!.text, '3 steps');
+    assert.equal(byClass(view, 'context-fill')[0]!.text, 'Context 225k of 872k 26%');
+    assert.deepEqual(texts(view, 'ctx-legend-item'), ['Cached', 'Uncached', 'Bust', 'Context reclaimed']);
+  });
+
+  test('marks busts and reclaimed context, and says both in the tooltip', () => {
+    const view = draw();
+    const bars = byClass(view, 'ctx-bar');
+    assert.equal(byClass(view, 'ctx-bust-mark').length, 1);
+    assert.equal(byClass(view, 'ctx-drop-line').length, 1);
+    assert.ok(bars[1]!.className.includes('bust'));
+    assert.equal(bars[2]!.getAttribute('title'), [
+      'Dec 25 17:20', 'STABLE', 'Prompt: 224,639 / 872,000 (25.8% of window)', 'Cached: 222,518 (99% of prompt)', 'Uncached: 2,121', 'Cache writes: 2,119',
+      '⬇ MC reclaimed context — Execute pass (reclaimed tool output)', '(click → jump to step in list)',
+    ].join('\n'));
+    assert.equal(bars[0]!.getAttribute('title')!.split('\n')[1], 'COLD START');
+  });
+
+  test('keeps one tab stop, moved by the arrow keys, and shows the clicked step', () => {
+    let shown = '';
+    const view = fake(renderChart(session, events, 'm1', 'en', (step) => { shown = step.id; }));
+    const bars = byClass(view, 'ctx-bar');
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('tabindex')), ['0', '-1', '-1']);
+    assert.ok(bars[0]!.className.includes('selected'));
+    bars[1]!.emit('click');
+    assert.equal(shown, 'm2');
+  });
+});
+
+describe('turns table', () => {
+  const state = { expanded: new Set<string>(), step: '' };
+  const draw = (events: CacheEvent[], extra: Partial<typeof state> = {}, locale: 'en' | 'de' = 'en') => fake(renderTurns(events, { ...state, ...extra }, locale, nothing));
+
+  test('has one row per turn, newest first, with right-aligned figures', () => {
+    const view = draw([event('m1', { write: 1_425, read: 245_300, input: 2 }), event('m2')]);
+    assert.equal(view.find((node) => node.className === 'section-eyebrow')?.textContent, 'Turns');
+    assert.deepEqual(byClass(view, 'cache-turns-head')[0]!.children.map((node) => [node.textContent, node.className]),
+      [['Time', ''], ['Status', ''], ['Cache hit', 'num'], ['Prompt', 'num'], ['Cached', 'num'], ['New', 'num'], ['Steps', 'cache-cell-steps-head']]);
+    const rows = byClass(view, 'cache-turn-main');
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[0]!.children.map((node) => node.text), ['Dec 25 17:20', 'Stable', '100.0%', '257,308', '255,961', '1,345', '']);
+    assert.equal(rows[0]!.tagName, 'div');
+  });
+
+  test('opens a turn with several steps, and colours a bust and its cause', () => {
+    const events = [
+      event('m1', { turn: 't1', severity: 'bust', hit: 0.4, cause: 'a_reason_added_later' }),
+      event('m2', { turn: 't1', write: 100 }),
+      event('m3', { severity: 'full_bust', hit: 0, read: 0, cause: 'transform_failed' }),
+    ];
+    const closed = draw(events);
+    const turn = closed.find((node) => node.getAttribute('aria-expanded') !== null)!;
+    assert.equal(turn.getAttribute('aria-expanded'), 'false');
+    assert.match(turn.text, /Bust.*2 steps/);
+    assert.equal(byClass(closed, 'cache-step-row').length, 0);
+    assert.deepEqual(byClass(closed, 'cache-turn').map((node) => node.className), ['cache-turn tone-red', 'cache-turn tone-red']);
+    assert.deepEqual(byClass(closed, 'cache-turn-cause').map((node) => [node.textContent, node.className.includes('red')]),
+      [['Cause: Magic Context transform failed open', true], ['Cause: a_reason_added_later', false]]);
+    assert.deepEqual(byClass(closed, 'pill').map((node) => [node.textContent, node.className]), [['Full bust', 'pill red'], ['Bust', 'pill red']]);
+    const open = draw(events, { expanded: new Set(['t1']), step: 'm1' }, 'de');
+    assert.deepEqual(byClass(open, 'cache-step-row').map((node) => [node.getAttribute('data-step'), node.className.includes('selected')]), [['m2', false], ['m1', true]]);
+  });
+
+  test('says that no cache events were found', () => {
+    assert.match(draw([]).text, /No cache events found Cache data is read from OpenCode sessions/);
+  });
+});

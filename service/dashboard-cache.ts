@@ -1,3 +1,4 @@
+// MIT License, Copyright (c) 2025 Ufuk Altinok, for the ported rules. See THIRD_PARTY_NOTICES.md.
 // The Cache view: recent OpenCode sessions and the cache health of their model requests. The rules
 // follow the Magic Context dashboard v0.20.0 (src-tauri/src/db.rs). From message rows only IDs,
 // times, and token, model and finish fields are read.
@@ -215,7 +216,6 @@ export const readCacheSessions = async (paths: CachePaths, subagents: boolean, w
       sessions.push({
         id: candidate.id,
         harness: candidate.store.harness,
-        managed: true,
         title: redactSecretText(candidate.title),
         subagent: candidate.subagent,
         // OpenCode stores milliseconds.

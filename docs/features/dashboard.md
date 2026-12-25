@@ -28,9 +28,13 @@ Only OpenCode sessions are read. Claude Code, Codex, and Pi sessions are not.
 
 ## Cache
 
-Cards show the 10 OpenCode sessions with the newest activity that made at least one model request. Archived sessions are left out. Subagent sessions are left out until **Show subagents** is on. The sessions route can also list one OpenCode generation only. A card shows the session title and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+The view looks and behaves like the Cache Diagnostics page of the Magic Context dashboard v0.20.0. It uses the dashboard's dark colors when OpenChamber is dark and its light colors when it is light. These colors apply to this view only. It uses the full page width, and the page header takes less room above it.
 
-The selected session shows its newest model, the context use against the context window, a timeline with one bar per model request, and the list of turns. **Recent steps** sets how many of the newest requests are loaded: 200, 400, 600, 800, or 1,000. Selecting a bar shows its turn in the list. The arrow, Home, and End keys move between bars.
+From top to bottom: the title **Cache Diagnostics** with the controls, **Recent sessions**, **Cache hit timeline**, and **Turns**. The controls are **Recent: 200** to **Recent: 1000**, **Harness: All**, **Show unmanaged**, **Show subagents**, the **Live** state, and **Pause**.
+
+**Recent sessions** shows one row of cards: as many as fit at 180 px each, from 1 to 10. A narrow page shows 10 cards and scrolls them sideways. The cards are the OpenCode sessions with the newest activity that made at least one model request. Archived sessions are left out. Subagent sessions are left out until **Show subagents** is on. **Harness** limits the list to OpenCode or OpenCode 2. **Show unmanaged** follows the dashboard rule, which only filters sessions of Claude Code, Codex, and Broca. This page does not read those, so the control changes nothing here. A card shows the session title, the harness badge and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+
+The selected session shows its newest model, the context use against the context window, a timeline with one bar per model request, and the list of turns. **Recent** sets how many of the newest requests are loaded: 200, 400, 600, 800, or 1,000. A bar's tooltip shows its time, state, and token counts. Selecting a bar shows its turn in the list. The arrow, Home, and End keys move between bars.
 
 The rules are those of the Magic Context dashboard v0.20.0:
 
@@ -44,6 +48,19 @@ The rules are those of the Magic Context dashboard v0.20.0:
 - On OpenCode 1 a turn starts at a user message. The turn row shows the figures of its last step, the new tokens of all its steps, and the status of its worst step. On OpenCode 2 every step has its own row, as in the dashboard.
 
 A turn that began before the loaded steps shows only its loaded steps. Dashboard v0.20.0 reads no parent message and no finish reason from OpenCode 2 for this list, so this page does not group OpenCode 2 steps either.
+
+Times are shown as `Dec 25 17:20`, on a 24-hour clock.
+
+Differences from the dashboard:
+
+- Only OpenCode sessions are listed. The dashboard also lists Claude Code, Codex, and Pi.
+- The tabs, the status line, and **Refresh** of this page stay above the view. There is no left menu, theme switch, or Workspaces entry, and no status bar under the view.
+- Credentials in session titles are hidden.
+- A notice above the view says when the shown data is old or could not be read.
+- Below 600 px, which the dashboard does not support, the controls wrap, the cards scroll sideways, a turn takes two lines, and the whole view scrolls.
+- The other 11 languages translate the dashboard's English texts.
+
+Layout, styles, labels, icons, formats, and rules are copied from the dashboard, which has the MIT license. See [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
 
 ## Config
 

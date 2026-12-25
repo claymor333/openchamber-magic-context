@@ -223,10 +223,10 @@ describe('cache session list', () => {
     data.insert('openCode', 'message', { id: 'm1', session_id: 'v1', time_created: 1, data: JSON.stringify({ role: 'assistant', tokens: { total: 5, input: 5, cache: { read: 0, write: 0 } } }) });
     data.session('two', { updated: 20 });
     data.step('two', { read: 10 });
-    const shown = async (only: 'opencode' | 'opencode2' | null) => (await data.list(false, only)).sessions.map((session) => [session.id, session.harness, session.managed]);
-    assert.deepEqual(await shown(null), [['two', 'opencode2', true], ['v1', 'opencode', true]]);
-    assert.deepEqual(await shown('opencode'), [['v1', 'opencode', true]]);
-    assert.deepEqual(await shown('opencode2'), [['two', 'opencode2', true]]);
+    const shown = async (only: 'opencode' | 'opencode2' | null) => (await data.list(false, only)).sessions.map((session) => [session.id, session.harness]);
+    assert.deepEqual(await shown(null), [['two', 'opencode2'], ['v1', 'opencode']]);
+    assert.deepEqual(await shown('opencode'), [['v1', 'opencode']]);
+    assert.deepEqual(await shown('opencode2'), [['two', 'opencode2']]);
     data.close();
   });
 

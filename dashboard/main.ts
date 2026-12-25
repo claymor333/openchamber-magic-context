@@ -7,7 +7,8 @@ import { copy } from './copy.js';
 import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus } from './dom.js';
 import { createResource, type Resource } from './resource.js';
 import { renderConfigFile, renderConfigProjects } from './view-config.js';
-import { renderCacheCards, renderSession, sessionTitle } from './view-cache.js';
+import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns, type CacheHarness, type ChartSession } from './view-cache.js';
+import { cardsFitting } from './cache-format.js';
 import { renderDirectives, type DirectiveFilter } from './view-directives.js';
 import { filterLogs, logCaption, mergeLogs, readPlace, renderLogEntries, showPlace, type LogFilter, type Place } from './view-logs.js';
 import { renderProjects } from './view-projects.js';
@@ -42,18 +43,30 @@ const projectsView = (): View => {
 
 const cacheView = (): View => {
   let selected = '';
+  // The selected card stays named when newer sessions push it out of the list.
+  let shown: ChartSession = { id: '', title: '', harness: 'opencode2' };
   let expanded = new Set<string>();
   let step = '';
   let limit = 200;
+  let harness: CacheHarness = '';
+  // The dashboard lists unmanaged sessions of other tools only. Every OpenCode session is managed.
+  let unmanaged = false;
   let subagents = false;
   let paused = false;
-  let drawn = '';
-  const element = node('div', 'mc-view');
-  const cards = node('div', 'mc-view');
-  const session = node('div', 'mc-view');
+  // After a filter change, the selection moves when the new list no longer holds it.
+  let refiltered = false;
+  let fits = 0;
+  const drawn = new Map<HTMLElement, string>();
+  const element = node('div', 'mcd');
+  const toolbar = node('div');
+  const cards = node('div');
+  const chart = node('div');
+  const turns = node('div', 'scroll-area');
+  turns.setAttribute('data-scroll', 'turns');
+  element.append(toolbar, cards, chart, turns);
 
   const sessions = createResource(
-    () => get('/dashboard/cache/sessions', { limit: String(limit), ...subagents ? { subagents: '1' } : {} }),
+    () => get('/dashboard/cache/sessions', { limit: String(limit), ...subagents ? { subagents: '1' } : {}, ...harness ? { harness } : {} }),
     (body) => parseDto(cacheSessionsSchema, body),
     () => onSessions(),
   );
@@ -73,84 +86,90 @@ const cacheView = (): View => {
     if (selected) void events.reload();
   };
   const onSessions = (): void => {
-    const first = (sessions.data as CacheSessions | null)?.sessions[0]?.id;
-    if (!selected && first) select(first);
-    else renderActive();
-  };
-  const reloadAll = (): void => {
-    events.reset();
+    const list = (sessions.data as CacheSessions | null)?.sessions;
+    if (list && !sessions.loading) {
+      const top = (list.find((card) => !card.subagent) ?? list[0])?.id ?? '';
+      const gone = refiltered && !list.some((card) => card.id === selected);
+      refiltered = false;
+      if (!selected || gone) return select(top);
+    }
     renderActive();
-    void loadView(view);
+  };
+  const refilter = (): void => {
+    refiltered = true;
+    sessions.reset();
+    renderActive();
+    void sessions.reload();
   };
 
-  const subagentToggle = button('mc-choice', '', 'cache-subagents', () => {
-    subagents = !subagents;
-    selected = '';
-    sessions.reset();
-    reloadAll();
-  });
-  const pause = button('mc-choice', '', 'cache-pause', () => {
-    paused = !paused;
-    renderActive();
-  });
-  const windowSelect = node('select', 'mc-input mc-select') as HTMLSelectElement;
-  windowSelect.addEventListener('change', () => {
-    limit = Number(windowSelect.value);
-    sessions.reset();
-    reloadAll();
-  });
-  element.append(append(node('div', 'mc-toolbar'), subagentToggle, windowSelect, pause), cards, session);
+  const handlers = {
+    limit: (next: number) => {
+      limit = next;
+      sessions.reset();
+      events.reset();
+      renderActive();
+      void loadView(view);
+    },
+    harness: (next: CacheHarness) => { harness = next; refilter(); },
+    unmanaged: () => { unmanaged = !unmanaged; renderActive(); },
+    subagents: () => { subagents = !subagents; refilter(); },
+    pause: () => {
+      paused = !paused;
+      renderActive();
+    },
+  };
 
   const show = (event: CacheEvent): void => {
     step = event.id;
     expanded = new Set(expanded).add(event.turn);
     renderActive();
-    const target = session.querySelector<HTMLElement>(`[data-step="${CSS.escape(event.id)}"]`)
-      ?? session.querySelector<HTMLElement>(`[data-turn="${CSS.escape(event.turn)}"]`);
+    const target = turns.querySelector<HTMLElement>(`[data-step="${CSS.escape(event.id)}"]`)
+      ?? turns.querySelector<HTMLElement>(`[data-turn="${CSS.escape(event.turn)}"]`);
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
+  const toggle = (turn: string): void => {
+    expanded = new Set(expanded);
+    if (!expanded.delete(turn)) expanded.add(turn);
+    renderActive();
+  };
 
-  /** Replaces a part and keeps how far its rows were scrolled. A timeline at its newest end stays there. */
-  const redraw = (part: HTMLElement, child: HTMLElement): void => {
+  /**
+   * Redraws a part only when what it shows changed, so that a read each second does not close a
+   * menu or a tooltip. Sideways scrolling is kept, and a timeline at its newest end stays there.
+   */
+  const redraw = (part: HTMLElement, signature: unknown, child: () => HTMLElement): void => {
+    const next = JSON.stringify([locale, signature]);
+    if (drawn.get(part) === next) return;
+    drawn.set(part, next);
     const before = part.querySelector<HTMLElement>('[data-scroll]');
     const left = before && before.scrollLeft + before.clientWidth < before.scrollWidth - 2 ? before.scrollLeft : null;
-    replaceKeepingFocus(part, child);
+    replaceKeepingFocus(part, child());
     const after = part.querySelector<HTMLElement>('[data-scroll]');
     if (after) after.scrollLeft = left ?? (after.getAttribute('data-scroll') === 'timeline' ? after.scrollWidth : 0);
   };
 
   const render = (): void => {
-    const t = copy[locale];
-    subagentToggle.textContent = t.showSubagents;
-    subagentToggle.setAttribute('aria-pressed', String(subagents));
-    pause.textContent = paused ? t.resume : t.pause;
-    if (windowSelect.getAttribute('data-locale') !== locale) {
-      windowSelect.setAttribute('data-locale', locale);
-      windowSelect.setAttribute('aria-label', fill(t.recentWindow, { count: '' }).replace(/[:：]\s*$/, ''));
-      windowSelect.replaceChildren(...[200, 400, 600, 800, 1000].map((count) => {
-        const option = node('option', '', fill(t.recentWindow, { count: new Intl.NumberFormat(locale).format(count) })) as HTMLOptionElement;
-        option.value = String(count);
-        return option;
-      }));
-      windowSelect.value = String(limit);
-    }
     const list = (sessions.data as CacheSessions | null)?.sessions;
     const loaded = (events.data as CacheEvents | null)?.events;
-    // The page reads every few seconds. It redraws only when something changed, so reading is not disturbed.
-    const signature = JSON.stringify([locale, selected, [...expanded], step, list ?? null, loaded ?? null]);
-    if (signature === drawn) return;
-    drawn = signature;
-    redraw(cards, list ? renderCacheCards(list, selected, locale, select) : node('div'));
-    redraw(session, loaded ? renderSession(sessionTitle(list, selected), loaded, { selected, expanded, step }, locale, {
-      select,
-      toggle: (turn) => {
-        expanded = new Set(expanded);
-        if (!expanded.delete(turn)) expanded.add(turn);
-        renderActive();
-      },
-      show,
-    }) : node('div'));
+    const card = list?.find((candidate) => candidate.id === selected);
+    if (card) shown = { id: card.id, title: card.title, harness: card.harness };
+    else if (shown.id !== selected) shown = { ...shown, id: selected, title: '' };
+    const state = { limit, harness, unmanaged, subagents, paused };
+    redraw(toolbar, state, () => renderCacheToolbar(state, locale, handlers));
+    const count = cardsFitting(fits);
+    redraw(cards, [list, selected, count], () => renderCacheCards(list?.slice(0, count) ?? [], selected, locale, select));
+    redraw(chart, [shown, loaded, step], () => renderChart(shown, loaded ?? [], step, locale, show));
+    redraw(turns, [loaded, [...expanded], step, Boolean(list), events.loading && !loaded], () =>
+      !loaded && (events.loading || sessions.loading) ? node('div', 'empty-state', copy[locale].loadingEvents)
+        : renderTurns(loaded ?? [], { expanded, step }, locale, toggle));
   };
+
+  new ResizeObserver(([entry]) => {
+    const width = Math.round(entry!.contentRect.width);
+    if (width === fits || !width) return;
+    fits = width;
+    renderActive();
+  }).observe(cards);
 
   const view: View = {
     id: 'cache',
@@ -344,6 +363,9 @@ const statusLine = node('div', 'mc-statusline');
 const notice = node('div', 'mc-notice');
 notice.setAttribute('role', 'status');
 const content = node('main', 'mc-content');
+// The Cache view puts these on one line each, to leave its room to the dashboard layout.
+const top = append(node('div', 'mc-top'), header, tabsRoot);
+const info = append(node('div', 'mc-info'), statusLine, notice);
 let tabs: ReturnType<typeof mountTabs> | null = null;
 
 const renderHeader = (): void => {
@@ -404,6 +426,7 @@ const load = async (): Promise<void> => {
 const open = (id: string): void => {
   active = views.find((view) => view.id === id) ?? active;
   content.replaceChildren(active.element);
+  document.documentElement.setAttribute('data-view', active.id);
   renderHeader();
   renderActive();
   void load();
@@ -425,6 +448,8 @@ const start = (): void => {
 let initialized = false;
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
+  // The Cache view has the dashboard's own dark and light colours.
+  document.documentElement.setAttribute('data-theme', context.theme.mode);
   const next = localeFor(context.locale);
   const localeChanged = next !== locale;
   locale = next;
@@ -438,7 +463,7 @@ host.onReady((context) => {
     return;
   }
   initialized = true;
-  root.replaceChildren(header, tabsRoot, statusLine, notice, content);
+  root.replaceChildren(top, info, content);
   open(active.id);
   start();
 });

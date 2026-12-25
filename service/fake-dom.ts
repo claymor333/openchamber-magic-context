@@ -4,6 +4,7 @@ export class FakeElement {
   className = '';
   textContent = '';
   value = '';
+  hidden = false;
   children: FakeElement[] = [];
   attributes = new Map<string, string>();
   listeners = new Map<string, Array<(event: unknown) => void>>();
@@ -27,6 +28,16 @@ export class FakeElement {
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
+  }
+
+  focus(): void {}
+
+  contains(element: unknown): boolean {
+    return this.findAll((candidate) => candidate === element).length > 0;
+  }
+
+  querySelectorAll(): FakeElement[] {
+    return [];
   }
 
   addEventListener(type: string, listener: (event: unknown) => void): void {

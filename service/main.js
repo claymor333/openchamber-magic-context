@@ -4015,7 +4015,6 @@ var readCacheSessions = async (paths, subagents, window2, harness = null, now = 
       sessions.push({
         id: candidate.id,
         harness: candidate.store.harness,
-        managed: true,
         title: redactSecretText(candidate.title),
         subagent: candidate.subagent,
         lastActivity: candidate.activity > 0 ? new Date(candidate.activity).toISOString() : null,
