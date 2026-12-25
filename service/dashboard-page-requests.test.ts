@@ -192,6 +192,44 @@ describe('dashboard page requests', () => {
     assert.match(page.text(), /\/work\/one\/magic-context\.jsonc/);
   });
 
+  test('reads the steps of the Cache view after Resume when a waiting read of them was not sent', async () => {
+    const page = await openPage();
+    const steps = (lastActivity: string) => ({
+      ...envelope, sessions: [{ id: 'a', harness: 'opencode2', title: 'A session', subagent: false, lastActivity, events: 1, busts: 0, ratio: null, neutral: true }],
+    });
+    page.answers['/dashboard/cache/sessions'] = steps('first');
+    await page.start();
+    // Three reads of other views stay open, which leaves one place.
+    for (const path of ['/dashboard/directives', '/dashboard/logs', '/dashboard/config']) page.held.add(path);
+    await page.open('directives');
+    await page.open('logs');
+    await page.open('config');
+    await page.open('cache');
+    page.focus(true);
+    await page.wait(2_000);
+    // The session moved. The timed read of the list takes the last place.
+    page.answers['/dashboard/cache/sessions'] = steps('second');
+    page.held.add('/dashboard/cache/sessions');
+    await page.wait(1_000);
+    // Pause, and a return to the page, which asks for the status line only.
+    await page.click('cache-pause');
+    page.held.add('/dashboard/status');
+    await page.visible(false);
+    await page.visible(true);
+    page.requests();
+    // The list arrives, the status line takes its place, and the read of the steps has to wait.
+    await page.step('/dashboard/cache/sessions');
+    assert.deepEqual(page.requests().map((request) => request.path), ['/dashboard/status']);
+    await page.open('logs');
+    await page.release();
+    await page.open('cache');
+    page.requests();
+    await page.click('cache-pause');
+    await page.wait(2_000);
+    assert.ok(page.requests().some((request) => request.path === '/dashboard/cache/events'), 'the steps are read again');
+    assert.equal(page.refused(), 0);
+  });
+
   for (const [name, act, first] of [
     ['the status line', (page: Page) => page.click('refresh'), ['/dashboard/status']],
     ['the Cache view', (page: Page) => page.open('cache'), ['/dashboard/status', '/dashboard/cache/sessions']],

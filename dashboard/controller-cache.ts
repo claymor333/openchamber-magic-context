@@ -152,8 +152,10 @@ export const cacheView: ViewFactory = (page) => {
     const activity = card ? `${selected} ${limit} ${card.lastActivity}` : '';
     const sinceRead = Date.now() - (events.readAt?.getTime() ?? 0);
     if (!eventsDue({ loading: events.loading, hasData: Boolean(events.data), activity, seen, sinceRead })) return;
+    const readAt = events.readAt;
     await events.reload();
-    if (!events.failure) seen = activity;
+    // A read that was never sent fails nothing and brings nothing.
+    if (!events.failure && events.readAt !== readAt) seen = activity;
   };
 
   const view: View = {
