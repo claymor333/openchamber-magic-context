@@ -1,6 +1,6 @@
 // The Cache view lists the Claude Code and Codex sessions among the OpenCode ones, as dashboard v0.21.7 does.
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { describe, test, type TestContext } from 'node:test';
 import { cacheView } from '../dashboard/controller-cache.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
 import type { FakeElement } from './fake-dom.js';
@@ -217,5 +217,65 @@ describe('Claude Code and Codex in the Cache view', () => {
     const view = await openView(cacheView, ({ path }) => path === '/dashboard/cache/sessions' ? { ...envelope, sessions: [] }
       : { ...envelope, sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0, truncated: false });
     assert.equal(view.byClass('empty-state-small')[0]!.textContent, 'Cache data is read from OpenCode, Claude Code, and Codex sessions');
+  });
+
+  const LIST = '/dashboard/cache/tools';
+  /** A storage that answers its read only when the test says so. */
+  const slowStorage = () => {
+    let answer!: (value: unknown) => void;
+    const pending = new Promise((resolve) => { answer = resolve; });
+    return { kept: new (class extends Map<string, unknown> { override get() { return pending; } })(), answer };
+  };
+  /** Opens the view on that storage and lets one second pass. `lists` names the choice of each tool list. */
+  const openSlow = async (context: TestContext, kept: Map<string, unknown>) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const lists: string[] = [];
+    const opening = openView(cacheView, (ask) => {
+      if (ask.path === LIST) lists.push(ask.query.unmanaged ?? '');
+      return service()(ask);
+    }, kept);
+    await settle();
+    context.mock.timers.tick(999);
+    await settle();
+    assert.deepEqual(lists, [], 'before the second is over');
+    context.mock.timers.tick(1);
+    await settle();
+    assert.deepEqual(lists, [''], 'after one second, with the choice off');
+    return { view: await opening, lists };
+  };
+  const pressed = (view: Opened) => view.byFocus('cache-unmanaged')!.getAttribute('aria-pressed');
+
+  test('waits 1 second at most for the kept Show unmanaged choice, and then shows the timeline', async (context) => {
+    const { view } = await openSlow(context, slowStorage().kept);
+    assert.deepEqual([selectedName(view), view.byClass('ctx-bar').length, pressed(view)], ['folder-cc-one', 2, 'false']);
+  });
+
+  test('takes a kept choice that comes later, when the user made none, and reads the list again', async (context) => {
+    const { kept, answer } = slowStorage();
+    const { view, lists } = await openSlow(context, kept);
+    answer(true);
+    await settle();
+    assert.deepEqual([lists, pressed(view), names(view).length, selectedName(view)], [['', '1'], 'true', 4, 'folder-cc-one']);
+  });
+
+  test('keeps the choice of the user when the kept one comes later', async (context) => {
+    const { kept, answer } = slowStorage();
+    const { view, lists } = await openSlow(context, kept);
+    await view.click('cache-unmanaged');
+    await view.click('cache-unmanaged');
+    answer(true);
+    await settle();
+    assert.deepEqual([lists, pressed(view), names(view).length], [['', '1', ''], 'false', 3]);
+  });
+
+  test('reads the list for a late kept choice on return, when the view was left', async (context) => {
+    const { kept, answer } = slowStorage();
+    const { view, lists } = await openSlow(context, kept);
+    view.view.leave?.();
+    answer(true);
+    await settle();
+    assert.deepEqual(lists, [''], 'nothing is sent for a view that is not on screen');
+    await reread(view);
+    assert.deepEqual([lists, pressed(view), names(view).length], [['', '1'], 'true', 4]);
   });
 });

@@ -13,6 +13,8 @@ import type { View, ViewFactory } from './view.js';
 
 /** The key of the Show unmanaged choice among what OpenChamber keeps for the extension. */
 const SHOW_UNMANAGED = 'cache.showUnmanaged';
+/** How long the first list waits for that choice. A host that answers later is followed then. */
+const STORAGE_WAIT = 1_000;
 
 const isTool = (harness: CacheHarness): harness is Tool => harness === 'claude_code' || harness === 'codex';
 /** Times are ISO strings, so they sort as text. A session without one goes last. */
@@ -36,6 +38,8 @@ export const cacheView: ViewFactory = (page) => {
   // After a filter change, the selection moves when the new list no longer holds it.
   let refiltered = false;
   let fits = 0;
+  // The user opened another view. Drawing this one again ends that.
+  let left = false;
   const drawn = new Map<HTMLElement, string>();
   const element = node('div', 'mcd');
   const toolbar = node('div');
@@ -53,14 +57,28 @@ export const cacheView: ViewFactory = (page) => {
     () => onSessions(),
   );
   /**
-   * Reads the kept Show unmanaged choice once, before the first list that it changes. A choice made
-   * in the meantime stands, and a host that keeps nothing leaves it off.
+   * Reads the kept Show unmanaged choice once, before the first list that it changes, and does not
+   * hold that list longer than `STORAGE_WAIT`. A choice made in the meantime stands, and a host that
+   * keeps nothing leaves it off.
    */
-  const recall = (): Promise<void> => recalled ??= page.storage.get(SHOW_UNMANAGED).then((value) => {
-    if (chosen || value !== true) return;
-    unmanaged = true;
-    page.render();
-  }, () => undefined);
+  const recall = (): Promise<void> => recalled ??= new Promise((done) => {
+    let late = false;
+    const giveUp = setTimeout(() => { late = true; done(); }, STORAGE_WAIT);
+    const answered = (value: unknown): void => {
+      clearTimeout(giveUp);
+      if (!chosen && value === true) {
+        unmanaged = true;
+        // The list was asked for with the choice off. A view that was left reads it on return.
+        if (late) {
+          tools.reset();
+          if (!left && lists().includes(tools)) void tools.reload();
+        }
+        page.render();
+      }
+      done();
+    };
+    void page.storage.get(SHOW_UNMANAGED).then(answered, () => answered(undefined));
+  });
   const tools = createResource(
     async () => {
       const ask = askLater();
@@ -196,6 +214,7 @@ export const cacheView: ViewFactory = (page) => {
   };
 
   const render = (): void => {
+    left = false;
     const list = listed();
     const loaded = events.data?.events;
     const card = list?.find(isSelected);
@@ -253,6 +272,7 @@ export const cacheView: ViewFactory = (page) => {
     resources: () => selected ? [...lists(), events] : lists(),
     get refreshMs() { return pollInterval(document.hasFocus()); },
     paused: () => paused,
+    leave: () => { left = true; },
     poll,
     render,
     styles: cacheStyles,
