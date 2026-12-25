@@ -92,7 +92,8 @@ const cacheView = (): View => {
       const top = (list.find((card) => !card.subagent) ?? list[0])?.id ?? '';
       const gone = refiltered && !list.some((card) => card.id === selected);
       refiltered = false;
-      if (!selected || gone) return select(top);
+      // With no session to select, the view still has to say what the read found.
+      if ((!selected || gone) && top !== selected) return select(top);
     }
     renderActive();
   };
@@ -160,9 +161,12 @@ const cacheView = (): View => {
     const count = cardsFitting(fits);
     redraw(cards, [list, selected, count], () => renderCacheCards(list?.slice(0, count) ?? [], selected, locale, select));
     redraw(chart, [shown, loaded, step], () => renderChart(shown, loaded ?? [], step, locale, show));
-    redraw(turns, [loaded, [...expanded], step, Boolean(list), events.loading && !loaded], () =>
-      !loaded && (events.loading || sessions.loading) ? node('div', 'empty-state', copy[locale].loadingEvents)
-        : renderTurns(loaded ?? [], { expanded, step }, locale, toggle));
+    // "No cache events" is a claim about a read, so it waits for one. The notice reports a failed read.
+    const table = loaded || (list && !selected) ? 'read' : (selected ? events : sessions).failure ? 'failed' : 'reading';
+    redraw(turns, [loaded, [...expanded], step, table], () => {
+      if (table === 'read') return renderTurns(loaded ?? [], { expanded, step }, locale, toggle);
+      return node('div', table === 'reading' ? 'empty-state' : '', table === 'reading' ? copy[locale].loadingEvents : '');
+    });
   };
 
   new ResizeObserver(([entry]) => {

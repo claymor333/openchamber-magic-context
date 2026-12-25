@@ -1,0 +1,99 @@
+// Runs dashboard/main.ts itself on the fake DOM, with a host that a test answers and a clock that it moves.
+import { registerHooks } from 'node:module';
+import { mock } from 'node:test';
+import { FakeElement, installFakeDocument } from './fake-dom.js';
+
+const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
+const STUBS: Record<string, string> = {
+  '@openchamber/sdk': module('export const connectHost = () => globalThis.dashboardHost;'),
+  '@openchamber/sdk/ui': module('export const applyHostReady = () => {}; export const mountTabs = (root, options) => { globalThis.dashboardTabs = options; return { update: () => {} }; };'),
+};
+
+registerHooks({
+  resolve: (specifier, context, next) => context.parentURL?.includes('/dashboard/main.') && STUBS[specifier]
+    ? { url: STUBS[specifier], shortCircuit: true }
+    : next(specifier, context),
+});
+
+const envelope = { schemaVersion: 1, observedAt: '2026-01-01T00:00:00.000Z', state: 'ready' };
+export const card = { id: 'a', harness: 'opencode2', title: 'A session', subagent: false, lastActivity: null, events: 1, busts: 0, ratio: null, neutral: true };
+export const sessionList = (...sessions: object[]) => ({ ...envelope, sessions });
+
+/** What the service answers on each route, until a test changes it. */
+const defaults = (): Record<string, object> => ({
+  '/dashboard/status': { ...envelope, databaseBytes: 1, counts: { memories: 0, compartments: 0, facts: 0, notes: 0 } },
+  '/dashboard/projects': { ...envelope, cards: [], truncated: false },
+  '/dashboard/cache/sessions': sessionList(card),
+  '/dashboard/cache/events': { ...envelope, session: 'a', events: [] },
+  '/dashboard/logs': { ...envelope, path: '/tmp/x.log', cursor: '1', reset: false, skipped: false, entries: [] },
+});
+
+let pages = 0;
+
+export const openPage = async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  installFakeDocument();
+  const root = new FakeElement('div');
+  const listeners = new Map<string, () => void>();
+  const answers = defaults();
+  /** Routes that do not answer before `release`. */
+  const held = new Set<string>();
+  const failing = new Set<string>();
+  const waiting: Array<() => void> = [];
+  let asked: string[] = [];
+  let ready: (context: object) => void = () => undefined;
+  const fake = {
+    focused: false,
+    visibilityState: 'visible',
+  };
+  Object.assign(globalThis.document, {
+    documentElement: new FakeElement('html'),
+    querySelector: () => root,
+    hasFocus: () => fake.focused,
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    removeEventListener: () => undefined,
+  });
+  Object.defineProperty(globalThis.document, 'visibilityState', { get: () => fake.visibilityState });
+  Object.assign(globalThis, {
+    window: { setInterval: (run: () => void, every: number) => setInterval(run, every), clearInterval: (timer: NodeJS.Timeout) => clearInterval(timer), addEventListener: () => undefined },
+    ResizeObserver: class { observe(): void {} },
+    CSS: { escape: (value: string) => value },
+    dashboardHost: {
+      onReady: (listener: (context: object) => void) => { ready = listener; },
+      serviceRequest: ({ path }: { path: string }) => new Promise((resolve) => {
+        asked.push(path);
+        const reply = () => resolve(failing.has(path) ? { status: 500, body: '{}' } : { status: 200, body: JSON.stringify(answers[path]) });
+        if (held.has(path)) waiting.push(reply);
+        else reply();
+      }),
+      dispose: () => undefined,
+    },
+  });
+
+  const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  pages += 1;
+  await import(`../dashboard/main.js?page=${pages}`);
+
+  const found = (focusKey: string) => root.find((element) => element.getAttribute('data-focus') === focusKey)!;
+  return {
+    answers,
+    held,
+    failing,
+    text: () => root.text,
+    notice: () => root.find((element) => element.className.startsWith('mc-notice'))!.textContent,
+    start: async () => { ready({ locale: 'en', theme: { mode: 'dark' } }); await settle(); },
+    /** The routes asked for since the last call, without the status line. */
+    asked: () => { const seen = asked.filter((path) => path !== '/dashboard/status'); asked = []; return seen; },
+    release: async () => { held.clear(); for (const reply of waiting.splice(0)) reply(); await settle(); },
+    wait: async (milliseconds: number) => {
+      for (let passed = 0; passed < milliseconds; passed += 500) { mock.timers.tick(500); await settle(); }
+    },
+    open: async (view: string) => { (globalThis as unknown as { dashboardTabs: { onChange: (id: string) => void } }).dashboardTabs.onChange(view); await settle(); },
+    click: async (focusKey: string) => { found(focusKey).emit('click'); await settle(); },
+    focus: (focused: boolean) => { fake.focused = focused; },
+    visible: async (visible: boolean) => { fake.visibilityState = visible ? 'visible' : 'hidden'; listeners.get('visibilitychange')!(); await settle(); },
+    close: () => mock.timers.reset(),
+  };
+};

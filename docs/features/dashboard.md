@@ -51,6 +51,8 @@ A turn that began before the loaded steps shows only its loaded steps. Dashboard
 
 Times are shown as `Dec 25 17:20`, on a 24-hour clock.
 
+**No cache events found** is shown only after the view read the session list. When the first read fails, the notice says that the data is unavailable.
+
 Differences from the dashboard:
 
 - Only OpenCode sessions are listed. The dashboard also lists Claude Code, Codex, and Pi.

@@ -40,6 +40,10 @@ export class FakeElement {
     return [];
   }
 
+  querySelector(): FakeElement | null {
+    return null;
+  }
+
   addEventListener(type: string, listener: (event: unknown) => void): void {
     this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
   }
