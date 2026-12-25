@@ -247,3 +247,19 @@ describe('dashboard per-model settings', () => {
       'Choose the built-in full or light preset. Model routes use the literal provider/model or provider/* form and are case-sensitive; additional slashes in model IDs are preserved. Guidance and tool-description overrides are user-only.']);
   });
 });
+
+describe('dashboard settings of the user file only', () => {
+  test('are not in a section of the dashboard on a project page: private storage permissions and Pi subagent extensions', async () => {
+    const read = await userRows({ keep_subagents: true, storage: { enforce_private_permissions: false }, pi: { subagent_extensions: ['one'] } });
+    const list = [...read.rows];
+    const file = { state: 'ready' as const, path: '/p/one/.cortexkit/magic-context.jsonc', truncated: false, rows: list };
+    const own = ['storage.enforce_private_permissions', 'pi.subagent_extensions'];
+    const user = keysBySection(renderConfigFile(file, 'en') as unknown as FakeElement);
+    assert.deepEqual(own.filter((key) => user.Advanced!.includes(key)), own);
+    const project = keysBySection(renderConfigFile(file, 'en', { section: '', keys: false }, 'project') as unknown as FakeElement);
+    assert.ok(project.Advanced!.includes('keep_subagents'));
+    // Like every user-only setting that a project file sets all the same, they stay readable in Other settings.
+    assert.deepEqual(own.filter((key) => project.Advanced!.includes(key)), []);
+    assert.deepEqual(own.filter((key) => project['Other settings']?.includes(key)), own);
+  });
+});

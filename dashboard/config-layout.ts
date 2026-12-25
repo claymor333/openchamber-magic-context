@@ -75,7 +75,7 @@ const LAYOUT: Record<Exclude<Section, 'other'>, Entry[]> = {
   advanced: [
     ...userOnly('auto_update'), ...entries('keep_subagents', 'todowrite.enabled'),
     ...when(on('todowrite.enabled', false), entries('todowrite.overlay')),
-    ...entries('storage.enforce_private_permissions', 'pi.subagent_extensions'),
+    ...userOnly('storage.enforce_private_permissions', 'pi.subagent_extensions'),
     ...userOnly('sqlite.cache_size_mb', 'sqlite.mmap_size_mb'),
   ],
 };
