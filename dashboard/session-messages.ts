@@ -13,6 +13,12 @@ import { truncate } from './view-sessions.js';
 
 type Message = NonNullable<SessionMessages['messages']>[number];
 
+/** What scrolls the page: the content beside the menu on a wide page, the document on a narrow one. */
+const pageScroller = (): Element | null => {
+  const content = document.querySelector?.('.mc-content');
+  return content && /auto|scroll/.test(getComputedStyle(content).overflowY) ? content : document.scrollingElement;
+};
+
 const ROLES: Record<string, string> = { user: 'blue', assistant: 'green', system: 'gray' };
 
 /** Runs of messages under one compartment, or under none, in order. */
@@ -37,7 +43,7 @@ export const messagesPart: SessionPartFactory = ({ page, session, detail, compar
    * stays. The height is measured when they are drawn, because the user can open a group before that.
    */
   const draw = (): void => {
-    const scrolled = document.scrollingElement;
+    const scrolled = pageScroller();
     const height = scrolled && asked !== null && (list.data?.items.length ?? 0) > asked ? scrolled.scrollHeight : null;
     page.render();
     if (scrolled && height !== null) scrolled.scrollTop += scrolled.scrollHeight - height;

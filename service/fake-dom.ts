@@ -78,6 +78,8 @@ export const installFakeDocument = (): void => {
   const listeners = new Map<string, Set<(event: unknown) => void>>();
   Object.assign(globalThis, {
     CSS: { escape: (value: string) => value },
+    // No element of this DOM scrolls, unless a test says so.
+    getComputedStyle: () => ({ overflowY: 'visible' }),
     document: {
       body,
       addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, (listeners.get(type) ?? new Set()).add(listener)),

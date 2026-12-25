@@ -83,6 +83,28 @@ describe('dashboard session messages', () => {
     assert.equal(scrolled.scrollTop, 40 + scrolled.scrollHeight - opened);
   });
 
+  // Above 600 px the content beside the menu scrolls, and the document does not. See styles-frame.ts.
+  for (const [name, opened] of [['', false], [', also with a group that the user opens meanwhile', true]] as const) {
+    test(`keeps what was on screen in its place on a wide page${name}`, async () => {
+      const view = await openSession({ ...answers, '/dashboard/sessions/messages': (query) => query.before
+        ? messagePage([message(1), message(2)])
+        : messagePage([message(3, { compartment: 2 }), message(4, { compartment: 2 }), message(5)], 'msg_before') });
+      await view.click('part:messages');
+      const content = { scrollTop: 40, get scrollHeight() { return 100 * view.byClass('card').length; } };
+      const outer = { scrollTop: 0, scrollHeight: 800 };
+      Object.assign(document, { scrollingElement: outer, querySelector: (selector: string) => selector === '.mc-content' ? content : null });
+      Object.assign(globalThis, { getComputedStyle: () => ({ overflowY: 'auto' }) });
+      view.hold();
+      await view.click('messages-older');
+      if (opened) await view.click('message-compartment:2');
+      const height = content.scrollHeight;
+      await view.release();
+      assert.ok(content.scrollHeight > height, 'the older messages made the content higher');
+      assert.equal(content.scrollTop, 40 + content.scrollHeight - height);
+      assert.equal(outer.scrollTop, 0);
+    });
+  }
+
   test('says when there is no message and when messages cannot be read', async () => {
     const empty = await openSession({ ...answers, '/dashboard/sessions/messages': () => messagePage([]) });
     await empty.click('part:messages');
