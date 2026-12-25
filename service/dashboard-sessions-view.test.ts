@@ -84,6 +84,22 @@ describe('dashboard session list', () => {
     ]);
   });
 
+  // The route refuses a longer search, and the list would read as unavailable.
+  test('searches the first 200 characters of a longer text, and keeps a character whole', async () => {
+    const view = await open(() => list([session('ses_one')]));
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const search = view.byFocus('session-search')!;
+    view.asked();
+    for (const value of ['a'.repeat(250), `${'b'.repeat(199)}😀`]) {
+      search.value = value;
+      search.emit('input');
+      mock.timers.tick(300);
+      await settle();
+    }
+    assert.deepEqual(view.asked().map((ask) => ask.query.search), ['a'.repeat(200), 'b'.repeat(199)]);
+    assert.equal((search as unknown as { maxLength: number }).maxLength, 200);
+  });
+
   test('reads the next page of 50 when the end of the list comes into view', async () => {
     const page = (offset: number) => list(Array.from({ length: offset === 100 ? 20 : 50 }, (_, index) => session(`ses_${offset + index}`)), { offset, hasMore: offset < 100 });
     const view = await open((query) => page(Number(query.offset)));

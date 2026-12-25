@@ -12,6 +12,8 @@ import { renderSessionList } from './view-sessions.js';
 export type Session = NonNullable<Sessions['sessions']>[number];
 
 const SEARCH_DELAY_MS = 300;
+/** The route refuses a longer search. */
+const SEARCH_MOST = 200;
 
 export const sessionsTab: ProjectTabFactory = (page, project) => {
   const element = node('div', 'mcp-tab');
@@ -24,6 +26,7 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
   const searchInput = node('input', 'search-input') as HTMLInputElement;
   searchInput.type = 'text';
   searchInput.setAttribute('data-focus', 'session-search');
+  searchInput.maxLength = SEARCH_MOST;
   const harnessSelect = node('select', 'mcp-select') as HTMLSelectElement;
   harnessSelect.setAttribute('data-focus', 'session-harness');
   const harnessOptions = ['', 'opencode', 'opencode2'].map((value) => {
@@ -92,8 +95,10 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
   searchInput.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (search === searchInput.value.trim()) return;
-      search = searchInput.value.trim();
+      // Half of a two-unit character at the cut is not sent.
+      const typed = searchInput.value.trim().slice(0, SEARCH_MOST).replace(/[\uD800-\uDBFF]$/, '');
+      if (search === typed) return;
+      search = typed;
       filter();
     }, SEARCH_DELAY_MS);
   });
