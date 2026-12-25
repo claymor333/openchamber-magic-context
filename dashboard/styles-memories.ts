@@ -5,7 +5,6 @@ export const memoryStyles = `
 .mcp .memory-card-body { flex: 1 1 auto; min-width: 0; }
 .mcp .mcp-memory-title { overflow-wrap: anywhere; }
 .mcp .mcp-memory-id { color: var(--text-muted); margin-right: 6px; }
-.mcp .mono { font-family: var(--mono-font); font-size: 11.5px; }
 .mcp .mcp-embedded { color: var(--accent); }
 .mcp .mcp-not-embedded { color: var(--text-muted); }
 .mcp .mcp-category-name { min-width: 0; overflow-wrap: anywhere; }

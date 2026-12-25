@@ -72,7 +72,7 @@ export const sharedStyles = `
 .mcs .card-title { font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 :is(.mcs, .mcp) .card-meta { font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 .mcs .muted { color: var(--text-muted); }
-.mcs .mono { font-family: var(--mono-font); font-size: 11.5px; }
+:is(.mcs, .mcp) .mono { font-family: var(--mono-font); font-size: 11.5px; }
 .mcs .pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 500; letter-spacing: 0.02em; }
 :is(.mcs, .mcp) .pill.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
 :is(.mcs, .mcp) .pill.blue { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }

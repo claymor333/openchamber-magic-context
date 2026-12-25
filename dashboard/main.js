@@ -395,7 +395,7 @@ body {
 .mcs .card-title { font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 :is(.mcs, .mcp) .card-meta { font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 .mcs .muted { color: var(--text-muted); }
-.mcs .mono { font-family: var(--mono-font); font-size: 11.5px; }
+:is(.mcs, .mcp) .mono { font-family: var(--mono-font); font-size: 11.5px; }
 .mcs .pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 500; letter-spacing: 0.02em; }
 :is(.mcs, .mcp) .pill.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
 :is(.mcs, .mcp) .pill.blue { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
@@ -757,7 +757,6 @@ ${e.id}`:e.id),n("span","cache-chart-steps",a.counted(t.length,o.stepOne,o.stepC
 .mcp .memory-card-body { flex: 1 1 auto; min-width: 0; }
 .mcp .mcp-memory-title { overflow-wrap: anywhere; }
 .mcp .mcp-memory-id { color: var(--text-muted); margin-right: 6px; }
-.mcp .mono { font-family: var(--mono-font); font-size: 11.5px; }
 .mcp .mcp-embedded { color: var(--accent); }
 .mcp .mcp-not-embedded { color: var(--text-muted); }
 .mcp .mcp-category-name { min-width: 0; overflow-wrap: anywhere; }
