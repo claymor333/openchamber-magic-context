@@ -744,7 +744,7 @@ ${e.id}`:e.id),n("span","cache-chart-steps",a.counted(t.length,o.stepOne,o.stepC
 .mcp .dream-run-status.error { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 .mcp .kv-table.dream-run-flat-table tr.dream-run-flat-detail-row td { white-space: normal; padding: 4px 0 10px; }
 /* The table is wider than a narrow page. What a run changed stays in view. */
-.mcp .dreamer-detail { position: sticky; left: 0; max-width: min(1030px, calc(100vw - 48px)); }
+.mcp .dreamer-detail { position: sticky; left: 0; max-width: min(1030px, 100cqw); }
 .mcp .dream-run-memory-detail { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .mcp .dream-run-memory-detail-empty { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
 .mcp .dream-run-memory-detail-error { color: var(--danger); }
@@ -846,7 +846,7 @@ ${e.id}`:e.id),n("span","cache-chart-steps",a.counted(t.length,o.stepOne,o.stepC
 .mcp .historian-table td:nth-child(n+2):nth-child(-n+6) { white-space: nowrap; }
 .mcp .historian-table td.historian-error-cell { width: 1%; text-align: center; white-space: nowrap; }
 .mcp .historian-error-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
-.mcp .historian-error-text { position: sticky; left: 0; max-width: min(640px, 80vw); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--error-border); border-radius: var(--radius-md); background: var(--error-bg); color: var(--error-text); user-select: text; }
+.mcp .historian-error-text { position: sticky; left: 0; max-width: min(640px, 100cqw); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--error-border); border-radius: var(--radius-md); background: var(--error-bg); color: var(--error-text); user-select: text; }
 .mcp .historian-fallback { margin-left: 5px; vertical-align: middle; }
 .mcp .mcp-breakdown { display: flex; height: 32px; border-radius: 8px; overflow: hidden; margin: 12px 0 20px; }
 .mcp .mcp-segment { display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 11px; font-weight: 600; }
@@ -936,7 +936,8 @@ ${e.id}`:e.id),n("span","cache-chart-steps",a.counted(t.length,o.stepOne,o.stepC
   color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer;
 }
 .mcp .mcp-tab > .list-gap { padding: 0 20px; }
-.mcp .mcp-scroll { overflow-x: auto; min-width: 0; }
+/* What stays in view under a wide table measures this box with cqw: a menu can take a part of the window. */
+.mcp .mcp-scroll { overflow-x: auto; min-width: 0; container-type: inline-size; }
 .mcp .kv-table { width: 100%; border-collapse: collapse; }
 .mcp .kv-table th { padding: 4px 12px 6px 0; font-size: 11px; font-weight: 600; text-align: left; color: var(--text-secondary); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }

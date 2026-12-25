@@ -60,7 +60,8 @@ export const projectStyles = `
   color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer;
 }
 .mcp .mcp-tab > .list-gap { padding: 0 20px; }
-.mcp .mcp-scroll { overflow-x: auto; min-width: 0; }
+/* What stays in view under a wide table measures this box with cqw: a menu can take a part of the window. */
+.mcp .mcp-scroll { overflow-x: auto; min-width: 0; container-type: inline-size; }
 .mcp .kv-table { width: 100%; border-collapse: collapse; }
 .mcp .kv-table th { padding: 4px 12px 6px 0; font-size: 11px; font-weight: 600; text-align: left; color: var(--text-secondary); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }

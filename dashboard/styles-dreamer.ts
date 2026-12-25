@@ -51,7 +51,7 @@ export const dreamerStyles = `
 .mcp .dream-run-status.error { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 .mcp .kv-table.dream-run-flat-table tr.dream-run-flat-detail-row td { white-space: normal; padding: 4px 0 10px; }
 /* The table is wider than a narrow page. What a run changed stays in view. */
-.mcp .dreamer-detail { position: sticky; left: 0; max-width: min(1030px, calc(100vw - 48px)); }
+.mcp .dreamer-detail { position: sticky; left: 0; max-width: min(1030px, 100cqw); }
 .mcp .dream-run-memory-detail { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .mcp .dream-run-memory-detail-empty { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
 .mcp .dream-run-memory-detail-error { color: var(--danger); }

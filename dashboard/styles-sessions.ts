@@ -41,7 +41,7 @@ export const sessionStyles = `
 .mcp .historian-table td:nth-child(n+2):nth-child(-n+6) { white-space: nowrap; }
 .mcp .historian-table td.historian-error-cell { width: 1%; text-align: center; white-space: nowrap; }
 .mcp .historian-error-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
-.mcp .historian-error-text { position: sticky; left: 0; max-width: min(640px, 80vw); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--error-border); border-radius: var(--radius-md); background: var(--error-bg); color: var(--error-text); user-select: text; }
+.mcp .historian-error-text { position: sticky; left: 0; max-width: min(640px, 100cqw); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--error-border); border-radius: var(--radius-md); background: var(--error-bg); color: var(--error-text); user-select: text; }
 .mcp .historian-fallback { margin-left: 5px; vertical-align: middle; }
 .mcp .mcp-breakdown { display: flex; height: 32px; border-radius: 8px; overflow: hidden; margin: 12px 0 20px; }
 .mcp .mcp-segment { display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 11px; font-weight: 600; }
