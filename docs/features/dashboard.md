@@ -38,6 +38,10 @@ The list shows the project's OpenCode sessions, newest activity first: the harne
 
 The controls are a search over title, project name, and ID, which starts 300 ms after the last key; a harness menu (**All**, **OpenCode**, **OpenCode 2**); and **Subagents**, which adds subagent sessions. The dashboard also offers Pi and OMP, which this page does not read. The list loads 50 sessions, and the next 50 when its end comes into view. **Refresh** starts again with the first 50. Credentials in titles are hidden, and the search looks only at the hidden form.
 
+Selecting a session opens it on the whole page, with a back button, the title, a tab for each part, and a card with the harness, project name, and session ID. The part that opens first is **Compartments**: a strip with one bar per compartment, as wide as its share of the messages and colored by its importance, and below it one card per compartment, newest first, with its message range, importance, episode types, and dates. Selecting a card or a bar opens the compartment, where **P1** to **P4** choose the stored text tier. An empty tier shows the next denser one. Each text is cut after 16,000 characters, and the card says so. All compartments are read, up to 2,000.
+
+A part is read only when it is shown. Leaving the session removes what was read from the page. **Refresh** reads the open part again.
+
 ## Cache
 
 The view looks and behaves like the Cache Diagnostics page of the Magic Context dashboard v0.20.0. It uses the dashboard's dark colors when OpenChamber is dark and its light colors when it is light. These colors apply to this view only. It uses the full page width, and the page header takes less room above it.
@@ -119,6 +123,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | --- | --- |
 | Projects | every session row for the counts; at most 200 cards, and the page says when the list is cut. |
 | Session list | every session row of both OpenCode stores; 50 per page. |
+| Compartments | pages of 100, at most 2,000; 16,000 characters per text. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |

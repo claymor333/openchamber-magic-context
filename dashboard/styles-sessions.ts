@@ -17,7 +17,32 @@ export const sessionStyles = `
 .mcp .mcp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mcp .mcp-session-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp .mcp-end { padding: 8px 20px 20px; font-size: 11px; color: var(--text-muted); text-align: center; min-height: 1px; }
+.mcp .section-header { display: flex; align-items: center; gap: 8px; padding: 4px 20px 12px; min-width: 0; }
+.mcp .mcp-heading { min-width: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.005em; overflow-wrap: anywhere; }
+.mcp .tab-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 20px 12px; }
+.mcp .tab-pill { padding: 4px 12px; border-radius: 12px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-secondary); }
+.mcp .tab-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+.mcp .tab-pill.active { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+.mcp .mcp-summary { margin: 0 20px 12px; padding: 10px 14px; }
+.mcp .mcp-part { padding: 0 20px 20px; }
+.mcp .mcp-timeline { padding: 0 28px 12px 20px; min-width: 0; }
+.mcp .timeline-bar { display: flex; height: 24px; border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); }
+.mcp .timeline-segment { height: 100%; min-width: 2px; border: none; cursor: pointer; }
+.mcp .timeline-segment:hover { opacity: 0.8; }
+.mcp .timeline-segment:focus-visible { outline-offset: -2px; }
+.mcp .mcp-comp-toggle { display: block; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mcp .mcp-comp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mcp .mcp-comp-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.mcp .mcp-seq { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.mcp .mcp-dates, .mcp .mcp-arrow, .mcp .mcp-tier-label { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.mcp .mcp-tiers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; }
+.mcp .mcp-tier { border: none; font-family: inherit; cursor: pointer; }
+.mcp .mcp-tier.empty { opacity: 0.45; }
+.mcp .mcp-comp-body { margin-top: 10px; padding: 10px; background: var(--bg-base); border-radius: var(--radius-md); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.mcp .mcp-line { white-space: pre-wrap; color: var(--text-secondary); margin-bottom: 2px; min-height: 1.6em; }
+.mcp .mcp-line.user { font-weight: 600; color: var(--text-primary); }
 @media (max-width: 600px) {
-  .mcp .filter-bar, .mcp .mcp-tab > .list-gap { padding-left: 10px; padding-right: 10px; }
+  .mcp .filter-bar, .mcp .mcp-tab > .list-gap, .mcp .section-header, .mcp .tab-pills, .mcp .mcp-part, .mcp .mcp-timeline { padding-left: 10px; padding-right: 10px; }
+  .mcp .mcp-summary { margin-left: 10px; margin-right: 10px; }
 }
 `;

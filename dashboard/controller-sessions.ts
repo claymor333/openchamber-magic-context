@@ -1,6 +1,7 @@
-// The Sessions tab: the filters and the session list of one project.
+// The Sessions tab: the filters and the session list of one project, or the session that was opened.
 import { sessionsSchema, type Sessions } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
+import { createSession } from './controller-session.js';
 import { copy } from './copy.js';
 import { node, replaceKeepingFocus } from './dom.js';
 import { createPaged } from './paged.js';
@@ -66,6 +67,24 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
     loaded: watchEnd,
   }, () => page.render());
 
+  let session: ReturnType<typeof createSession> | null = null;
+  const closeSession = (): void => {
+    session?.leave();
+    session = null;
+    element.replaceChildren(filters, results, end);
+  };
+  const openSession = (row: Session): void => {
+    session = createSession(page, row, () => {
+      closeSession();
+      page.render();
+      results.querySelector?.<HTMLElement>(`[data-focus="session:${row.id}"]`)?.focus();
+    });
+    element.replaceChildren(session.element);
+    page.render();
+    session.focus();
+    session.open();
+  };
+
   const filter = (): void => {
     list.reset();
     void list.reload();
@@ -92,8 +111,11 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
     label: () => copy[page.locale()].tabSessions,
     element,
     styles: sessionStyles,
-    resources: () => [list],
+    resources: () => session ? session.resources() : [list],
+    // As in the dashboard, an opened session takes the whole page.
+    fullPage: () => session !== null,
     render: () => {
+      if (session) return session.render();
       const t = copy[page.locale()];
       searchInput.placeholder = t.sessionSearch;
       searchInput.setAttribute('aria-label', t.sessionSearch);
@@ -103,13 +125,14 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
       harnessOptions[2]!.textContent = 'OpenCode 2';
       subagentText.textContent = t.sessionSubagents;
       subagentBox.setAttribute('aria-label', t.sessionShowSubagents);
-      replaceKeepingFocus(results, ...renderSessionList(list, page.locale()));
+      replaceKeepingFocus(results, ...renderSessionList(list, page.locale(), openSession));
       end.textContent = !list.data ? '' : list.loading && list.data.next ? t.sessionsLoadingMore
         : !list.data.next && list.data.items.length ? t.sessionsNoMore : '';
     },
     leave: () => {
       clearTimeout(timer);
       observer?.disconnect();
+      closeSession();
       list.reset();
       results.replaceChildren();
     },

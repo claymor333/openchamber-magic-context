@@ -1,0 +1,76 @@
+// One opened session: the back button and title, its part tabs, the header card, and the open part.
+// As in the dashboard's SessionViewer.tsx, the Compartments part opens first.
+import { sessionDetailSchema } from '../dashboard-records-shared.js';
+import { parseDto } from '../dashboard-shared.js';
+import { copy } from './copy.js';
+import { append, button, node, replaceKeepingFocus } from './dom.js';
+import { createResource } from './resource.js';
+import { compartmentsPart } from './session-compartments.js';
+import { emptyState, type PartContext, type SessionPart, type SessionPartFactory } from './session-part.js';
+import type { Session } from './controller-sessions.js';
+import type { Page } from './view.js';
+import { harnessBadge } from './view-badges.js';
+import { truncate } from './view-sessions.js';
+
+/** The parts in the order of the dashboard. */
+const PARTS: SessionPartFactory[] = [compartmentsPart];
+
+export const createSession = (page: Page, row: Session, onBack: () => void) => {
+  const element = node('div', 'mcp-session-view');
+  const header = createResource(
+    () => page.get('/dashboard/sessions/detail', { session: row.id }),
+    (body) => parseDto(sessionDetailSchema, body),
+    () => page.render(),
+  );
+  const context: PartContext = { page, session: row.id, detail: () => header.data?.session ?? null };
+  const parts = PARTS.map((create) => create(context));
+  let active: SessionPart = parts[0]!;
+
+  const load = (): void => {
+    for (const resource of [header, ...active.resources()]) if (!resource.data) void resource.reload();
+  };
+  const select = (part: SessionPart): void => {
+    if (part === active) return;
+    active = part;
+    page.render();
+    load();
+  };
+
+  const render = (): void => {
+    const locale = page.locale();
+    const t = copy[locale];
+    const detail = context.detail();
+    const back = button('btn sm', '←', 'session-back', onBack);
+    back.setAttribute('title', t.sessionBack);
+    back.setAttribute('aria-label', t.sessionBack);
+    const top = append(node('div', 'section-header'),
+      back,
+      harnessBadge(detail?.harness ?? row.harness),
+      node('h2', 'mcp-heading', detail?.title || row.title || truncate(row.id, 20)));
+    if (header.data && !detail) return replaceKeepingFocus(element, top, emptyState('🔍', t.sessionNotFound));
+    const tabs = append(node('div', 'tab-pills'), ...parts.map((part) => {
+      const item = button(part === active ? 'tab-pill active' : 'tab-pill', part.label(), `part:${part.id}`, () => select(part));
+      item.setAttribute('aria-pressed', String(part === active));
+      return item;
+    }));
+    tabs.setAttribute('aria-label', t.sessionParts);
+    const summary = append(node('div', 'card mcp-summary'),
+      append(node('div', 'mcp-row'), harnessBadge(detail?.harness ?? row.harness), node('span', 'card-title', detail?.projectName ?? row.projectName)),
+      node('div', 'id-text selectable', row.id));
+    replaceKeepingFocus(element, ...[top, tabs, summary, active.strip?.() ?? null, append(node('div', 'list-gap mcp-part'), ...active.render())]
+      .filter((child): child is HTMLElement => child !== null));
+  };
+
+  return {
+    element,
+    resources: () => [header, ...active.resources()],
+    open: load,
+    render,
+    leave: (): void => {
+      header.reset();
+      parts.forEach((part) => part.leave());
+      element.replaceChildren();
+    },
+    focus: (): void => element.querySelector?.<HTMLElement>('[data-focus="session-back"]')?.focus(),
+  };
+};
