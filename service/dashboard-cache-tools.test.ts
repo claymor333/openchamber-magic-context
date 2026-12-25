@@ -1,0 +1,109 @@
+// The Cache view lists the Claude Code and Codex sessions among the OpenCode ones, as dashboard v0.21.7 does.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { cacheView } from '../dashboard/controller-cache.js';
+import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+import type { FakeElement } from './fake-dom.js';
+
+Object.assign(globalThis, { ResizeObserver: class { observe(): void {} } });
+
+const at = (minute: number) => `2026-01-01T12:0${minute}:00.000Z`;
+
+const openCode = { id: 'ses_oc', harness: 'opencode2', title: 'An OpenCode title', subagent: false, lastActivity: at(2), events: 2, busts: 0, ratio: 0.9, neutral: false };
+const toolCard = (harness: 'claude_code' | 'codex', id: string, minute: number, extra: object = {}) =>
+  ({ harness, id, folder: `folder-${id}`, lastActivity: at(minute), managed: true, events: 3, busts: 1, ratio: 0.5, neutral: false, ...extra });
+const TOOLS = [toolCard('claude_code', 'cc-one', 3), toolCard('codex', 'cx-one', 1), toolCard('codex', 'cx-other', 0, { managed: false, folder: '' })];
+
+const step = (id: string, extra: object = {}) => ({ id, time: Date.parse(at(0)), input: 10, read: 1_000, write: 0, hit: 1, severity: 'stable', cause: null,
+  turn: id, limit: 200_000, estimated: false, drop: false, provider: null, model: 'model-a', ...extra });
+
+const service = (tools: { state?: string } = {}) => ({ path, query }: Ask): object => {
+  if (path === '/dashboard/cache/sessions') return { ...envelope, sessions: [openCode] };
+  if (path === '/dashboard/cache/events') return { ...envelope, session: query.session, events: [step('oc-1')] };
+  if (path === '/dashboard/cache/tools/events') {
+    const unmanaged = query.session === 'cx-other';
+    return { ...envelope, harness: query.harness, session: query.session,
+      events: [step('t-1'), step('t-2', unmanaged ? { drop: true, managed: false } : {})] };
+  }
+  const found = TOOLS.filter((card) => (!query.harness || card.harness === query.harness) && (query.unmanaged || card.managed));
+  return { ...envelope, ...tools, sessions: tools.state === 'missing' ? null : found, unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0 };
+};
+
+type Opened = Awaited<ReturnType<typeof openView>>;
+const cards = (view: Opened) => view.byClass('cache-card');
+const inside = (element: FakeElement, name: string) => element.find((node) => node.className.split(' ').includes(name));
+const names = (view: Opened) => cards(view).map((card) => inside(card, 'cache-card-name')!.text);
+const choose = async (view: Opened, label: string) => {
+  view.root().find((node) => node.getAttribute('role') === 'option' && node.textContent === label)!.emit('click');
+  await settle();
+};
+const paths = (asked: Ask[]) => asked.map(({ path }) => path).sort();
+
+describe('Claude Code and Codex in the Cache view', () => {
+  test('mixes them with the OpenCode sessions, newest activity first, and selects the newest of all', async () => {
+    const view = await openView(cacheView, service());
+    assert.deepEqual(names(view), ['folder-cc-one', 'An OpenCode title', 'folder-cx-one']);
+    assert.deepEqual(cards(view).map((card) => inside(card, 'pill')!).map((pill) => [pill.textContent, pill.getAttribute('title'), pill.className.split(' ')[1]]),
+      [['CC', 'Claude Code', 'blue'], ['OC2', 'OpenCode 2', 'amber'], ['Codex', 'Codex', 'green']]);
+    assert.equal(cards(view)[0]!.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(view.asked().filter(({ path }) => path.endsWith('events')),
+      [{ path: '/dashboard/cache/tools/events', query: { harness: 'claude_code', session: 'cc-one', limit: '200' } }]);
+    assert.equal(view.byClass('cache-chart-name')[0]!.textContent, 'folder-cc-one');
+  });
+
+  test('reads an OpenCode session from its own route when its card is chosen', async () => {
+    const view = await openView(cacheView, service());
+    view.asked();
+    await view.click('cache-session-ses_oc');
+    assert.deepEqual(view.asked(), [{ path: '/dashboard/cache/events', query: { session: 'ses_oc', limit: '200' } }]);
+  });
+
+  test('names the tools in the Harness menu, and reads only what the choice can list', async () => {
+    const view = await openView(cacheView, service());
+    assert.deepEqual(view.root().findAll((node) => node.getAttribute('role') === 'option').map((node) => node.textContent).slice(5),
+      ['Harness: All', 'OpenCode', 'OpenCode 2', 'Claude Code', 'Codex']);
+    view.asked();
+    await choose(view, 'Codex');
+    const codex = view.asked();
+    assert.deepEqual(paths(codex), ['/dashboard/cache/tools', '/dashboard/cache/tools/events']);
+    assert.equal(codex.find(({ path }) => path === '/dashboard/cache/tools')!.query.harness, 'codex');
+    assert.deepEqual(names(view), ['folder-cx-one']);
+    await choose(view, 'OpenCode');
+    const only = view.asked();
+    assert.deepEqual(paths(only), ['/dashboard/cache/events', '/dashboard/cache/sessions']);
+    assert.equal(only.find(({ path }) => path === '/dashboard/cache/sessions')!.query.harness, 'opencode');
+    assert.deepEqual(names(view), ['An OpenCode title']);
+  });
+
+  test('lists unmanaged sessions of the tools only with Show unmanaged, marks them, and claims no reclaim in them', async () => {
+    const view = await openView(cacheView, service());
+    assert.equal(view.asked().find(({ path }) => path === '/dashboard/cache/tools')!.query.unmanaged, undefined);
+    await view.click('cache-unmanaged');
+    assert.equal(view.asked().find(({ path }) => path === '/dashboard/cache/tools')!.query.unmanaged, '1');
+    // Without a folder, the card is named by its session.
+    assert.deepEqual(names(view), ['folder-cc-one', 'An OpenCode title', 'folder-cx-one', 'cx-other']);
+    assert.deepEqual(cards(view).map((card) => inside(card, 'cache-card-unmanaged')?.textContent ?? null), [null, null, null, 'unmanaged']);
+    await view.click('cache-session-cx-other');
+    assert.equal(view.byClass('ctx-drop-line')[0]!.getAttribute('aria-label'), 'Prompt tokens dropped — jump to step');
+  });
+
+  test('reads both lists on the timer', async () => {
+    const view = await openView(cacheView, service());
+    view.asked();
+    await view.view.poll!();
+    await settle();
+    assert.deepEqual(paths(view.asked()).filter((path) => !path.endsWith('events')), ['/dashboard/cache/sessions', '/dashboard/cache/tools']);
+  });
+
+  test('takes absent session folders as no sessions, not as a failed read', async () => {
+    const view = await openView(cacheView, service({ state: 'missing' }));
+    assert.deepEqual(names(view), ['An OpenCode title']);
+    assert.deepEqual(view.view.resources().map((resource) => resource.failure), [null, null, null]);
+  });
+
+  test('says where cache data is read from when there is none', async () => {
+    const view = await openView(cacheView, ({ path }) => path === '/dashboard/cache/sessions' ? { ...envelope, sessions: [] }
+      : { ...envelope, sessions: [], unmanaged: 0, absent: [], pendingFiles: 0, pendingBytes: 0 });
+    assert.equal(view.byClass('empty-state-small')[0]!.textContent, 'Cache data is read from OpenCode, Claude Code, and Codex sessions');
+  });
+});

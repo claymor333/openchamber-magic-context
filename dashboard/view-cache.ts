@@ -3,12 +3,17 @@
 // MIT License, Copyright (c) 2025 Ufuk Altinok. See THIRD_PARTY_NOTICES.md.
 import type { Locale } from '../command-view.js';
 import { barHeights, contextFill, groupTurns, isBust, modelSummary, prompt, segments } from '../dashboard-cache-model.js';
+import type { Tool } from '../dashboard-records-shared.js';
 import type { CacheCard, CacheEvent, Severity } from '../dashboard-shared.js';
 import { formatDateTime, formatTokensShort } from './cache-format.js';
 import { copy, type Copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
 
-export type CacheHarness = '' | CacheCard['harness'];
+export type Harness = CacheCard['harness'] | Tool;
+export type CacheHarness = '' | Harness;
+
+/** A card of an OpenCode session, or of a session of Claude Code or Codex. */
+export type ListedCard = Omit<CacheCard, 'harness'> & { harness: Harness; managed?: boolean };
 
 export type ToolbarState = { limit: number; harness: CacheHarness; unmanaged: boolean; subagents: boolean; paused: boolean };
 
@@ -27,7 +32,11 @@ export type TurnsState = {
 };
 
 const WINDOWS = [200, 400, 600, 800, 1000];
-const HARNESS_BADGE: Record<CacheCard['harness'], [string, string]> = { opencode: ['OC', 'OpenCode'], opencode2: ['OC2', 'OpenCode 2'] };
+// components/HarnessBadge.tsx: the short name, the full name and the color.
+const HARNESS_BADGE: Record<Harness, [string, string, string]> = {
+  opencode: ['OC', 'OpenCode', 'amber'], opencode2: ['OC2', 'OpenCode 2', 'amber'],
+  claude_code: ['CC', 'Claude Code', 'blue'], codex: ['Codex', 'Codex', 'green'],
+};
 
 const SEVERITY_TEXT: Record<Severity, keyof Copy> = {
   stable: 'stable', warning: 'warning', bust: 'bust', full_bust: 'fullBust', info: 'coldStart', unknown: 'noCacheData',
@@ -93,9 +102,9 @@ const formats = (locale: Locale) => {
   };
 };
 
-const badge = (harness: CacheCard['harness']): HTMLElement => {
-  const [short, name] = HARNESS_BADGE[harness];
-  const element = node('span', 'pill amber harness', short);
+const badge = (harness: Harness): HTMLElement => {
+  const [short, name, color] = HARNESS_BADGE[harness];
+  const element = node('span', `pill ${color} harness`, short);
   element.setAttribute('title', name);
   return element;
 };
@@ -179,7 +188,7 @@ export const renderCacheToolbar = (state: ToolbarState, locale: Locale, handlers
     append(node('div', 'toolbar'),
       append(node('div', 'toolbar-group'),
         select(t.recentLabel, 'cache-window', WINDOWS.map((count) => [String(count), fill(t.recentWindow, { count })]), String(state.limit), (value) => handlers.limit(Number(value))),
-        select(t.harnessLabel, 'cache-harness', [['', t.harnessAll], ['opencode', 'OpenCode'], ['opencode2', 'OpenCode 2']], state.harness, (value) => handlers.harness(value as CacheHarness))),
+        select(t.harnessLabel, 'cache-harness', [['', t.harnessAll], ...(['opencode', 'opencode2', 'claude_code', 'codex'] as const).map((id): [string, string] => [id, HARNESS_BADGE[id][1]])], state.harness, (value) => handlers.harness(value as CacheHarness))),
       append(node('div', 'toolbar-group'),
         chip(t.showUnmanaged, state.unmanaged, 'cache-unmanaged', handlers.unmanaged),
         chip(t.showSubagents, state.subagents, 'cache-subagents', handlers.subagents)),
@@ -188,9 +197,9 @@ export const renderCacheToolbar = (state: ToolbarState, locale: Locale, handlers
         append(pause, icon(state.paused ? 'play' : 'pause', 13), node('span', '', state.paused ? t.resume : t.pause)))));
 };
 
-const figureTone = (card: CacheCard): string => card.ratio === null ? 'muted' : card.neutral ? 'neutral' : card.ratio >= 0.9 ? 'green' : card.ratio >= 0.5 ? 'amber' : 'red';
+const figureTone = (card: ListedCard): string => card.ratio === null ? 'muted' : card.neutral ? 'neutral' : card.ratio >= 0.9 ? 'green' : card.ratio >= 0.5 ? 'amber' : 'red';
 
-export const renderCacheCards = (cards: CacheCard[], selected: string, locale: Locale, onSelect: (sessionId: string) => void): HTMLElement => {
+export const renderCacheCards = (cards: ListedCard[], selected: string, locale: Locale, onSelect: (sessionId: string, harness: Harness) => void): HTMLElement => {
   const t = copy[locale];
   const format = formats(locale);
   const section = node('div', 'cache-section');
@@ -199,13 +208,15 @@ export const renderCacheCards = (cards: CacheCard[], selected: string, locale: L
   row.setAttribute('data-scroll', 'cards');
   for (const card of cards) {
     const active = card.id === selected;
-    const choice = button(active ? 'cache-card active' : 'cache-card', '', `cache-session-${card.id}`, () => onSelect(card.id));
+    const choice = button(active ? 'cache-card active' : 'cache-card', '', `cache-session-${card.id}`, () => onSelect(card.id, card.harness));
     choice.setAttribute('aria-pressed', String(active));
     const tooltip = card.title ? `${card.title}\n${card.id}` : card.id;
     const summary = card.ratio === null ? t.cardNoReads : card.neutral ? t.cardCold : t.cardRatio;
     append(choice,
       titled(card.title ? node('span', 'cache-card-name', card.title) : append(node('span', 'cache-card-name'), node('span', 'id-text', card.id)), tooltip),
-      titled(append(node('span', 'cache-card-meta'), badge(card.harness), card.title ? node('span', 'id-text', card.id) : null), tooltip),
+      titled(append(node('span', 'cache-card-meta'), badge(card.harness), card.title ? node('span', 'id-text', card.id) : null,
+        // Only a session of another tool can be one that Magic Context does not manage.
+        card.managed === false ? node('span', 'cache-card-unmanaged', t.unmanagedLabel) : null), tooltip),
       titled(node('span', `cache-card-figure ${figureTone(card)}`, card.ratio === null ? '—' : format.percent(card.ratio)), summary),
       titled(append(node('span', 'cache-card-foot'),
         node('span', '', format.counted(card.events, t.eventOne, t.eventCount)),
@@ -216,7 +227,7 @@ export const renderCacheCards = (cards: CacheCard[], selected: string, locale: L
   return append(section, node('div', 'section-eyebrow', t.recentSessions), row);
 };
 
-export type ChartSession = { id: string; title: string; harness: CacheCard['harness'] };
+export type ChartSession = { id: string; title: string; harness: Harness };
 
 const chartHead = (session: ChartSession, events: CacheEvent[], locale: Locale): HTMLElement => {
   const t = copy[locale];

@@ -97,7 +97,7 @@ describe('cache view live refresh', () => {
 });
 
 describe('cache view toolbar', () => {
-  test('has the dashboard controls in its order, with OpenCode generations as the only harnesses', () => {
+  test('has the dashboard controls in its order, with the harnesses that it can read', () => {
     const view = fake(renderCacheToolbar(toolbarState, 'en', toolbarHandlers));
     assert.equal(view.find((node) => node.tagName === 'h1')?.textContent, 'Cache Diagnostics');
     const [recent, harness] = byClass(view, 'fsel');
@@ -105,7 +105,7 @@ describe('cache view toolbar', () => {
     assert.equal(byClass(recent!, 'fsel-trigger')[0]!.text, 'Recent: 200 ▾');
     assert.equal(byClass(harness!, 'fsel-trigger')[0]!.text, 'Harness: All ▾');
     assert.deepEqual(byClass(recent!, 'fsel-option').map((option) => option.textContent), ['Recent: 200', 'Recent: 400', 'Recent: 600', 'Recent: 800', 'Recent: 1000']);
-    assert.deepEqual(byClass(harness!, 'fsel-option').map((option) => option.textContent), ['Harness: All', 'OpenCode', 'OpenCode 2']);
+    assert.deepEqual(byClass(harness!, 'fsel-option').map((option) => option.textContent), ['Harness: All', 'OpenCode', 'OpenCode 2', 'Claude Code', 'Codex']);
     assert.deepEqual(byClass(view, 'toggle-chip').map((node) => node.text), ['Show unmanaged', 'Show subagents']);
     assert.equal(byClass(view, 'toolbar-btn')[0]!.text, 'Pause');
     assert.match(view.text, /Live/);
@@ -284,6 +284,6 @@ describe('turns table', () => {
   });
 
   test('says that no cache events were found', () => {
-    assert.match(draw([]).text, /No cache events found Cache data is read from OpenCode sessions/);
+    assert.match(draw([]).text, /No cache events found Cache data is read from OpenCode, Claude Code, and Codex sessions/);
   });
 });

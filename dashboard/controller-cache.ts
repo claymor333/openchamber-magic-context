@@ -1,23 +1,29 @@
 // The Cache view: its reads, its choices and when it reads again.
-import { cacheEventsSchema, cacheSessionsSchema, parseDto, type CacheEvent, type CacheEvents, type CacheSessions } from '../dashboard-shared.js';
+import { toolEventsSchema, toolSessionsSchema, type Tool, type ToolEvents } from '../dashboard-records-shared.js';
+import { cacheEventsSchema, cacheSessionsSchema, parseDto, type CacheEvent, type CacheEvents } from '../dashboard-shared.js';
 import { cardsFitting } from './cache-format.js';
 import { eventsDue, pollInterval } from './cache-poll.js';
 import { copy } from './copy.js';
 import { node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
 import { cacheStyles } from './styles-cache.js';
-import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns, type CacheHarness, type ChartSession } from './view-cache.js';
+import { renderCacheCards, renderCacheToolbar, renderChart, renderTurns, type CacheHarness, type ChartSession, type Harness, type ListedCard } from './view-cache.js';
 import type { View, ViewFactory } from './view.js';
+
+const isTool = (harness: CacheHarness): harness is Tool => harness === 'claude_code' || harness === 'codex';
+/** Times are ISO strings, so they sort as text. A session without one goes last. */
+const newestFirst = (a: ListedCard, b: ListedCard): number => (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
 
 export const cacheView: ViewFactory = (page) => {
   let selected = '';
+  let selectedHarness: Harness = 'opencode2';
   // The selected card stays named when newer sessions push it out of the list.
   let shown: ChartSession = { id: '', title: '', harness: 'opencode2' };
   let expanded = new Set<string>();
   let step = '';
   let limit = 200;
   let harness: CacheHarness = '';
-  // The dashboard lists unmanaged sessions of other tools only. Every OpenCode session is managed.
+  // Only sessions of other tools can be unmanaged. Every OpenCode session is managed.
   let unmanaged = false;
   let subagents = false;
   let paused = false;
@@ -33,20 +39,48 @@ export const cacheView: ViewFactory = (page) => {
   turns.setAttribute('data-scroll', 'turns');
   element.append(toolbar, cards, chart, turns);
 
+  // The OpenCode sessions, and those of Claude Code and Codex, which are read from their session files.
   const sessions = createResource(
     () => page.get('/dashboard/cache/sessions', { limit: String(limit), ...subagents ? { subagents: '1' } : {}, ...harness ? { harness } : {} }),
     (body) => parseDto(cacheSessionsSchema, body),
     () => onSessions(),
   );
-  const events = createResource(
-    () => page.get('/dashboard/cache/events', { session: selected, limit: String(limit) }),
-    (body) => parseDto(cacheEventsSchema, body),
+  const tools = createResource(
+    () => page.get('/dashboard/cache/tools', { window: String(limit), ...unmanaged ? { unmanaged: '1' } : {}, ...isTool(harness) ? { harness } : {} }),
+    (body) => {
+      const read = parseDto(toolSessionsSchema, body);
+      // Neither tool keeps sessions here. That is no failed read, and the view says nothing about it.
+      return read?.state === 'missing' ? { ...read, state: 'ready' as const, sessions: [] } : read;
+    },
+    () => onSessions(),
+  );
+  const events = createResource<CacheEvents | ToolEvents>(
+    () => isTool(selectedHarness)
+      ? page.get('/dashboard/cache/tools/events', { harness: selectedHarness, session: selected, limit: String(limit) })
+      : page.get('/dashboard/cache/events', { session: selected, limit: String(limit) }),
+    (body) => isTool(selectedHarness) ? parseDto(toolEventsSchema, body) : parseDto(cacheEventsSchema, body),
     () => page.render(),
   );
 
-  const select = (sessionId: string): void => {
-    if (sessionId === selected) return;
+  /** The lists that the Harness choice can show. */
+  const lists = () => isTool(harness) ? [tools] : harness ? [sessions] : [sessions, tools];
+
+  /** Both lists as one, newest activity first. Null until one of them was read. */
+  const listed = (): ListedCard[] | null => {
+    const read = lists();
+    if (!read.some((resource) => resource.data)) return null;
+    const openCode: ListedCard[] = read.includes(sessions) ? sessions.data?.sessions ?? [] : [];
+    const others: ListedCard[] = (read.includes(tools) ? tools.data?.sessions ?? [] : []).map((card) => ({
+      id: card.id, harness: card.harness, title: card.folder, subagent: false, lastActivity: card.lastActivity,
+      events: card.events, busts: card.busts, ratio: card.ratio, neutral: card.neutral, managed: card.managed,
+    }));
+    return [...openCode, ...others].sort(newestFirst);
+  };
+
+  const select = (sessionId: string, of: Harness): void => {
+    if (sessionId === selected && of === selectedHarness) return;
     selected = sessionId;
+    selectedHarness = of;
     expanded = new Set();
     step = '';
     events.reset();
@@ -54,33 +88,36 @@ export const cacheView: ViewFactory = (page) => {
     if (selected) void events.reload();
   };
   const onSessions = (): void => {
-    const list = (sessions.data as CacheSessions | null)?.sessions;
-    if (list && !sessions.loading) {
-      const top = (list.find((card) => !card.subagent) ?? list[0])?.id ?? '';
+    const list = listed();
+    // The newest session of all is known only when no list is still being read.
+    if (list && !lists().some((resource) => resource.loading)) {
+      const top = list.find((card) => !card.subagent) ?? list[0];
       const gone = refiltered && !list.some((card) => card.id === selected);
       refiltered = false;
       // With no session to select, the view still has to say what the read found.
-      if ((!selected || gone) && top !== selected) return select(top);
+      if ((!selected || gone) && (top?.id ?? '') !== selected) return select(top?.id ?? '', top?.harness ?? 'opencode2');
     }
     page.render();
   };
   const refilter = (): void => {
     refiltered = true;
     sessions.reset();
+    tools.reset();
     page.render();
-    void sessions.reload();
+    for (const resource of lists()) void resource.reload();
   };
 
   const handlers = {
     limit: (next: number) => {
       limit = next;
       sessions.reset();
+      tools.reset();
       events.reset();
       page.render();
       void page.load(view);
     },
     harness: (next: CacheHarness) => { harness = next; refilter(); },
-    unmanaged: () => { unmanaged = !unmanaged; page.render(); },
+    unmanaged: () => { unmanaged = !unmanaged; refilter(); },
     subagents: () => { subagents = !subagents; refilter(); },
     pause: () => {
       paused = !paused;
@@ -118,18 +155,20 @@ export const cacheView: ViewFactory = (page) => {
   };
 
   const render = (): void => {
-    const list = (sessions.data as CacheSessions | null)?.sessions;
-    const loaded = (events.data as CacheEvents | null)?.events;
+    const list = listed();
+    const loaded = events.data?.events;
     const card = list?.find((candidate) => candidate.id === selected);
     if (card) shown = { id: card.id, title: card.title, harness: card.harness };
-    else if (shown.id !== selected) shown = { ...shown, id: selected, title: '' };
+    else if (shown.id !== selected) shown = { id: selected, harness: selectedHarness, title: '' };
     const state = { limit, harness, unmanaged, subagents, paused };
     redraw(toolbar, state, () => renderCacheToolbar(state, page.locale(), handlers));
     const count = cardsFitting(fits);
     redraw(cards, [list, selected, count], () => renderCacheCards(list?.slice(0, count) ?? [], selected, page.locale(), select));
     redraw(chart, [shown, loaded, step], () => renderChart(shown, loaded ?? [], step, page.locale(), show));
     // "No cache events" is a claim about a read, so it waits for one. The notice reports a failed read.
-    const table = loaded || (list && !selected) ? 'read' : (selected ? events : sessions).failure ? 'failed' : 'reading';
+    // With no session selected, the claim needs every list that the Harness choice can show.
+    const table = loaded || (!selected && lists().every((resource) => resource.data)) ? 'read'
+      : (selected ? events.failure : lists().some((resource) => resource.failure)) ? 'failed' : 'reading';
     redraw(turns, [loaded, [...expanded], step, table], () => {
       if (table === 'read') return renderTurns(loaded ?? [], { expanded, step }, page.locale(), toggle);
       return node('div', table === 'reading' ? 'empty-state' : '', table === 'reading' ? copy[page.locale()].loadingEvents : '');
@@ -146,9 +185,9 @@ export const cacheView: ViewFactory = (page) => {
   /** Events are read again only when the selected session moved, as the dashboard does. */
   let seen = '';
   const poll = async (): Promise<void> => {
-    await sessions.reload();
+    await Promise.all(lists().map((resource) => resource.reload()));
     if (!selected) return;
-    const card = (sessions.data as CacheSessions | null)?.sessions.find((candidate) => candidate.id === selected);
+    const card = listed()?.find((candidate) => candidate.id === selected);
     const activity = card ? `${selected} ${limit} ${card.lastActivity}` : '';
     const sinceRead = Date.now() - (events.readAt?.getTime() ?? 0);
     if (!eventsDue({ loading: events.loading, hasData: Boolean(events.data), activity, seen, sinceRead })) return;
@@ -162,7 +201,7 @@ export const cacheView: ViewFactory = (page) => {
     id: 'cache',
     label: () => copy[page.locale()].tabCache,
     element,
-    resources: () => selected ? [sessions, events] : [sessions],
+    resources: () => selected ? [...lists(), events] : lists(),
     get refreshMs() { return pollInterval(document.hasFocus()); },
     paused: () => paused,
     poll,

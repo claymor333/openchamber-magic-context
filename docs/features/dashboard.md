@@ -104,7 +104,13 @@ The view looks and behaves like the Cache Diagnostics page of the Magic Context 
 
 From top to bottom: the title **Cache Diagnostics** with the controls, **Recent sessions**, **Cache hit timeline**, and **Turns**. The controls are **Recent: 200** to **Recent: 1000**, **Harness: All**, **Show unmanaged**, **Show subagents**, the **Live** state, and **Pause**.
 
-**Recent sessions** shows one row of cards: as many as fit at 180 px each, from 1 to 10. A narrow page shows 10 cards and scrolls them sideways. The cards are the OpenCode sessions with the newest activity that made at least one model request. Archived sessions are left out. Subagent sessions are left out until **Show subagents** is on. **Harness** limits the list to OpenCode or OpenCode 2. **Show unmanaged** follows the dashboard rule, which only filters sessions of Claude Code, Codex, and Broca. This page does not read those, so the control changes nothing here. A card shows the session title, the harness badge and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+**Recent sessions** shows one row of cards: as many as fit at 180 px each, from 1 to 10. A narrow page shows 10 cards and scrolls them sideways. The cards are the sessions with the newest activity that made at least one model request, of OpenCode, Claude Code, and Codex together. Archived OpenCode sessions are left out. Subagent sessions of OpenCode are left out until **Show subagents** is on. **Harness** limits the list to OpenCode, OpenCode 2, Claude Code, or Codex. A card shows the session title, the harness badge and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+
+### Claude Code and Codex
+
+Their sessions come from the session files under `~/.claude/projects` and `~/.codex/sessions` of the user that runs OpenChamber. The folders are walked at most every 5 seconds, so a new session can take that long to appear. A card is named after the last folder of the session's working directory. As in dashboard v0.21.7, a session that Magic Context holds no state for is **unmanaged**: it is listed only while **Show unmanaged** is on, its card says so, and a smaller prompt in it is shown as **Prompt tokens dropped**. Magic Context runs inside OpenCode, so every OpenCode session is managed. A session of these tools has no recorded cause. Codex records no cache writes, so its steps are graded by the share of the prompt that came from the cache.
+
+Only real files and folders below the two folders are read, and links are not followed. At most 5,000 files and 6 folder levels per tool, lines of up to 1 MiB, and 32 MiB per request are read, newest files first. Only new bytes are read after that, and the folders are looked at no more than once in 5 seconds. From each line only IDs, times, the folder name, the model, token counts, and the finish reason are kept, never text. Large folders are read over several requests after the service starts, and until then the list and the figures of a session can be incomplete.
 
 The selected session shows its newest model, the context use against the context window, a timeline with one bar per model request, and the list of turns. **Recent** sets how many of the newest requests are loaded: 200, 400, 600, 800, or 1,000. A bar's tooltip shows its time, state, and token counts. Selecting a bar shows its turn in the list. The arrow, Home, and End keys move between bars.
 
@@ -115,7 +121,7 @@ The rules are those of the Magic Context dashboard v0.21.7:
 - A step's cache hit is the share of the expected read. It can be slightly over 100%. Without an earlier cache read, it is the share of the prompt that came from the cache.
 - A session with no cache read at all is shown as **No cache data** and is not graded.
 - A prompt that is at least 15,000 tokens smaller than the one before marks **Magic Context reclaimed context**, with its cause or **Cause not recorded**. The legend calls the mark **Context reduced**. A step without such a drop shows its cause on its own tooltip line.
-- The dashboard credits Magic Context only in sessions that it manages, and shows **Prompt tokens dropped** elsewhere. Magic Context manages every OpenCode session, so no session on this page shows that text. The two dashboard sentences about the request size need the size of each request, which OpenCode does not record.
+- The dashboard credits Magic Context only in sessions that it manages, and shows **Prompt tokens dropped** elsewhere. The two dashboard sentences about the request size need the size of each request, which OpenCode does not record.
 - The cause comes from `transform_decisions`: a failed transform, emergency compaction, or the recorded reason. A recorded pass names a cause only when it changed the prompt: it was an `execute` pass, it has one of Magic Context's rebuild reasons, or the host released its frozen replay (`lkg_frozen_release:`) without `first_changed=none`. A pass that only replayed the earlier prompt explains nothing. A bust with no recorded cause and no failed transform can be a loss on the provider's side. It is shown in the secondary text color with an explanation, not as something Magic Context did:
   - **Cache expired after N min idle** (hours from 120 minutes on): the time since the earlier request is longer than the cache lifetime.
   - **Provider cache miss**: the time is shorter than the lifetime, the earlier request read the cache, this one read less than the earlier prompt minus max(64, the uncached input of the earlier request), and the prompt did not get smaller. With cache writes in the loaded steps, uncached input counts like a read.
@@ -132,7 +138,7 @@ Times are shown as `Dec 25 17:20`, on a 24-hour clock.
 
 Differences from the dashboard:
 
-- Only OpenCode sessions are listed. The dashboard also lists Claude Code, Codex, and Pi.
+- Pi, Oh My Pi, and Broca sessions are not listed.
 - There is no theme switch. The status bar also has the time of the last read and **Refresh**.
 - Credentials in session titles are hidden.
 - A notice above the view says when the shown data is old or could not be read.
@@ -206,6 +212,7 @@ The service reads the configured Magic Context database read-only, with `PRAGMA 
 | Primers | 200 promoted primers and 200 candidates. |
 | Cache cards | 10 sessions, each over the selected number of requests. |
 | Cache session | the newest 200 to 1,000 requests. From message rows only IDs, times, token counts, model names, and how a step ended are read, never message text. |
+| Claude Code and Codex | 5,000 files and 6 folder levels per tool, 1 MiB per line, 32 MiB per request, the newest 1,000 requests of a file, 50 listed sessions. |
 | Config | the user file and the project files, 256 KiB each; at most 200 listed projects and 1,000 rows for each file. |
 | Logs | 512 KiB per read; 200 entries on the first read, 500 on the page; 65,536 characters per entry. |
 | Directives, candidates | newest 500 of each, and at most 7,500,000 bytes of entries as sent, because OpenChamber drops an answer over 8,000,000 bytes. Whole entries are left out, memories first in line. The counts stay exact, and the page says when the list is cut. |

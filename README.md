@@ -46,6 +46,8 @@ The full-screen page is different. It shows session titles, the compartments, fa
 
 This is not a complete OpenCode or Magic Context event stream. Cache samples are provider-reported snapshots. Durable transform-decision rows omit some defer/cache-hit passes; Rust mode's separate `mc_pass_trace` store is not read by this package, although known `rust pass:` log lines are normalized to metadata; and process-local Historian/Dreamer activity can change between polls. Log parsing is best-effort and reports detected gaps, rotation, truncation, retention, and backpressure; short-lived or unknown-format records may be missed. A tested read-only Rust module-store adapter is separate follow-up work. Complete TypeScript/Rust pass coverage would require a bounded producer event contract from Magic Context, which this project does not modify.
 
+For the Cache view it also reads the session files of Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`), and keeps only IDs, times, folder names, models, token counts, and finish reasons from them.
+
 The service does not start the Dashboard binary, call its HTTP server, execute shell commands, or write to either database. SQLite is opened read-only. If `node:sqlite` is unavailable in the server runtime, database providers are marked unsupported while the RPC/log providers can still operate.
 
 ## Paths and configuration

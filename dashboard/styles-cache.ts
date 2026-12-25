@@ -34,6 +34,9 @@ export const cacheStyles = `
 .mcd .id-text.selectable { user-select: all; cursor: text; }
 .mcd .pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 500; letter-spacing: 0.02em; }
 .mcd .pill.harness { font-size: 9px; line-height: 1.3; text-transform: uppercase; flex-shrink: 0; }
+.mcd .pill.blue { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.mcd .pill.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+.mcd .cache-card-unmanaged { font-size: 11px; color: var(--text-quiet); white-space: nowrap; flex-shrink: 0; }
 .mcd .pill.amber { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--amber); }
 .mcd .pill.red { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 .mcd .cache-section { padding: 0 20px 14px; flex-shrink: 0; }

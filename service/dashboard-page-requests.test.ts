@@ -217,9 +217,10 @@ describe('dashboard page requests', () => {
     await page.visible(false);
     await page.visible(true);
     page.requests();
-    // The list arrives, the status line takes its place, and the read of the steps has to wait.
+    // The list arrives. The list of the other tools is read, then the status line takes the place, and
+    // the read of the steps has to wait.
     await page.step('/dashboard/cache/sessions');
-    assert.deepEqual(page.requests().map((request) => request.path), ['/dashboard/status']);
+    assert.deepEqual(page.requests().map((request) => request.path), ['/dashboard/cache/tools', '/dashboard/status']);
     await page.open('logs');
     await page.release();
     await page.open('cache');
