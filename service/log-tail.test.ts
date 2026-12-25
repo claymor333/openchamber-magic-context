@@ -55,7 +55,8 @@ describe('bounded incremental Magic Context log provider', () => {
       `[2026-09-26T12:00:01Z] [magic-context][session-x] rust pass: decision=HARD reason=first_render in=4 out=3 private_path=/secret`,
     );
     assert.equal(rustPass?.category, 'transform');
-    assert.equal(rustPass?.inputTokens, 4);
+    // Upstream writes `in=` from `messages.length`: it counts messages, not tokens.
+    assert.equal(rustPass?.inputTokens, null);
     assert.equal(JSON.stringify(rustPass).includes('/secret'), false);
   });
 

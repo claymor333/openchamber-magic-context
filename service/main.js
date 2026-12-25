@@ -3402,7 +3402,7 @@ var parseMagicContextLogLine = (line) => {
     at: parsedTime(time),
     level: normalizedLevel,
     category,
-    inputTokens: numberIn("tokens(?:\\.input| input)|^v2 usage: inputTokens") ?? (message.toLowerCase().startsWith("rust pass:") ? numberIn("\\bin") : null),
+    inputTokens: numberIn("tokens(?:\\.input| input)|^v2 usage: inputTokens"),
     cacheRead: numberIn("cache(?:\\.read| read)"),
     cacheWrite: numberIn("cache(?:\\.write| write)")
   };
