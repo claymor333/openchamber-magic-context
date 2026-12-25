@@ -145,6 +145,53 @@ describe('dashboard page requests', () => {
     assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
   });
 
+  /** The Config view with one project chosen, whose read still waited when the user left the view. */
+  const leaveWaitingProject = async (before: (page: Page) => Promise<unknown> = async () => undefined) => {
+    const page = await openPage();
+    const file = (path: string) => ({ state: 'ready', path, rows: [], truncated: false });
+    Object.assign(page.answers, {
+      '/dashboard/config': {
+        ...envelope, user: file('/home/u/magic-context.jsonc'), projects: [{ id: 'p1', name: 'one', path: '/work/one', state: 'ready' }], projectCount: 1, truncated: false,
+      },
+      '/dashboard/config/project': { ...envelope, project: 'p1', file: file('/work/one/magic-context.jsonc') },
+    });
+    await page.start();
+    await page.open('config');
+    await page.click('config-projects');
+    // Four reads of other views take all four places, so that the project's read has to wait.
+    for (const path of ['/dashboard/status', '/dashboard/directives', '/dashboard/logs', '/dashboard/cache/sessions']) page.held.add(path);
+    await page.open('directives');
+    await page.open('logs');
+    await page.open('cache');
+    await page.open('config');
+    await page.click('config-project-p1');
+    await before(page);
+    await page.open('logs');
+    await page.release();
+    page.requests();
+    return page;
+  };
+  const projectReads = (page: Page) => page.requests().map((request) => request.path).filter((path) => path.startsWith('/dashboard/config/'));
+
+  test('reads the selected project of the Config view when its waiting read was not sent', async () => {
+    const page = await leaveWaitingProject((current) => current.click('config-user'));
+    await page.open('config');
+    assert.deepEqual(projectReads(page), [], 'the user file is on screen');
+    // As in dashboard v0.21.7, Project Configs shows the cards again, so no project is read yet.
+    await page.click('config-projects');
+    assert.deepEqual(projectReads(page), []);
+    await page.click('config-project-p1');
+    assert.deepEqual(projectReads(page), ['/dashboard/config/project']);
+    assert.match(page.text(), /\/work\/one\/magic-context\.jsonc/);
+  });
+
+  test('reads the chosen project again when the user returns to it and its waiting read was not sent', async () => {
+    const page = await leaveWaitingProject();
+    await page.open('config');
+    assert.deepEqual(projectReads(page), ['/dashboard/config/project']);
+    assert.match(page.text(), /\/work\/one\/magic-context\.jsonc/);
+  });
+
   for (const [name, act, first] of [
     ['the status line', (page: Page) => page.click('refresh'), ['/dashboard/status']],
     ['the Cache view', (page: Page) => page.open('cache'), ['/dashboard/status', '/dashboard/cache/sessions']],

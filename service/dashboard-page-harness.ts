@@ -39,7 +39,7 @@ export const openPage = async () => {
   /** Routes that do not answer before `release`. */
   const held = new Set<string>();
   const failing = new Set<string>();
-  const waiting: Array<() => void> = [];
+  const waiting: Array<{ path: string; reply: () => void }> = [];
   let asked: string[] = [];
   /** Every request with its query, and whether the service would have refused it. */
   const requests: Array<{ path: string; query: Record<string, string> }> = [];
@@ -82,7 +82,7 @@ export const openPage = async () => {
           open -= 1;
           resolve(failing.has(path) ? { status: 500, body: '{}' } : { status: 200, body: JSON.stringify(typeof answer === 'function' ? answer(query) : answer) });
         };
-        if (held.has(path)) waiting.push(reply);
+        if (held.has(path)) waiting.push({ path, reply });
         else reply();
       }),
       dispose: () => undefined,
@@ -106,9 +106,13 @@ export const openPage = async () => {
     start: async () => { ready({ locale: 'en', theme: { mode: 'dark' } }); await settle(); },
     /** The routes asked for since the last call, without the status line. */
     asked: () => { const seen = asked.filter((path) => path !== '/dashboard/status'); asked = []; return seen; },
-    release: async () => { held.clear(); for (const reply of waiting.splice(0)) reply(); await settle(); },
-    /** Answers the oldest held request only. Later ones are still held. */
-    step: async () => { waiting.shift()?.(); await settle(); },
+    release: async () => { held.clear(); for (const entry of waiting.splice(0)) entry.reply(); await settle(); },
+    /** Answers one held request only, the oldest one or the oldest of a route. The others stay held. */
+    step: async (path?: string) => {
+      const index = path ? waiting.findIndex((entry) => entry.path === path) : 0;
+      if (index >= 0) waiting.splice(index, 1)[0]?.reply();
+      await settle();
+    },
     holding: () => waiting.length,
     requests: () => requests.splice(0),
     mostOpen: () => mostOpen,
