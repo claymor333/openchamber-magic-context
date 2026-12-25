@@ -14,8 +14,11 @@ const cacheEventSchema = z.object({
   // Share of the expected cache prefix that was read, 0 to 1.
   hit: z.number(),
   severity: severitySchema,
-  // A materialize reason as Magic Context recorded it, or `first_message`, `execute`, `transform_failed`, `unattributed`.
+  // A materialize reason as Magic Context recorded it, or `first_message`, `execute`, `transform_failed`, `cache_expired`,
+  // `provider_miss`, `unattributed`.
   cause: text,
+  // Whole minutes the session sat idle, with `cache_expired`.
+  idle: z.optional(z.number()),
   turn: z.string(),
   limit: z.number(),
   // True when no context limit was recorded and the largest prompt stands in for it.

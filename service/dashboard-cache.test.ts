@@ -7,15 +7,15 @@ import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
 
 afterEach(async () => { await removeRoots(); });
 
-type Step = { input?: number; read?: number; write?: number; finish?: string; model?: string; time?: number };
+type Step = { input?: number; read?: number; write?: number; finish?: string; model?: string; provider?: string; time?: number };
 
 const harness = async () => {
   const stores = await createStores();
   let db = stores.open();
   const sequence = new Map<string, number>();
-  const session = (id: string, extra: { title?: string; parent?: string; archived?: boolean; subagent?: boolean; updated?: number; limit?: number; transformError?: string; harness?: string } = {}) => {
+  const session = (id: string, extra: { title?: string; parent?: string; archived?: boolean; subagent?: boolean; updated?: number; limit?: number; transformError?: string; harness?: string; ttl?: string } = {}) => {
     insert(db.openCode, 'session_v2', { id, project_id: 'p', parent_id: extra.parent ?? null, title: extra.title ?? id, directory: '/work', time_updated: extra.updated ?? 1, time_archived: extra.archived ? 1 : null });
-    insert(db.context, 'session_meta', { session_id: id, harness: extra.harness ?? 'opencode2', is_subagent: extra.subagent ? 1 : 0, last_usage_context_limit: extra.limit ?? 0, last_transform_error: extra.transformError ?? null });
+    insert(db.context, 'session_meta', { session_id: id, harness: extra.harness ?? 'opencode2', is_subagent: extra.subagent ? 1 : 0, last_usage_context_limit: extra.limit ?? 0, last_transform_error: extra.transformError ?? null, cache_ttl: extra.ttl ?? null });
   };
   /** One assistant step. Returns its message ID. */
   const step = (sessionId: string, values: Step = {}): string => {
@@ -24,14 +24,14 @@ const harness = async () => {
     const id = `${sessionId}-m${seq}`;
     insert(db.openCode, 'session_message', { id, session_id: sessionId, type: 'assistant', seq, time_created: values.time ?? seq * 1_000, time_updated: values.time ?? seq * 1_000, data: JSON.stringify({
       tokens: { input: values.input ?? 0, output: 1, cache: { read: values.read ?? 0, write: values.write ?? 0 } },
-      finish: values.finish ?? 'stop', model: { providerID: 'anthropic', id: values.model ?? 'model-a' },
+      finish: values.finish ?? 'stop', model: { providerID: values.provider ?? 'anthropic', id: values.model ?? 'model-a' },
       content: [{ type: 'text', text: 'CONVERSATION-MARKER' }],
     }) });
     return id;
   };
   const decide = (sessionId: string, messageId: string, row: { decision?: string; reason?: string; emergency?: number; harness?: string }) =>
     insert(db.context, 'transform_decisions', { session_id: sessionId, harness: row.harness ?? 'opencode2', message_id: messageId, decision: row.decision ?? 'defer', materialize_reason: row.reason ?? null, emergency: row.emergency ?? 0 });
-  db.context.exec('ALTER TABLE session_meta ADD COLUMN last_transform_error TEXT');
+  db.context.exec('ALTER TABLE session_meta ADD COLUMN last_transform_error TEXT; ALTER TABLE session_meta ADD COLUMN cache_ttl TEXT');
   const paths = { magicContextDatabase: stores.context, openCodeDatabase: stores.openCode };
   return {
     session, step, decide, paths,
@@ -184,6 +184,79 @@ describe('cache bust causes', () => {
     const other = data.step('old', { read: 1_000 });
     data.decide('old', other, { reason: 'ttl_idle', harness: 'opencode2' });
     assert.deepEqual((await data.events('old')).events.map((event) => event.cause), ['first_message', 'unattributed', null]);
+    data.close();
+  });
+});
+
+describe('cache losses that Magic Context recorded no change for', () => {
+  const MINUTE = 60_000;
+  type Data = Awaited<ReturnType<typeof harness>>;
+  /** A warm cache of 100,000 tokens, then after `gap` a request of the same size that reads nothing. */
+  const loss = (data: Data, id: string, gap: number, values: { ttl?: string; provider?: string } = {}) => {
+    data.session(id, values.ttl === undefined ? {} : { ttl: values.ttl });
+    data.step(id, { read: 100_000, write: 1_000, input: 2, time: MINUTE, provider: values.provider });
+    data.step(id, { write: 101_000, input: 2, time: MINUTE + gap, provider: values.provider });
+  };
+  const last = async (data: Data, id: string) => {
+    const event = (await data.events(id)).events.at(-1)!;
+    return [event.cause, event.idle ?? null];
+  };
+
+  test('name the expired cache when the session sat idle longer than the lifetime Magic Context recorded', async () => {
+    const data = await harness();
+    const cases = [['5m', 6 * MINUTE], ['300000', 5 * MINUTE + 1], ['90s', 2 * MINUTE], [' 1h ', 135 * MINUTE], ['5m', 5 * MINUTE]] as const;
+    cases.forEach(([ttl, gap], index) => loss(data, `s${index}`, gap, { ttl }));
+    const found = [];
+    for (const index of cases.keys()) found.push(await last(data, `s${index}`));
+    // A gap of exactly the lifetime is neither: the cache may or may not be there.
+    assert.deepEqual(found, [['cache_expired', 6], ['cache_expired', 5], ['cache_expired', 2], ['cache_expired', 135], ['unattributed', null]]);
+    data.close();
+  });
+
+  test('use the documented 5 to 60 minutes of anthropic without a recorded duration, and no lifetime for others', async () => {
+    const data = await harness();
+    loss(data, 'between', 30 * MINUTE);
+    loss(data, 'expired', 61 * MINUTE);
+    loss(data, 'never', 61 * MINUTE, { ttl: 'never' });
+    loss(data, 'other', 600 * MINUTE, { provider: 'openai' });
+    loss(data, 'soon', MINUTE, { ttl: 'never' });
+    assert.deepEqual([await last(data, 'between'), await last(data, 'expired'), await last(data, 'never'), await last(data, 'other'), await last(data, 'soon')],
+      [['unattributed', null], ['cache_expired', 61], ['cache_expired', 61], ['unattributed', null], ['provider_miss', null]]);
+    data.close();
+  });
+
+  test('name a provider miss only for a short read of a prompt that did not get smaller', async () => {
+    const data = await harness();
+    loss(data, 'miss', 5 * MINUTE - 1, { ttl: '5m' });
+    // The prompt is 101,002 tokens and the allowance 64, so 100,937 no longer counts as the same prompt.
+    data.session('shrunk');
+    data.step('shrunk', { read: 100_000, write: 1_000, input: 2 });
+    data.step('shrunk', { write: 100_935, input: 2 });
+    // With cache writes, uncached input counts as comparable to a read, so nothing was lost here.
+    data.session('writes');
+    data.step('writes', { read: 100_000, write: 1_000, input: 2 });
+    data.step('writes', { input: 101_000 });
+    // Without any cache write, only the cached read counts.
+    data.session('implicit', { ttl: '5m' });
+    data.step('implicit', { read: 100_000, input: 2_000, provider: 'openai' });
+    data.step('implicit', { read: 1_000, input: 101_000, provider: 'openai' });
+    assert.deepEqual([await last(data, 'miss'), await last(data, 'shrunk'), await last(data, 'writes'), await last(data, 'implicit')],
+      [['provider_miss', null], ['unattributed', null], ['unattributed', null], ['provider_miss', null]]);
+    data.close();
+  });
+
+  test('keep a cause that Magic Context recorded, and name none for a warning', async () => {
+    const data = await harness();
+    loss(data, 'folded', 61 * MINUTE);
+    data.decide('folded', 'folded-m2', { decision: 'execute', reason: 'ttl_idle' });
+    data.session('failed', { transformError: 'x' });
+    data.step('failed', { read: 100_000, write: 1_000, time: MINUTE });
+    data.step('failed', { write: 101_000, time: 62 * MINUTE });
+    data.session('warned');
+    data.step('warned', { read: 100_000, time: MINUTE });
+    data.step('warned', { read: 90_000, input: 10_000, time: 62 * MINUTE });
+    assert.deepEqual([await last(data, 'folded'), await last(data, 'failed'), await last(data, 'warned')],
+      [['ttl_idle', null], ['transform_failed', null], [null, null]]);
     data.close();
   });
 });

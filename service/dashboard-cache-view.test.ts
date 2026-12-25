@@ -31,6 +31,30 @@ describe('cache view causes', () => {
   test('words the causes of dashboard v0.21.7', () => {
     assert.deepEqual(['tag_identity_repair', 'latest_turn_thinking_removed'].map((cause) => causeText(cause, copy.en)),
       ['Tag identity repair', 'Rejected thinking removed']);
+    assert.equal(causeText('provider_miss', copy.en), 'Provider cache miss (no change recorded by Magic Context)');
+  });
+
+  test('says how long the session was idle, in minutes below two hours', () => {
+    assert.deepEqual([11, 119, 120, 135].map((idle) => causeText('cache_expired', copy.en, idle)), [
+      'Cache expired after 11 min idle', 'Cache expired after 119 min idle', 'Cache expired after 2 h idle', 'Cache expired after 2 h 15 min idle']);
+  });
+
+  test('sets a provider-side loss apart from what Magic Context did, and explains it', () => {
+    const events = [
+      event('m1', { severity: 'full_bust', read: 0, cause: 'provider_miss' }),
+      event('m2', { severity: 'bust', cause: 'cache_expired', idle: 135 }),
+      event('m3', { severity: 'bust', cause: 'ttl_idle' }),
+    ];
+    const lines = byClass(fake(renderTurns(events, { expanded: new Set<string>(), step: '' }, 'en', nothing)), 'cache-turn-cause');
+    const miss = "The previous request read the cache moments earlier, within its lifetime. This request's prompt did not shrink and Magic Context recorded no change to it, yet the provider did not reuse its cache.";
+    const expired = "The time since the previous request is longer than the cache lifetime, so the provider dropped the cache. Magic Context recorded no change to this request's prompt.";
+    assert.deepEqual(lines.map((line) => [line.textContent, line.className.split(' ')[1], line.getAttribute('title')]), [
+      ['Cause: Idle cache refresh', 'amber', null],
+      ['Cause: Cache expired after 2 h 15 min idle', 'secondary', expired],
+      ['Cause: Provider cache miss (no change recorded by Magic Context)', 'secondary', miss],
+    ]);
+    const bars = byClass(fake(renderChart({ id: 's', title: 's', harness: 'opencode2' }, events, '', 'en', nothing)), 'ctx-bar');
+    assert.match(bars[1]!.getAttribute('title')!, new RegExp(`\nCause: Cache expired after 2 h 15 min idle\n${expired.replaceAll('.', '\\.')}\n\\(click`));
   });
 });
 

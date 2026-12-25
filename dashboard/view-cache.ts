@@ -59,7 +59,23 @@ const icon = (name: keyof typeof ICONS, size: number): HTMLElement => {
 };
 
 /** A known cause in the user's language. Magic Context can record others, which show as recorded. */
-export const causeText = (cause: string, t: Copy): string => (t as Record<string, string>)[`cause_${cause}`] ?? cause;
+export const causeText = (cause: string, t: Copy, idle = 0): string => cause === 'cache_expired'
+  ? fill(t.cause_cache_expired, { gap: idleGap(idle, t) })
+  : (t as Record<string, string>)[`cause_${cause}`] ?? cause;
+
+/** Minutes below two hours, hours and minutes from there. */
+const idleGap = (minutes: number, t: Copy): string => {
+  if (minutes < 120) return fill(t.gapMinutes, { minutes });
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? fill(t.gapHoursMinutes, { hours, minutes: minutes % 60 }) : fill(t.gapHours, { hours });
+};
+
+const PROVIDER_SIDE = new Set(['provider_miss', 'cache_expired']);
+
+/** What the cause means, for the causes that need it. */
+const causeNote = (cause: string | null, t: Copy): string | null => cause === 'transform_failed' ? t.failedNote
+  : cause === 'provider_miss' ? t.providerMissNote
+    : cause === 'cache_expired' ? t.expiredNote : null;
 
 const formats = (locale: Locale) => {
   const whole = new Intl.NumberFormat(locale);
@@ -244,8 +260,9 @@ const barTitle = (event: CacheEvent, locale: Locale): string => {
     event.severity === 'unknown' ? t.tipNotReported : fill(t.tipCached, { cached: format.number(event.read), percent: format.none(total > 0 ? event.read / total * 100 : 0) }),
     fill(t.tipUncached, { count: format.number(event.input + event.write) }),
     fill(t.tipWrites, { count: format.number(event.write) }),
-    event.drop ? `${t.tipDrop}${event.cause ? ` — ${causeText(event.cause, t)}` : ''}` : null,
-    event.cause === 'transform_failed' ? t.failedNote : null,
+    event.drop ? `${t.tipDrop}${event.cause ? ` — ${causeText(event.cause, t, event.idle)}` : ''}` : null,
+    !event.drop && event.cause ? fill(t.causeLine, { cause: causeText(event.cause, t, event.idle) }) : null,
+    causeNote(event.cause, t),
     t.tipClick,
   ].filter((line) => line !== null).join('\n');
 };
@@ -256,7 +273,7 @@ const dropTip = (event: CacheEvent, locale: Locale): HTMLElement => {
   const tip = append(node('div', 'ctx-drop-tip'),
     node('div', 'ctx-drop-tip-title', t.reclaimTitle),
     node('div', 'ctx-drop-tip-row', formatDateTime(event.time, locale)),
-    node('div', 'ctx-drop-tip-row', event.cause ? fill(t.causeLine, { cause: causeText(event.cause, t) }) : t.causeMissing),
+    node('div', 'ctx-drop-tip-row', event.cause ? fill(t.causeLine, { cause: causeText(event.cause, t, event.idle) }) : t.causeMissing),
     node('div', 'ctx-drop-tip-hint', t.clickStep));
   tip.hidden = true;
   return tip;
@@ -381,10 +398,12 @@ const status = (severity: Severity, t: Copy): HTMLElement => {
     : node('span', 'cache-status-text', t[SEVERITY_TEXT[severity]]);
 };
 
-const causeLine = (cause: string, t: Copy): HTMLElement => {
-  const failed = cause === 'transform_failed';
-  const line = node('div', `cache-turn-cause ${failed ? 'red' : 'amber'}`, fill(t.causeLine, { cause: causeText(cause, t) }));
-  return failed ? titled(line, t.failedNote) : line;
+const causeLine = (cause: string, idle: number | undefined, t: Copy): HTMLElement => {
+  // A loss on the provider's side is context, not something that Magic Context did.
+  const color = cause === 'transform_failed' ? 'red' : PROVIDER_SIDE.has(cause) ? 'secondary' : 'amber';
+  const line = node('div', `cache-turn-cause ${color}`, fill(t.causeLine, { cause: causeText(cause, t, idle) }));
+  const note = causeNote(cause, t);
+  return note ? titled(line, note) : line;
 };
 
 /** The six figure columns that a turn row and a step row share. */
@@ -444,7 +463,7 @@ export const renderTurns = (events: CacheEvent[], state: TurnsState, locale: Loc
     // The row's status comes from its worst step, the figures from its last one.
     append(main, ...cells(turn.events[0]!.time, { ...last, severity: turn.worst.severity }, last,
       turn.events.reduce((sum, event) => sum + event.write, 0), locale), steps);
-    const item = append(node('div', `cache-turn ${toneOf(turn.worst.severity)}`), main, turn.worst.cause ? causeLine(turn.worst.cause, t) : null);
+    const item = append(node('div', `cache-turn ${toneOf(turn.worst.severity)}`), main, turn.worst.cause ? causeLine(turn.worst.cause, turn.worst.idle, t) : null);
     item.setAttribute('data-turn', turn.id);
     if (open) {
       const list = node('div', 'cache-steps');
@@ -452,7 +471,7 @@ export const renderTurns = (events: CacheEvent[], state: TurnsState, locale: Loc
         const step = node('div', `cache-step-row ${toneOf(event.severity)}${event.id === state.step ? ' selected' : ''}`);
         step.setAttribute('data-step', event.id);
         append(step, append(node('div', 'cache-turn-grid'), ...cells(event.time, event, event, event.write, locale), node('span')),
-          event.cause ? causeLine(event.cause, t) : null);
+          event.cause ? causeLine(event.cause, event.idle, t) : null);
         list.append(step);
       }
       item.append(list);

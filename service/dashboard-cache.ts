@@ -3,7 +3,7 @@
 // follow the Magic Context dashboard v0.21.7 (src-tauri/src/db.rs). From message rows only IDs,
 // times, and token, model and finish fields are read.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
-import { cardSummary } from '../dashboard-cache-model.js';
+import { cardSummary, prompt } from '../dashboard-cache-model.js';
 import type { CacheEvent, CacheEvents, CacheSessions, ReadState, Severity } from '../dashboard-shared.js';
 import { hasColumns, readBothKept } from './dashboard-db.js';
 import { STORES, type Harness } from './dashboard-sessions.js';
@@ -66,7 +66,12 @@ const attribution = (magicContext: DatabaseSync, harness: string, sessionId: str
     const rows = magicContext.prepare("SELECT harness FROM session_meta WHERE session_id = ? AND TRIM(COALESCE(last_transform_error, '')) != ''").all(sessionId);
     failed = ofHarness(rows, harness).length > 0;
   }
-  return { decisions, limit, failed, complete: readable };
+  let ttl: string | null = null;
+  if (hasColumns(meta, 'session_id', 'harness', 'cache_ttl')) {
+    const rows = magicContext.prepare('SELECT harness, cache_ttl FROM session_meta WHERE session_id = ? AND cache_ttl IS NOT NULL').all(sessionId);
+    ttl = stringValue(ofHarness(rows, harness)[0]?.cache_ttl);
+  }
+  return { decisions, limit, failed, ttl, complete: readable };
 };
 
 /** Every reason that Magic Context records when it rebuilds the prompt. */
@@ -93,6 +98,32 @@ const decisionCause = (decision: Decision | undefined): string | null => {
   if (!changedPrompt(decision)) return null;
   if (decision.reason !== null) return redactSecretText(decision.reason);
   return decision.decision === 'execute' ? 'execute' : null;
+};
+
+const MINUTE = 60_000;
+const TTL_UNIT: Record<string, number> = { '': 1, s: 1_000, m: MINUTE, h: 60 * MINUTE };
+
+type Lifetime = { shortest: number; longest: number };
+
+/** How long the cached prompt lasts: what Magic Context recorded for the session, else what the provider documents. */
+const cacheLifetime = (recorded: string | null, provider: string | null): Lifetime | null => {
+  const [, amount, unit = ''] = /^(\d+)(s|m|h)?$/.exec(recorded?.trim() ?? '') ?? [];
+  const ms = Number(amount ?? 0) * TTL_UNIT[unit]!;
+  // `never` and other words are no duration.
+  if (ms > 0) return { shortest: ms, longest: ms };
+  return provider === 'anthropic' ? { shortest: 5 * MINUTE, longest: 60 * MINUTE } : null;
+};
+
+/** A loss on the provider's side, for a request that Magic Context recorded no change to. */
+const providerLoss = (previous: CacheEvent, event: CacheEvent, lifetime: Lifetime | null, writesReported: boolean): { cause: string; idle?: number } | null => {
+  if (!lifetime) return null;
+  const gap = event.time - previous.time;
+  if (gap > lifetime.longest) return { cause: 'cache_expired', idle: Math.floor(gap / MINUTE) };
+  // The least the next request reads of an unchanged prompt. With cache writes, its uncached input counts as well.
+  const floor = prompt(previous) - Math.max(64, previous.input);
+  const comparable = event.read + (writesReported ? event.input : 0);
+  const missed = gap >= 0 && gap < lifetime.shortest && previous.read > 0 && comparable < floor && prompt(event) >= floor;
+  return missed ? { cause: 'provider_miss' } : null;
 };
 
 /** What one message row tells about one model request. */
@@ -167,7 +198,7 @@ const newestRequests = (openCode: DatabaseSync, path: string, store: ReadableSto
 /** The newest `window` requests of a session, oldest first, each graded against the one before it. */
 const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, path: string, store: ReadableStore, sessionId: string, window: number): { events: CacheEvent[]; complete: boolean } => {
   const rows = newestRequests(openCode, path, store, sessionId, window);
-  const { decisions, limit, failed, complete } = attribution(magicContext, store.harness, sessionId);
+  const { decisions, limit, failed, ttl, complete } = attribution(magicContext, store.harness, sessionId);
   const first = firstRequest(openCode, store, sessionId);
   const events: CacheEvent[] = rows.map(({ finish: _finish, parent: _parent, provider, model, ...counts }) => ({
     ...counts,
@@ -183,6 +214,7 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, path:
   }));
   // A session without a single cache read reports no cache figures, so nothing can be graded.
   const reportsCache = events.some((event) => event.read > 0);
+  const writesReported = events.some((event) => event.write > 0);
   const largest = events.reduce((most, event) => Math.max(most, event.input + event.read + event.write), 0);
   let turn = '';
   let continues = false;
@@ -199,7 +231,6 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, path:
     event.estimated = !limit && largest > 0;
     event.hit = promptTokens > 0 ? event.read / promptTokens : 0;
     const decided = decisionCause(decisions.get(event.id));
-    const bustCause = decided ?? (failed ? 'transform_failed' : 'unattributed');
     let severity: Severity = 'stable';
     let cause: string | null = null;
     if (!reportsCache) {
@@ -212,8 +243,13 @@ const sessionEvents = (magicContext: DatabaseSync, openCode: DatabaseSync, path:
       const retained = event.read === 0 ? 0 : event.read / expected;
       event.hit = retained;
       severity = event.read === 0 ? 'full_bust' : retained >= 0.95 ? 'stable' : retained >= 0.80 ? 'warning' : 'bust';
-      if (severity === 'bust' || severity === 'full_bust') cause = bustCause;
-      else if (severity === 'warning') cause = decided;
+      if (severity === 'bust' || severity === 'full_bust') {
+        // What Magic Context recorded comes first. The provider's side only fills the gap it leaves.
+        const recorded = decided ?? (failed ? 'transform_failed' : null);
+        const lost = recorded === null ? providerLoss(previous, event, cacheLifetime(ttl, event.provider), writesReported) : null;
+        cause = recorded ?? lost?.cause ?? 'unattributed';
+        if (lost?.idle !== undefined) event.idle = lost.idle;
+      } else if (severity === 'warning') cause = decided;
     }
     event.drop = Boolean(previous) && previous!.input + previous!.read + previous!.write - promptTokens >= DROP_TOKENS;
     if (event.drop) cause ??= decided;

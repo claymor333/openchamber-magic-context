@@ -134,6 +134,7 @@ export const cacheStyles = `
 .mcd .cache-status-text { color: var(--text-secondary); }
 .mcd .cache-turn-cause { padding: 0 14px 8px; margin-top: -3px; font-size: 11px; overflow-wrap: anywhere; }
 .mcd .cache-turn-cause.amber { color: var(--amber); }
+.mcd .cache-turn-cause.secondary { color: var(--text-secondary); }
 .mcd .cache-turn-cause.red { color: var(--red); }
 .mcd .cache-steps { background: var(--bg-panel); border-top: 1px solid var(--border); padding: 2px 0; }
 .mcd .cache-step-row > .cache-turn-grid { padding-top: 5px; padding-bottom: 5px; font-size: 11.5px; }

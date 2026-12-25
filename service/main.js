@@ -3109,7 +3109,12 @@ var attribution = (magicContext, harness, sessionId) => {
     const rows = magicContext.prepare("SELECT harness FROM session_meta WHERE session_id = ? AND TRIM(COALESCE(last_transform_error, '')) != ''").all(sessionId);
     failed = ofHarness(rows, harness).length > 0;
   }
-  return { decisions, limit, failed, complete: readable };
+  let ttl = null;
+  if (hasColumns(meta, "session_id", "harness", "cache_ttl")) {
+    const rows = magicContext.prepare("SELECT harness, cache_ttl FROM session_meta WHERE session_id = ? AND cache_ttl IS NOT NULL").all(sessionId);
+    ttl = stringValue(ofHarness(rows, harness)[0]?.cache_ttl);
+  }
+  return { decisions, limit, failed, ttl, complete: readable };
 };
 var REBUILD_REASONS = new Set([
   "system_hash",
@@ -3165,6 +3170,26 @@ var decisionCause = (decision) => {
     return redactSecretText(decision.reason);
   return decision.decision === "execute" ? "execute" : null;
 };
+var MINUTE = 60000;
+var TTL_UNIT = { "": 1, s: 1000, m: MINUTE, h: 60 * MINUTE };
+var cacheLifetime = (recorded, provider) => {
+  const [, amount, unit = ""] = /^(\d+)(s|m|h)?$/.exec(recorded?.trim() ?? "") ?? [];
+  const ms = Number(amount ?? 0) * TTL_UNIT[unit];
+  if (ms > 0)
+    return { shortest: ms, longest: ms };
+  return provider === "anthropic" ? { shortest: 5 * MINUTE, longest: 60 * MINUTE } : null;
+};
+var providerLoss = (previous, event, lifetime, writesReported) => {
+  if (!lifetime)
+    return null;
+  const gap = event.time - previous.time;
+  if (gap > lifetime.longest)
+    return { cause: "cache_expired", idle: Math.floor(gap / MINUTE) };
+  const floor = prompt(previous) - Math.max(64, previous.input);
+  const comparable = event.read + (writesReported ? event.input : 0);
+  const missed = gap >= 0 && gap < lifetime.shortest && previous.read > 0 && comparable < floor && prompt(event) >= floor;
+  return missed ? { cause: "provider_miss" } : null;
+};
 var requestColumns = (store) => {
   const v2 = store.harness === "opencode2";
   return `id, time_created AS time,
@@ -3218,7 +3243,7 @@ var newestRequests = (openCode, path, store, sessionId, window2) => {
 };
 var sessionEvents = (magicContext, openCode, path, store, sessionId, window2) => {
   const rows = newestRequests(openCode, path, store, sessionId, window2);
-  const { decisions, limit, failed, complete } = attribution(magicContext, store.harness, sessionId);
+  const { decisions, limit, failed, ttl, complete } = attribution(magicContext, store.harness, sessionId);
   const first = firstRequest(openCode, store, sessionId);
   const events = rows.map(({ finish: _finish, parent: _parent, provider, model, ...counts }) => ({
     ...counts,
@@ -3233,6 +3258,7 @@ var sessionEvents = (magicContext, openCode, path, store, sessionId, window2) =>
     model
   }));
   const reportsCache = events.some((event) => event.read > 0);
+  const writesReported = events.some((event) => event.write > 0);
   const largest = events.reduce((most, event) => Math.max(most, event.input + event.read + event.write), 0);
   let turn = "";
   let continues = false;
@@ -3247,7 +3273,6 @@ var sessionEvents = (magicContext, openCode, path, store, sessionId, window2) =>
     event.estimated = !limit && largest > 0;
     event.hit = promptTokens > 0 ? event.read / promptTokens : 0;
     const decided = decisionCause(decisions.get(event.id));
-    const bustCause = decided ?? (failed ? "transform_failed" : "unattributed");
     let severity = "stable";
     let cause = null;
     if (!reportsCache) {
@@ -3260,9 +3285,13 @@ var sessionEvents = (magicContext, openCode, path, store, sessionId, window2) =>
       const retained = event.read === 0 ? 0 : event.read / expected;
       event.hit = retained;
       severity = event.read === 0 ? "full_bust" : retained >= 0.95 ? "stable" : retained >= 0.8 ? "warning" : "bust";
-      if (severity === "bust" || severity === "full_bust")
-        cause = bustCause;
-      else if (severity === "warning")
+      if (severity === "bust" || severity === "full_bust") {
+        const recorded = decided ?? (failed ? "transform_failed" : null);
+        const lost = recorded === null ? providerLoss(previous, event, cacheLifetime(ttl, event.provider), writesReported) : null;
+        cause = recorded ?? lost?.cause ?? "unattributed";
+        if (lost?.idle !== undefined)
+          event.idle = lost.idle;
+      } else if (severity === "warning")
         cause = decided;
     }
     event.drop = Boolean(previous) && previous.input + previous.read + previous.write - promptTokens >= DROP_TOKENS;
