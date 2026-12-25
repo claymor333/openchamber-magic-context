@@ -114,6 +114,41 @@ describe('config view', () => {
     assert.equal((await readProjectConfig(paths, 'ffffffffffffffff')).file.state, 'absent');
   });
 
+  test('reads a hostile file near the size limit without blocking the service', async () => {
+    const { paths, userFile } = await seed();
+    for (const [name, content, state] of [
+      ['a string that never closes, full of escaped quotes', `{"a":"${'\\"'.repeat(131_000)}`, 'cannot_parse'],
+      ['comments that never close', `{${'/*'.repeat(131_000)}`, 'cannot_parse'],
+      ['commas and comments', `{"a":[${'1,/**/'.repeat(43_000)}]}`, 'ready'],
+    ] as const) {
+      await fs.writeFile(userFile, content);
+      const started = performance.now();
+      const config = await readUserConfig(paths);
+      const milliseconds = Math.round(performance.now() - started);
+      assert.equal(config.user.state, state, name);
+      // A read of this size takes tens of milliseconds. The bound only catches quadratic time.
+      assert.ok(milliseconds < 3_000, `${name}: ${milliseconds} ms`);
+    }
+  });
+
+  test('keeps the meaning of comments, strings, and trailing commas', async () => {
+    const { paths, userFile } = await seed();
+    for (const [content, expected] of [
+      ['\uFEFF{ "language": "a // b /* c */ \\" ,}", }', 'a // b /* c */ " ,}'],
+      ['{ "language": "de" /* one */ , // two\n }', 'de'],
+      ['{ "language": "de" , /* */ }', 'de'],
+      ['{ "language": "de" } // no newline', 'de'],
+      ['{ "language": "de",, }', null],
+      ['{ "language": "de" } /* open', null],
+      ['{ "language": "de', null],
+    ] as const) {
+      await fs.writeFile(userFile, content);
+      const { user } = await readUserConfig(paths);
+      assert.equal(user.state, expected === null ? 'cannot_parse' : 'ready', content);
+      if (expected !== null) assert.equal(rowsByKey(user.rows).get('language')?.value, expected, content);
+    }
+  });
+
   test('reports a missing, linked, or broken user file and keeps the project list', async () => {
     const { paths, userFile } = await seed();
     const elsewhere = `${userFile}.real`;

@@ -127,11 +127,48 @@ const rowsOf = (config: Record<string, unknown>, defaults: boolean): { rows: Con
   return { rows: rows.slice(0, MAX_ROWS), truncated: found.length > MAX_ROWS || rows.length > MAX_ROWS };
 };
 
+/**
+ * The file without comments and trailing commas, read in one pass. A repository supplies project
+ * files, so the time must not grow faster than the file. Null for a comment or string left open.
+ */
+const strictJson = (text: string): string | null => {
+  const parts: string[] = [];
+  // Where the last comma sits, while only space and comments follow it.
+  let comma = -1;
+  let index = 0;
+  while (index < text.length) {
+    const character = text[index]!;
+    const pair = character === '/' ? text[index + 1] : undefined;
+    if (character === '"') {
+      let end = index + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      if (end >= text.length) return null;
+      parts.push(text.slice(index, end + 1));
+      comma = -1;
+      index = end + 1;
+    } else if (pair === '/') {
+      const end = text.indexOf('\n', index);
+      parts.push(' ');
+      index = end < 0 ? text.length : end;
+    } else if (pair === '*') {
+      const end = text.indexOf('*/', index + 2);
+      if (end < 0) return null;
+      parts.push(' ');
+      index = end + 2;
+    } else {
+      if ((character === '}' || character === ']') && comma >= 0) parts[comma] = '';
+      if (character === ',') comma = parts.length;
+      else if (!/\s/.test(character)) comma = -1;
+      parts.push(character);
+      index += 1;
+    }
+  }
+  return parts.join('');
+};
+
 const parseJsonc = (text: string): Record<string, unknown> | null => {
-  const string = '"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"';
-  const withoutComments = text.replace(/^\uFEFF/, '')
-    .replace(new RegExp(`(${string})|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, 'g'), (_, kept: string | undefined) => kept ?? ' ');
-  const strict = withoutComments.replace(new RegExp(`(${string})|,(?=\\s*[}\\]])`, 'g'), (_, kept: string | undefined) => kept ?? '');
+  const strict = strictJson(text.replace(/^\uFEFF/, ''));
+  if (strict === null) return null;
   try {
     const value: unknown = JSON.parse(strict);
     return isPlainObject(value) ? value : null;
