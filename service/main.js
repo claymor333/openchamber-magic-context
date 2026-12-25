@@ -4923,7 +4923,7 @@ var idList = (value) => {
 };
 var newestRows = (database, table, columns, wanted) => {
   const fields = wanted.map((column) => columns.has(column) ? column : `NULL AS ${column}`).join(", ");
-  return database.prepare(`SELECT ${fields} FROM ${table} ORDER BY created_at DESC, id DESC LIMIT ${MAX_ITEMS}`).all();
+  return database.prepare(`SELECT ${fields} FROM ${table} ORDER BY created_at DESC LIMIT ${MAX_ITEMS}`).all();
 };
 var readDirectives = async (databasePath, now = () => new Date) => {
   let bytes = 0;
@@ -5157,8 +5157,9 @@ var rankedIds = async (database, texts, search) => {
     index.close();
   }
 };
+var LIST_ORDER = "ORDER BY updated_at DESC";
 var textIds = async (database, condition, search) => {
-  const ordered = database.prepare(`SELECT id FROM memories ${where(condition)} ORDER BY updated_at DESC, id`).all(...condition.values).map((row) => finiteNumber(row.id) ?? 0);
+  const ordered = database.prepare(`SELECT id FROM memories ${where(condition)} ${LIST_ORDER}`).all(...condition.values).map((row) => finiteNumber(row.id) ?? 0);
   const texts = await searchTexts(database);
   if (Buffer.byteLength(search) >= 3) {
     const allowed = new Set(ordered);
@@ -5215,7 +5216,7 @@ var memoryPage = async (database, query) => {
     const byId = new Map(page.rows.length ? database.prepare(`SELECT ${fields} FROM memories WHERE id IN (${placeholders(page.rows)})`).all(...page.rows).map((row) => [finiteNumber(row.id) ?? 0, row]) : []);
     rows = page.rows.map((id) => byId.get(id)).filter((row) => row !== undefined);
   } else {
-    const found = database.prepare(`SELECT ${fields} FROM memories ${where(condition)} ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`).all(...condition.values, PAGE_SIZE + 1, offset);
+    const found = database.prepare(`SELECT ${fields} FROM memories ${where(condition)} ${LIST_ORDER} LIMIT ? OFFSET ?`).all(...condition.values, PAGE_SIZE + 1, offset);
     hasMore = found.length > PAGE_SIZE;
     rows = found.slice(0, PAGE_SIZE);
   }

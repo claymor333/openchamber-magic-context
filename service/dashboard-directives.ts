@@ -24,9 +24,10 @@ const idList = (value: unknown): number[] => {
   }
 };
 
+// No second column, as in v0.21.7: SQLite keeps equal times in the order of the index that it walks.
 const newestRows = (database: DatabaseSync, table: string, columns: Set<string>, wanted: readonly string[]) => {
   const fields = wanted.map((column) => columns.has(column) ? column : `NULL AS ${column}`).join(', ');
-  return database.prepare(`SELECT ${fields} FROM ${table} ORDER BY created_at DESC, id DESC LIMIT ${MAX_ITEMS}`).all();
+  return database.prepare(`SELECT ${fields} FROM ${table} ORDER BY created_at DESC LIMIT ${MAX_ITEMS}`).all();
 };
 
 export const readDirectives = async (databasePath: string, now = () => new Date()): Promise<Directives> => {

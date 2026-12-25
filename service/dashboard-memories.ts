@@ -204,9 +204,13 @@ const rankedIds = async (database: DatabaseSync, texts: SearchText[], search: st
   }
 };
 
+/** The order of v0.21.7. It names no second column, so that SQLite keeps equal times in the order of
+    the index that it walks, as it does for the dashboard. Do not add one. */
+const LIST_ORDER = 'ORDER BY updated_at DESC';
+
 /** The IDs that match the text, in the order of the list. */
 const textIds = async (database: DatabaseSync, condition: Condition, search: string): Promise<number[]> => {
-  const ordered = database.prepare(`SELECT id FROM memories ${where(condition)} ORDER BY updated_at DESC, id`)
+  const ordered = database.prepare(`SELECT id FROM memories ${where(condition)} ${LIST_ORDER}`)
     .all(...condition.values).map((row) => finiteNumber(row.id) ?? 0);
   const texts = await searchTexts(database);
   // As in the dashboard, very short searches and searches without a word match look for a substring.
@@ -269,7 +273,7 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
       : []);
     rows = page.rows.map((id) => byId.get(id)).filter((row) => row !== undefined);
   } else {
-    const found = database.prepare(`SELECT ${fields} FROM memories ${where(condition)} ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`)
+    const found = database.prepare(`SELECT ${fields} FROM memories ${where(condition)} ${LIST_ORDER} LIMIT ? OFFSET ?`)
       .all(...condition.values, PAGE_SIZE + 1, offset);
     hasMore = found.length > PAGE_SIZE;
     rows = found.slice(0, PAGE_SIZE);
