@@ -80,7 +80,9 @@ export const sessionStyles = `
 .mcp .mcp-time { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .mcp .mcp-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; color: var(--text-primary); }
 .mcp .mcp-message-text.other { color: var(--text-secondary); font-style: italic; }
-.mcp .mcp-group { border-left: 3px solid var(--accent); }
+.mcp .mcp-group { display: block; width: 100%; text-align: left; font: inherit; color: inherit; border-left: 3px solid var(--accent); }
+.mcp .mcp-group .mcp-row { flex-wrap: wrap; }
+.mcp .mcp-group .mcp-session-title { flex-basis: 12em; }
 .mcp .mcp-group .mcp-session-title { font-weight: 500; }
 .mcp .mcp-group-hint { display: block; margin-top: 4px; font-size: 11px; font-style: italic; color: var(--text-secondary); }
 .mcp .mcp-older { align-self: center; }
