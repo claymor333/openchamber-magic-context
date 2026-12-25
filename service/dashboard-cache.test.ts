@@ -38,7 +38,7 @@ const harness = async () => {
     insert: (table: 'context' | 'openCode', name: string, row: Record<string, string | number | null>) => insert(db[table], name, row),
     exec: (sql: string) => db.openCode.exec(sql),
     events: async (id: string, limit = 200) => { db.close(); const result = await readCacheEvents(paths, id, limit); db = stores.open(); return result; },
-    list: async (subagents = false) => { db.close(); const result = await readCacheSessions(paths, subagents, 200); db = stores.open(); return result; },
+    list: async (subagents = false, only: 'opencode' | 'opencode2' | null = null) => { db.close(); const result = await readCacheSessions(paths, subagents, 200, only); db = stores.open(); return result; },
     close: () => db.close(),
   };
 };
@@ -212,6 +212,21 @@ describe('cache session list', () => {
     assert.ok(parseDto(cacheSessionsSchema, JSON.stringify(result)));
     assert.deepEqual((await data.list(true)).sessions.map((session) => [session.id, session.subagent]),
       [['child', true], ['helper', true], ['busy', false], ['older', false]]);
+    data.close();
+  });
+
+  test('lists one OpenCode generation when asked, and names the harness of each card', async () => {
+    const data = await harness();
+    data.exec('CREATE TABLE session (id TEXT, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_updated INTEGER, time_archived INTEGER)');
+    data.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT)');
+    data.insert('openCode', 'session', { id: 'v1', title: 'one', time_updated: 10 });
+    data.insert('openCode', 'message', { id: 'm1', session_id: 'v1', time_created: 1, data: JSON.stringify({ role: 'assistant', tokens: { total: 5, input: 5, cache: { read: 0, write: 0 } } }) });
+    data.session('two', { updated: 20 });
+    data.step('two', { read: 10 });
+    const shown = async (only: 'opencode' | 'opencode2' | null) => (await data.list(false, only)).sessions.map((session) => [session.id, session.harness, session.managed]);
+    assert.deepEqual(await shown(null), [['two', 'opencode2', true], ['v1', 'opencode', true]]);
+    assert.deepEqual(await shown('opencode'), [['v1', 'opencode', true]]);
+    assert.deepEqual(await shown('opencode2'), [['two', 'opencode2', true]]);
     data.close();
   });
 

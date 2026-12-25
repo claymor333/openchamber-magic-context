@@ -92,6 +92,9 @@ export type CacheEvents = z.infer<typeof cacheEventsSchema>;
 
 const cacheCardSchema = z.object({
   id: z.string(),
+  harness: z.enum(['opencode', 'opencode2']),
+  // False only for harnesses without Magic Context state, which OpenCode always has.
+  managed: z.boolean(),
   title: z.string(),
   subagent: z.boolean(),
   lastActivity: text,

@@ -28,7 +28,7 @@ Only OpenCode sessions are read. Claude Code, Codex, and Pi sessions are not.
 
 ## Cache
 
-Cards show the 10 OpenCode sessions with the newest activity that made at least one model request. Archived sessions are left out. Subagent sessions are left out until **Show subagents** is on. A card shows the session title and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
+Cards show the 10 OpenCode sessions with the newest activity that made at least one model request. Archived sessions are left out. Subagent sessions are left out until **Show subagents** is on. The sessions route can also list one OpenCode generation only. A card shows the session title and ID, the share of prompt tokens read from the cache, the number of loaded steps, and the number of busts.
 
 The selected session shows its newest model, the context use against the context window, a timeline with one bar per model request, and the list of turns. **Recent steps** sets how many of the newest requests are loaded: 200, 400, 600, 800, or 1,000. Selecting a bar shows its turn in the list. The arrow, Home, and End keys move between bars.
 

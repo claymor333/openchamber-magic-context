@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { cardSummary } from '../dashboard-cache-model.js';
 import type { CacheEvent, CacheEvents, CacheSessions, ReadState, Severity } from '../dashboard-shared.js';
 import { hasColumns, readBoth } from './dashboard-db.js';
-import { STORES } from './dashboard-sessions.js';
+import { STORES, type Harness } from './dashboard-sessions.js';
 import { finiteNumber, stringValue, tableColumns, type DataPaths } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
 
@@ -201,7 +201,7 @@ const candidates = (magicContext: DatabaseSync, openCode: DatabaseSync): Candida
   return found.sort((a, b) => b.activity - a.activity || b.id.localeCompare(a.id));
 };
 
-export const readCacheSessions = async (paths: CachePaths, subagents: boolean, window: number, now = () => new Date()): Promise<CacheSessions> => {
+export const readCacheSessions = async (paths: CachePaths, subagents: boolean, window: number, harness: Harness | null = null, now = () => new Date()): Promise<CacheSessions> => {
   const { state, value } = await readBoth(paths, (magicContext, openCode) => {
     const found = candidates(magicContext, openCode);
     if (!found) return null;
@@ -209,11 +209,13 @@ export const readCacheSessions = async (paths: CachePaths, subagents: boolean, w
     let complete = true;
     for (const candidate of found) {
       if (sessions.length === LISTED_SESSIONS) break;
-      if ((candidate.subagent && !subagents) || firstRequest(openCode, candidate.store, candidate.id) === null) continue;
+      if ((harness && candidate.store.harness !== harness) || (candidate.subagent && !subagents) || firstRequest(openCode, candidate.store, candidate.id) === null) continue;
       const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window);
       complete &&= loaded.complete;
       sessions.push({
         id: candidate.id,
+        harness: candidate.store.harness,
+        managed: true,
         title: redactSecretText(candidate.title),
         subagent: candidate.subagent,
         // OpenCode stores milliseconds.

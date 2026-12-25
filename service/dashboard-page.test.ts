@@ -130,7 +130,7 @@ describe('dashboard cache view', () => {
 
   test('marks the selected card and says when nothing was read from the cache', () => {
     let chosen = '';
-    const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `<i>${id}</i>`, subagent: false, lastActivity: null, events: 2, busts: 1, ratio: 0.5, neutral: false, ...extra });
+    const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, harness: 'opencode2' as const, managed: true, title: `<i>${id}</i>`, subagent: false, lastActivity: null, events: 2, busts: 1, ratio: 0.5, neutral: false, ...extra });
     const view = fake(renderCacheCards([card('ses_a'), card('ses_b', { ratio: null, busts: 0 })], 'ses_a', 'en', (id) => { chosen = id; }));
     const [first, second] = view.findAll((element) => element.tagName === 'button');
     assert.deepEqual([first?.getAttribute('aria-pressed'), second?.getAttribute('aria-pressed')], ['true', 'false']);

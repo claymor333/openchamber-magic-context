@@ -3998,7 +3998,7 @@ var candidates = (magicContext, openCode) => {
   }
   return found.sort((a, b) => b.activity - a.activity || b.id.localeCompare(a.id));
 };
-var readCacheSessions = async (paths, subagents, window2, now = () => new Date) => {
+var readCacheSessions = async (paths, subagents, window2, harness = null, now = () => new Date) => {
   const { state, value } = await readBoth(paths, (magicContext, openCode) => {
     const found = candidates(magicContext, openCode);
     if (!found)
@@ -4008,12 +4008,14 @@ var readCacheSessions = async (paths, subagents, window2, now = () => new Date) 
     for (const candidate of found) {
       if (sessions.length === LISTED_SESSIONS)
         break;
-      if (candidate.subagent && !subagents || firstRequest(openCode, candidate.store, candidate.id) === null)
+      if (harness && candidate.store.harness !== harness || candidate.subagent && !subagents || firstRequest(openCode, candidate.store, candidate.id) === null)
         continue;
       const loaded = sessionEvents(magicContext, openCode, candidate.store, candidate.id, window2);
       complete &&= loaded.complete;
       sessions.push({
         id: candidate.id,
+        harness: candidate.store.harness,
+        managed: true,
         title: redactSecretText(candidate.title),
         subagent: candidate.subagent,
         lastActivity: candidate.activity > 0 ? new Date(candidate.activity).toISOString() : null,
@@ -4817,8 +4819,12 @@ var routes = {
   "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
   "/dashboard/projects": { params: {}, read: (config) => readProjects(config.paths) },
   "/dashboard/cache/sessions": {
-    params: { subagents: (value) => value === "1", limit: (value) => CACHE_WINDOWS.includes(value) },
-    read: (config, query) => readCacheSessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]))
+    params: {
+      subagents: (value) => value === "1",
+      limit: (value) => CACHE_WINDOWS.includes(value),
+      harness: (value) => value === "opencode" || value === "opencode2"
+    },
+    read: (config, query) => readCacheSessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]), query.harness)
   },
   "/dashboard/cache/events": {
     params: {

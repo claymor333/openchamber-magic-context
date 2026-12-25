@@ -18,8 +18,13 @@ const routes: Record<string, Route> = {
   '/dashboard/status': { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
   '/dashboard/projects': { params: {}, read: (config) => readProjects(config.paths) },
   '/dashboard/cache/sessions': {
-    params: { subagents: (value) => value === '1', limit: (value) => CACHE_WINDOWS.includes(value) },
-    read: (config, query) => readCacheSessions(config.paths, query.subagents === '1', Number(query.limit ?? CACHE_WINDOWS[0])),
+    params: {
+      subagents: (value) => value === '1',
+      limit: (value) => CACHE_WINDOWS.includes(value),
+      harness: (value) => value === 'opencode' || value === 'opencode2',
+    },
+    read: (config, query) => readCacheSessions(config.paths, query.subagents === '1', Number(query.limit ?? CACHE_WINDOWS[0]),
+      query.harness as 'opencode' | 'opencode2' | undefined),
   },
   '/dashboard/cache/events': {
     params: {

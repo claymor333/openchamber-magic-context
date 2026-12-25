@@ -138,6 +138,8 @@ describe('dashboard database reads', () => {
         assert.equal((await get(route, 'test-token', 'POST')).status, 404, route);
         assert.equal((await get(`${route}?path=/etc/passwd`)).status, 400, route);
       }
+      assert.equal((await get('/dashboard/cache/sessions?harness=opencode2&subagents=1&limit=400')).status, 200);
+      for (const query of ['?harness=claude_code', '?harness=all', '?harness=']) assert.equal((await get(`/dashboard/cache/sessions${query}`)).status, 400, query);
       assert.equal((await get('/dashboard/cache/events?session=ses_abc&limit=1000')).status, 200);
       for (const query of ['', '?limit=200', '?session=../x', '?session=ses_abc&limit=5000', '?session=ses_abc&session=ses_def']) {
         assert.equal((await get(`/dashboard/cache/events${query}`)).status, 400, query);
