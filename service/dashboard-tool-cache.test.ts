@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, test } from 'node:test';
@@ -68,6 +69,42 @@ describe('session file scan', () => {
     const result = await scan(collect(root));
     assert.deepEqual(read(result), { 'real.jsonl': ['inside'] });
     assert.equal(result.skippedLinks, 2);
+  });
+
+  test('leaves a pipe alone', { timeout: 10_000 }, async () => {
+    const root = await temporaryRoot();
+    await write(root, { 'real.jsonl': ['inside'] });
+    execFileSync('mkfifo', [path.join(root, 'pipe.jsonl')]);
+    const result = await scan(collect(root));
+    assert.deepEqual([read(result), result.complete], [{ 'real.jsonl': ['inside'] }, true]);
+  });
+
+  test('walks a folder whose name ends in .jsonl', async () => {
+    const root = await temporaryRoot();
+    await write(root, { 'folder.jsonl/inner.jsonl': ['inside'] });
+    const result = await scan(collect(root));
+    assert.deepEqual([read(result), result.unreadable], [{ 'inner.jsonl': ['inside'] }, 0]);
+  });
+
+  test('reads nothing of a file that is replaced between the check and the open', { timeout: 10_000 }, async (context) => {
+    const home = await temporaryRoot();
+    const root = path.join(home, 'root');
+    await write(home, { 'outside': ['outside'], 'other': ['other'], 'root/file.jsonl': ['checked'], 'root/link.jsonl': ['checked'],
+      'root/pipe.jsonl': ['checked'] });
+    const swaps: Record<string, (target: string) => Promise<unknown>> = {
+      'file.jsonl': (target) => fs.rename(path.join(home, 'other'), target),
+      'link.jsonl': async (target) => { await fs.rm(target); await fs.symlink(path.join(home, 'outside'), target); },
+      'pipe.jsonl': async (target) => { await fs.rm(target); execFileSync('mkfifo', [target]); },
+    };
+    const open = fs.open;
+    context.mock.method(fs, 'open', async (file: string, flags: number) => {
+      await swaps[path.basename(file)]?.(file);
+      return open(file, flags);
+    });
+    const result = await scan(collect(root));
+    assert.deepEqual(result.files, []);
+    // The link is refused by the open itself. The other file and the pipe are refused after it.
+    assert.equal(result.unreadable, 1);
   });
 
   test('accepts a root that is itself reached through a link', async () => {

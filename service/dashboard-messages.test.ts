@@ -99,6 +99,36 @@ describe('dashboard session messages', () => {
     assert.deepEqual(result.messages.map((entry: any) => [entry.role, entry.text]), [['user', 'one two'], ['system', 'from data']]);
   });
 
+  test('pages OpenCode 1 messages with equal times without a gap or a repeat', async () => {
+    const paths = await stores(V1, (openCode) => {
+      openCode.exec("INSERT INTO session VALUES ('ses_a')");
+      for (let n = 100; n < 230; n += 1) {
+        // Three groups of equal times, each longer than a page is apart.
+        insert(openCode, 'message', { id: `msg_${n}`, session_id: 'ses_a', time_created: T + Math.floor(n / 60), data: JSON.stringify({ role: 'user' }) });
+        insert(openCode, 'part', { id: `prt_${n}`, message_id: `msg_${n}`, session_id: 'ses_a', data: JSON.stringify({ type: 'text', text: `m${n}` }) });
+      }
+    });
+    const seen: string[] = [];
+    let before: string | undefined;
+    do {
+      const page = await readSessionMessages(paths, 'ses_a', before);
+      seen.unshift(...page.messages!.map((entry) => entry.id));
+      before = page.older ?? undefined;
+    } while (before);
+    assert.deepEqual(seen, Array.from({ length: 130 }, (_, index) => `msg_${index + 100}`));
+  });
+
+  test('reads a session that is in both stores from OpenCode 2', async () => {
+    const paths = await stores(V1 + V2, (openCode) => {
+      sequence = 0;
+      openCode.exec("INSERT INTO session VALUES ('ses_a'); INSERT INTO session_v2 VALUES ('ses_a')");
+      insert(openCode, 'message', { id: 'msg_old', session_id: 'ses_a', time_created: T, data: JSON.stringify({ role: 'user' }) });
+      insert(openCode, 'part', { id: 'prt_old', message_id: 'msg_old', session_id: 'ses_a', data: JSON.stringify({ type: 'text', text: 'old copy' }) });
+      add(openCode, 'ses_a', 'user', { text: 'migrated' }, 'msg_new');
+    });
+    assert.deepEqual(texts(await readSessionMessages(paths, 'ses_a')), ['migrated']);
+  });
+
   test('pages 50 shown messages from the newest, past rows without text', async () => {
     const paths = await v2((openCode) => {
       for (let n = 1; n <= 60; n += 1) {

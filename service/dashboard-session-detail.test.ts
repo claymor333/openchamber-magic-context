@@ -247,6 +247,20 @@ describe('dashboard session detail', () => {
     assert.deepEqual([found.harness, found.messagesCount, found.cacheEventsCount], ['opencode', 3, 1]);
   });
 
+  test('lists and opens a session of both stores once, from OpenCode 2', async () => {
+    const paths = await stores((context, openCode) => {
+      openCode.exec(`CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);`);
+      insert(openCode, 'session', { id: 'ses_a', title: 'old copy', directory: '/srv/alpha', time_updated: T - 1 });
+      insert(openCode, 'message', { id: 'msg_old', session_id: 'ses_a', time_created: T, data: JSON.stringify({ role: 'user' }) });
+      session(context, openCode, 'ses_a', { title: 'migrated' });
+    });
+    const list = await readSessionList(paths, {});
+    assert.deepEqual(list.sessions!.map((entry) => [entry.id, entry.harness, entry.title]), [['ses_a', 'opencode2', 'migrated']]);
+    const found = (await readSessionDetail(paths, 'ses_a')).session!;
+    assert.deepEqual([found.harness, found.messagesCount], ['opencode2', 0]);
+  });
+
   test('answers an unknown session with no session', async () => {
     const result = await readSessionDetail(await detailed(), 'ses_none');
     assert.deepEqual([result.state, result.session], ['ready', null]);
