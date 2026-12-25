@@ -4226,6 +4226,27 @@ var createRunNotifier = ({
 import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 
+// service/dashboard-routes-cache.ts
+var CACHE_WINDOWS = ["200", "400", "600", "800", "1000"];
+var cacheRoutes = {
+  "/dashboard/cache/sessions": {
+    params: {
+      subagents: (value) => value === "1",
+      limit: (value) => CACHE_WINDOWS.includes(value),
+      harness: (value) => value === "opencode" || value === "opencode2"
+    },
+    read: (config, query, cache) => cache.sessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]), query.harness ?? null)
+  },
+  "/dashboard/cache/events": {
+    params: {
+      session: (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value),
+      limit: (value) => CACHE_WINDOWS.includes(value)
+    },
+    required: ["session"],
+    read: (config, query, cache) => cache.events(config.paths, query.session, Number(query.limit ?? CACHE_WINDOWS[0]))
+  }
+};
+
 // service/dashboard-config.ts
 import { createHash as createHash3 } from "node:crypto";
 import { constants } from "node:fs";
@@ -4769,6 +4790,16 @@ var readProjectConfig = async (paths, id, now = () => new Date) => {
   return { ...envelope(directories ? "ready" : "partial", now), project: id, file };
 };
 
+// service/dashboard-routes-config.ts
+var configRoutes = {
+  "/dashboard/config": { params: {}, read: (config) => readUserConfig(config.paths) },
+  "/dashboard/config/project": {
+    params: { id: (value) => /^[a-f0-9]{16}$/.test(value) },
+    required: ["id"],
+    read: (config, query) => readProjectConfig(config.paths, query.id)
+  }
+};
+
 // service/dashboard-directives.ts
 import { stat as stat3 } from "node:fs/promises";
 var MAX_ITEMS = 500;
@@ -4858,6 +4889,11 @@ var readDashboardStatus = async (databasePath, now = () => new Date) => {
     databaseBytes: await fileSize(databasePath),
     counts: value ?? { memories: null, compartments: null, facts: null, notes: null }
   };
+};
+
+// service/dashboard-routes-directives.ts
+var directivesRoutes = {
+  "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
 };
 
 // service/dashboard-logs.ts
@@ -5012,38 +5048,32 @@ var readLogs = async (paths, cursorText, now = () => new Date) => {
   }
 };
 
-// service/dashboard-routes.ts
-var CACHE_WINDOWS = ["200", "400", "600", "800", "1000"];
-var routes = {
-  "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
-  "/dashboard/projects": { params: {}, read: (config) => readProjects(config.paths) },
-  "/dashboard/cache/sessions": {
-    params: {
-      subagents: (value) => value === "1",
-      limit: (value) => CACHE_WINDOWS.includes(value),
-      harness: (value) => value === "opencode" || value === "opencode2"
-    },
-    read: (config, query, cache) => cache.sessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]), query.harness ?? null)
-  },
-  "/dashboard/cache/events": {
-    params: {
-      session: (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value),
-      limit: (value) => CACHE_WINDOWS.includes(value)
-    },
-    required: ["session"],
-    read: (config, query, cache) => cache.events(config.paths, query.session, Number(query.limit ?? CACHE_WINDOWS[0]))
-  },
-  "/dashboard/config": { params: {}, read: (config) => readUserConfig(config.paths) },
-  "/dashboard/config/project": {
-    params: { id: (value) => /^[a-f0-9]{16}$/.test(value) },
-    required: ["id"],
-    read: (config, query) => readProjectConfig(config.paths, query.id)
-  },
+// service/dashboard-routes-logs.ts
+var logsRoutes = {
   "/dashboard/logs": {
     params: { cursor: (value) => /^\d{1,20}-\d{1,20}-\d{1,16}$/.test(value) },
     read: (config, query) => readLogs(config.paths, query.cursor ?? null)
-  },
-  "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
+  }
+};
+
+// service/dashboard-routes-projects.ts
+var projectsRoutes = {
+  "/dashboard/projects": { params: {}, read: (config) => readProjects(config.paths) }
+};
+
+// service/dashboard-routes-status.ts
+var statusRoutes = {
+  "/dashboard/status": { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) }
+};
+
+// service/dashboard-routes.ts
+var routes = {
+  ...statusRoutes,
+  ...projectsRoutes,
+  ...cacheRoutes,
+  ...directivesRoutes,
+  ...configRoutes,
+  ...logsRoutes
 };
 var dashboardRoute = (url, config, cache = directCacheReads) => {
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined;

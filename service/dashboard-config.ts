@@ -166,7 +166,8 @@ const strictJson = (text: string): string | null => {
   return parts.join('');
 };
 
-const parseJsonc = (text: string): Record<string, unknown> | null => {
+/** A JSON file with comments and trailing commas as an object, in time that grows with its size. */
+export const parseJsonc = (text: string): Record<string, unknown> | null => {
   const strict = strictJson(text.replace(/^\uFEFF/, ''));
   if (strict === null) return null;
   try {

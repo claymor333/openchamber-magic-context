@@ -1,11 +1,13 @@
 // The fixed read-only routes of the dashboard page. No route accepts a path.
 import { directCacheReads } from './cache-thread.js';
 import type { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
-import { readProjectConfig, readUserConfig } from './dashboard-config.js';
-import { readDashboardStatus, readDirectives } from './dashboard-directives.js';
-import { readLogs } from './dashboard-logs.js';
-import { readProjects } from './dashboard-projects.js';
 import type { ServiceConfig } from './config.js';
+import { cacheRoutes } from './dashboard-routes-cache.js';
+import { configRoutes } from './dashboard-routes-config.js';
+import { directivesRoutes } from './dashboard-routes-directives.js';
+import { logsRoutes } from './dashboard-routes-logs.js';
+import { projectsRoutes } from './dashboard-routes-projects.js';
+import { statusRoutes } from './dashboard-routes-status.js';
 
 type Paths = Parameters<typeof readCacheSessions>[0];
 /** The two reads of the Cache view. The service runs them on their own thread. */
@@ -14,45 +16,15 @@ export type CacheReads = {
   events: (paths: Paths, sessionId: string, window: number) => ReturnType<typeof readCacheEvents>;
 };
 
-type Route = {
+export type Route = {
   params: Record<string, (value: string) => boolean>;
   required?: string[];
   read: (config: ServiceConfig, query: Record<string, string>, cache: CacheReads) => Promise<object>;
 };
 
-const CACHE_WINDOWS = ['200', '400', '600', '800', '1000'];
-
+// Each view has its own dashboard-routes-<view>.ts file. To add one, spread its routes here.
 const routes: Record<string, Route> = {
-  '/dashboard/status': { params: {}, read: (config) => readDashboardStatus(config.paths.magicContextDatabase) },
-  '/dashboard/projects': { params: {}, read: (config) => readProjects(config.paths) },
-  '/dashboard/cache/sessions': {
-    params: {
-      subagents: (value) => value === '1',
-      limit: (value) => CACHE_WINDOWS.includes(value),
-      harness: (value) => value === 'opencode' || value === 'opencode2',
-    },
-    read: (config, query, cache) => cache.sessions(config.paths, query.subagents === '1', Number(query.limit ?? CACHE_WINDOWS[0]),
-      (query.harness ?? null) as 'opencode' | 'opencode2' | null),
-  },
-  '/dashboard/cache/events': {
-    params: {
-      session: (value) => /^[A-Za-z0-9_-]{1,128}$/.test(value),
-      limit: (value) => CACHE_WINDOWS.includes(value),
-    },
-    required: ['session'],
-    read: (config, query, cache) => cache.events(config.paths, query.session!, Number(query.limit ?? CACHE_WINDOWS[0])),
-  },
-  '/dashboard/config': { params: {}, read: (config) => readUserConfig(config.paths) },
-  '/dashboard/config/project': {
-    params: { id: (value) => /^[a-f0-9]{16}$/.test(value) },
-    required: ['id'],
-    read: (config, query) => readProjectConfig(config.paths, query.id!),
-  },
-  '/dashboard/logs': {
-    params: { cursor: (value) => /^\d{1,20}-\d{1,20}-\d{1,16}$/.test(value) },
-    read: (config, query) => readLogs(config.paths, query.cursor ?? null),
-  },
-  '/dashboard/directives': { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) },
+  ...statusRoutes, ...projectsRoutes, ...cacheRoutes, ...directivesRoutes, ...configRoutes, ...logsRoutes,
 };
 
 /** Null: no such route. 'invalid': a parameter is unknown, repeated, or malformed. */

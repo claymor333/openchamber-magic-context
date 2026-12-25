@@ -52,3 +52,12 @@ export const byteSize = (bytes: number | null, locale: string): string => {
   const [unit, size] = bytes >= 1_048_576 ? ['megabyte', 1_048_576] as const : ['kilobyte', 1_024] as const;
   return new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: 0 }).format(bytes / size);
 };
+
+const styled = new Set<string>();
+
+/** Adds a view's style sheet to the page, once. */
+export const useStyles = (css = ''): void => {
+  if (!css || styled.has(css)) return;
+  styled.add(css);
+  document.head.append(node('style', '', css));
+};

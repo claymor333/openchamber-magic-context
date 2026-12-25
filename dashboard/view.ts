@@ -1,3 +1,4 @@
+import type { Locale } from '../command-view.js';
 import type { Resource } from './resource.js';
 
 export type View = {
@@ -13,4 +14,18 @@ export type View = {
   /** The read on the timer, when it is less than a read of everything the view shows. */
   poll?: () => Promise<void>;
   render: () => void;
+  /** The style sheet of this view. The page adds it once. */
+  styles?: string;
 };
+
+/** What the page gives each view. */
+export type Page = {
+  get: (path: string, query?: Record<string, string>) => Promise<{ status: number; body: string }>;
+  locale: () => Locale;
+  /** Draws the open view again, with its read time. */
+  render: () => void;
+  /** Reads everything that a view shows now. */
+  load: (view: View) => Promise<void>;
+};
+
+export type ViewFactory = (page: Page) => View;
