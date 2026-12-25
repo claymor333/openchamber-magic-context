@@ -1,3 +1,5 @@
+// service/main.ts
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 // node_modules/@openchamber/sdk/dist/scrollbar-style.js
 var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
 var GUEST_SCROLLBAR_CSS = `
@@ -232,6 +234,32 @@ var QUOTA_PROVIDER_IDLE_MS = 10 * 60000;
 // node_modules/@openchamber/sdk/dist/service-surface.js
 var SURFACE_CONTROLLERS = ["none", "agent", "user"];
 var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
+// service/cache-thread.ts
+import { Worker } from "node:worker_threads";
+
+// dashboard-cache-model.ts
+var prompt = (event) => event.input + event.read + event.write;
+var isBust = (severity) => severity === "bust" || severity === "full_bust";
+var cardSummary = (events) => {
+  let read = 0;
+  let total = 0;
+  for (const event of events) {
+    read += event.read;
+    total += prompt(event);
+  }
+  const busts = events.filter((event) => isBust(event.severity)).length;
+  if (!events.some((event) => event.read > 0))
+    return { events: events.length, busts, ratio: null, neutral: true };
+  const neutral = new Set(events.map((event) => event.turn)).size === 1 && events.some((event) => event.severity === "info");
+  return { events: events.length, busts, ratio: read / total, neutral };
+};
+
+// service/dashboard-db.ts
+import { stat as stat2 } from "node:fs/promises";
+
+// service/diagnostics.ts
+import { stat } from "node:fs";
+
 // node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
@@ -1512,580 +1540,6 @@ function nullable(innerType) {
     innerType
   });
 }
-// shared.ts
-var sourceStateSchema = _enum(["ready", "partial", "missing", "unsupported", "error", "unknown"]);
-var freshnessSchema = _enum(["fresh", "stale", "unknown"]);
-var sourceIdSchema = _enum(["magic-context-rpc", "magic-context-db", "opencode-db", "magic-context-log"]);
-var capabilityIdSchema = _enum([
-  "rpc.discovery",
-  "rpc.sidebar-snapshot",
-  "rpc.sidebar-composition",
-  "rpc.sidebar-counts",
-  "rpc.status-detail",
-  "rpc.activity-status",
-  "rpc.transform-status",
-  "rpc.cache-status",
-  "rpc.bearer-auth",
-  "db.session-usage",
-  "db.session-counts",
-  "db.transform-decisions",
-  "db.assistant-usage",
-  "log.incremental-tail",
-  "log.metadata-parser"
-]);
-var capabilityStateSchema = _enum(["available", "partial", "unsupported", "unavailable"]);
-var providerStatusSchema = object({
-  source: sourceIdSchema,
-  state: sourceStateSchema,
-  observedAt: nullable(string2()),
-  freshness: freshnessSchema,
-  ageMs: nullable(number2()),
-  capabilities: array(object({
-    id: capabilityIdSchema,
-    state: capabilityStateSchema
-  }))
-});
-var cacheCauseSchema = _enum(["emergency", "threshold", "materialized", "compaction", "cache", "unknown"]);
-var cacheEventSchema = object({
-  at: nullable(string2()),
-  inputTokens: nullable(number2()),
-  cacheRead: nullable(number2()),
-  cacheWrite: nullable(number2()),
-  totalTokens: nullable(number2()),
-  hitRatio: nullable(number2()),
-  cause: nullable(cacheCauseSchema)
-});
-var transformPhaseSchema = _enum(["recomp", "migration", "done", "failed", "skipped"]);
-var recompProgressSchema = object({
-  kind: nullable(_enum(["recomp", "upgrade", "embed", "wrapup"])),
-  phase: transformPhaseSchema,
-  processedMessages: nullable(number2()),
-  totalMessages: nullable(number2()),
-  passCount: nullable(number2()),
-  compartmentsCreated: nullable(number2())
-});
-var liveSidebarSchema = object({
-  usage: object({
-    inputTokens: nullable(number2()),
-    contextLimit: nullable(number2()),
-    usagePercent: nullable(number2())
-  }),
-  composition: object({
-    systemPromptTokens: nullable(number2()),
-    conversationTokens: nullable(number2()),
-    toolCallTokens: nullable(number2()),
-    toolDefinitionTokens: nullable(number2()),
-    compartmentTokens: nullable(number2()),
-    factTokens: nullable(number2()),
-    memoryTokens: nullable(number2()),
-    docsTokens: nullable(number2()),
-    profileTokens: nullable(number2())
-  }),
-  counts: object({
-    compartments: nullable(number2()),
-    memories: nullable(number2()),
-    memoryBlocks: nullable(number2()),
-    pendingOperations: nullable(number2()),
-    sessionNotes: nullable(number2()),
-    readySmartNotes: nullable(number2())
-  }),
-  activity: object({
-    historianRunning: nullable(boolean2()),
-    dreamerRunning: nullable(boolean2()),
-    lastDreamerRunAt: nullable(number2()),
-    historianFailures: nullable(number2())
-  }),
-  transform: object({
-    hasLastError: nullable(boolean2()),
-    inProgress: nullable(boolean2()),
-    recomp: nullable(recompProgressSchema)
-  }),
-  cache: object({
-    ttlMs: nullable(number2()),
-    remainingMs: nullable(number2()),
-    expired: nullable(boolean2()),
-    thresholdPercent: nullable(number2())
-  })
-});
-var durableCountsSchema = object({
-  compartments: nullable(number2()),
-  memories: nullable(number2()),
-  pendingOps: nullable(number2()),
-  sessionNotes: nullable(number2())
-});
-var durableContextSchema = object({
-  inputTokens: nullable(number2()),
-  contextLimit: nullable(number2()),
-  usagePercent: nullable(number2())
-});
-var databaseDiagnosticsSchema = object({
-  magicContext: object({
-    counts: nullable(durableCountsSchema),
-    context: nullable(durableContextSchema)
-  }),
-  openCode: object({
-    lastInputTokens: nullable(number2()),
-    cacheEvents: array(cacheEventSchema)
-  })
-});
-var savedSidebarSchema = object({
-  source: literal("magic-context-db"),
-  savedAt: nullable(string2()),
-  systemPromptTokens: nullable(number2()),
-  conversationTokens: nullable(number2()),
-  toolCallTokens: nullable(number2()),
-  compartmentInProgress: nullable(boolean2()),
-  cacheTtl: nullable(string2()),
-  lastDreamerRunAt: nullable(string2())
-});
-var runStatusSchema = _enum(["success", "noop", "failed", "running"]);
-var commandOutcomesSchema = object({
-  schemaVersion: literal(1),
-  sessionId: string2(),
-  database: _enum(["ready", "missing", "unsupported", "error"]),
-  recomp: nullable(object({
-    latest: nullable(object({
-      status: runStatusSchema,
-      sections: number2(),
-      fromMessage: nullable(number2()),
-      toMessage: nullable(number2()),
-      at: string2()
-    }))
-  })),
-  history: nullable(object({
-    latest: nullable(object({ status: runStatusSchema, sections: number2(), at: string2() }))
-  })),
-  dream: nullable(object({
-    latest: nullable(object({ at: string2(), tasks: array(string2()), succeeded: number2(), failed: number2() }))
-  })),
-  queuedDrops: nullable(number2()),
-  embedding: nullable(object({ embedded: number2(), sections: number2() })),
-  requests: nullable(object({ recomp: nullable(string2()), wrapup: nullable(string2()), embed: nullable(string2()) }))
-});
-var snapshotDtoSchema = object({
-  schemaVersion: literal(2),
-  observedAt: string2(),
-  sessionId: nullable(string2()),
-  sources: object({
-    liveRpc: providerStatusSchema,
-    magicContextDatabase: providerStatusSchema,
-    openCodeDatabase: providerStatusSchema,
-    logTail: providerStatusSchema
-  }),
-  liveSidebar: nullable(liveSidebarSchema),
-  savedSidebar: nullable(savedSidebarSchema),
-  database: databaseDiagnosticsSchema
-});
-var streamEventSchema = object({
-  id: string2(),
-  at: nullable(string2()),
-  level: _enum(["trace", "debug", "info", "warn", "error"]),
-  category: _enum(["cache", "stream", "historian", "dreamer", "transform"]),
-  inputTokens: nullable(number2()),
-  cacheRead: nullable(number2()),
-  cacheWrite: nullable(number2())
-});
-var eventGapSchema = _enum([
-  "initial-tail",
-  "rotation",
-  "truncation",
-  "backpressure",
-  "retention",
-  "cursor-expired",
-  "source-unavailable",
-  "format-unsupported"
-]);
-var eventPageDtoSchema = object({
-  schemaVersion: literal(1),
-  observedAt: string2(),
-  source: providerStatusSchema,
-  cursor: nullable(string2()),
-  events: array(streamEventSchema),
-  gaps: array(eventGapSchema),
-  retainedEvents: number2()
-});
-
-// command-view.ts
-var supportedLocales = ["en", "es", "fr", "de", "ja", "ko", "pl", "pt-BR", "tr", "uk", "zh-CN", "zh-TW"];
-var localeFor = (localeTag) => {
-  const normalized = localeTag.replaceAll("_", "-").toLowerCase();
-  if (normalized.startsWith("zh-tw") || normalized.startsWith("zh-hant"))
-    return "zh-TW";
-  if (normalized.startsWith("zh"))
-    return "zh-CN";
-  if (normalized.startsWith("pt"))
-    return "pt-BR";
-  const language = normalized.split("-")[0];
-  return supportedLocales.find((supported) => supported.toLowerCase() === language) ?? "en";
-};
-var copy = {
-  en: {
-    title: "Command results",
-    rebuild: "Rebuild",
-    history: "History update",
-    dreamer: "Dreamer",
-    drops: "Queued drops",
-    embedded: "Embedded sections",
-    running: "Running",
-    done: "Done",
-    failed: "Failed",
-    nothingNew: "Nothing new",
-    skipped: "Skipped",
-    none: "No run yet",
-    unavailable: "Unavailable",
-    sections: "sections: {count}",
-    messages: "messages {from}–{to}",
-    taskCounts: "done: {done}, failed: {failed}",
-    note: "OpenChamber cannot show the text of a /ctx-* command. These are the results that Magic Context saved.",
-    noSession: "Open a session to see its command results.",
-    noDatabase: "The Magic Context database is not available.",
-    stale: "Update failed. These are the last known values.",
-    openDetails: "Open details",
-    recompRequested: "Rebuild requested",
-    wrapupRequested: "Wrapup requested",
-    embedRequested: "Embedding requested",
-    rebuildDone: "History rebuild finished",
-    rebuildFailed: "History rebuild failed",
-    dreamDone: "Dreamer run finished",
-    dreamFailed: "Dreamer run failed"
-  },
-  es: {
-    title: "Resultados de comandos",
-    rebuild: "Reconstrucción",
-    history: "Actualización del historial",
-    dreamer: "Dreamer",
-    drops: "Descartes en cola",
-    embedded: "Secciones con embeddings",
-    running: "En curso",
-    done: "Completado",
-    failed: "Fallido",
-    nothingNew: "Nada nuevo",
-    skipped: "Omitido",
-    none: "Sin ejecuciones",
-    unavailable: "No disponible",
-    sections: "secciones: {count}",
-    messages: "mensajes {from}–{to}",
-    taskCounts: "completadas: {done}, fallidas: {failed}",
-    note: "OpenChamber no puede mostrar el texto de un comando /ctx-*. Estos son los resultados que guardó Magic Context.",
-    noSession: "Abre una sesión para ver sus resultados de comandos.",
-    noDatabase: "La base de datos de Magic Context no está disponible.",
-    stale: "Falló la actualización. Se muestran los últimos valores conocidos.",
-    openDetails: "Abrir detalles",
-    recompRequested: "Reconstrucción solicitada",
-    wrapupRequested: "Wrapup solicitado",
-    embedRequested: "Embeddings solicitados",
-    rebuildDone: "Reconstrucción del historial completada",
-    rebuildFailed: "Falló la reconstrucción del historial",
-    dreamDone: "Ejecución de Dreamer completada",
-    dreamFailed: "Falló la ejecución de Dreamer"
-  },
-  fr: {
-    title: "Résultats des commandes",
-    rebuild: "Reconstruction",
-    history: "Mise à jour de l’historique",
-    dreamer: "Dreamer",
-    drops: "Suppressions en attente",
-    embedded: "Sections vectorisées",
-    running: "En cours",
-    done: "Terminé",
-    failed: "Échec",
-    nothingNew: "Rien de nouveau",
-    skipped: "Ignoré",
-    none: "Aucune exécution",
-    unavailable: "Indisponible",
-    sections: "sections : {count}",
-    messages: "messages {from}–{to}",
-    taskCounts: "réussies : {done}, échouées : {failed}",
-    note: "OpenChamber ne peut pas afficher le texte d’une commande /ctx-*. Voici les résultats enregistrés par Magic Context.",
-    noSession: "Ouvrez une session pour voir les résultats de ses commandes.",
-    noDatabase: "La base de données Magic Context est indisponible.",
-    stale: "Échec de l’actualisation. Dernières valeurs connues.",
-    openDetails: "Ouvrir les détails",
-    recompRequested: "Reconstruction demandée",
-    wrapupRequested: "Wrapup demandé",
-    embedRequested: "Vectorisation demandée",
-    rebuildDone: "Reconstruction de l’historique terminée",
-    rebuildFailed: "Échec de la reconstruction de l’historique",
-    dreamDone: "Exécution de Dreamer terminée",
-    dreamFailed: "Échec de l’exécution de Dreamer"
-  },
-  de: {
-    title: "Befehlsergebnisse",
-    rebuild: "Neuaufbau",
-    history: "Verlaufsaktualisierung",
-    dreamer: "Dreamer",
-    drops: "Vorgemerkte Drops",
-    embedded: "Eingebettete Abschnitte",
-    running: "Läuft",
-    done: "Fertig",
-    failed: "Fehlgeschlagen",
-    nothingNew: "Nichts Neues",
-    skipped: "Übersprungen",
-    none: "Noch kein Lauf",
-    unavailable: "Nicht verfügbar",
-    sections: "Abschnitte: {count}",
-    messages: "Nachrichten {from}–{to}",
-    taskCounts: "fertig: {done}, fehlgeschlagen: {failed}",
-    note: "OpenChamber kann den Text eines /ctx-*-Befehls nicht anzeigen. Dies sind die von Magic Context gespeicherten Ergebnisse.",
-    noSession: "Öffne eine Sitzung, um ihre Befehlsergebnisse zu sehen.",
-    noDatabase: "Die Magic-Context-Datenbank ist nicht verfügbar.",
-    stale: "Aktualisierung fehlgeschlagen. Letzte bekannte Werte.",
-    openDetails: "Details öffnen",
-    recompRequested: "Neuaufbau angefordert",
-    wrapupRequested: "Wrapup angefordert",
-    embedRequested: "Einbettung angefordert",
-    rebuildDone: "Neuaufbau des Verlaufs abgeschlossen",
-    rebuildFailed: "Neuaufbau des Verlaufs fehlgeschlagen",
-    dreamDone: "Dreamer-Lauf abgeschlossen",
-    dreamFailed: "Dreamer-Lauf fehlgeschlagen"
-  },
-  ja: {
-    title: "コマンドの結果",
-    rebuild: "再構築",
-    history: "履歴の更新",
-    dreamer: "Dreamer",
-    drops: "待機中の削除",
-    embedded: "埋め込み済みセクション",
-    running: "実行中",
-    done: "完了",
-    failed: "失敗",
-    nothingNew: "新しい内容なし",
-    skipped: "スキップ",
-    none: "未実行",
-    unavailable: "利用不可",
-    sections: "セクション: {count}",
-    messages: "メッセージ {from}–{to}",
-    taskCounts: "完了: {done}、失敗: {failed}",
-    note: "OpenChamber は /ctx-* コマンドの文章を表示できません。ここには Magic Context が保存した結果が表示されます。",
-    noSession: "セッションを開くとコマンドの結果が表示されます。",
-    noDatabase: "Magic Context のデータベースを利用できません。",
-    stale: "更新に失敗しました。前回の値を表示しています。",
-    openDetails: "詳細を開く",
-    recompRequested: "再構築の要求",
-    wrapupRequested: "wrapup の要求",
-    embedRequested: "埋め込みの要求",
-    rebuildDone: "履歴の再構築が完了しました",
-    rebuildFailed: "履歴の再構築に失敗しました",
-    dreamDone: "Dreamer の実行が完了しました",
-    dreamFailed: "Dreamer の実行に失敗しました"
-  },
-  ko: {
-    title: "명령 결과",
-    rebuild: "재구성",
-    history: "기록 업데이트",
-    dreamer: "Dreamer",
-    drops: "대기 중인 삭제",
-    embedded: "임베딩된 섹션",
-    running: "실행 중",
-    done: "완료",
-    failed: "실패",
-    nothingNew: "새 항목 없음",
-    skipped: "건너뜀",
-    none: "실행 기록 없음",
-    unavailable: "사용할 수 없음",
-    sections: "섹션: {count}",
-    messages: "메시지 {from}–{to}",
-    taskCounts: "완료: {done}, 실패: {failed}",
-    note: "OpenChamber는 /ctx-* 명령의 텍스트를 표시할 수 없습니다. 아래는 Magic Context가 저장한 결과입니다.",
-    noSession: "세션을 열면 명령 결과가 표시됩니다.",
-    noDatabase: "Magic Context 데이터베이스를 사용할 수 없습니다.",
-    stale: "업데이트에 실패했습니다. 마지막으로 확인한 값입니다.",
-    openDetails: "세부 정보 열기",
-    recompRequested: "재구성 요청",
-    wrapupRequested: "wrapup 요청",
-    embedRequested: "임베딩 요청",
-    rebuildDone: "기록 재구성이 완료되었습니다",
-    rebuildFailed: "기록 재구성에 실패했습니다",
-    dreamDone: "Dreamer 실행이 완료되었습니다",
-    dreamFailed: "Dreamer 실행에 실패했습니다"
-  },
-  pl: {
-    title: "Wyniki poleceń",
-    rebuild: "Przebudowa",
-    history: "Aktualizacja historii",
-    dreamer: "Dreamer",
-    drops: "Usunięcia w kolejce",
-    embedded: "Osadzone sekcje",
-    running: "W toku",
-    done: "Gotowe",
-    failed: "Błąd",
-    nothingNew: "Nic nowego",
-    skipped: "Pominięto",
-    none: "Brak uruchomień",
-    unavailable: "Niedostępne",
-    sections: "sekcje: {count}",
-    messages: "wiadomości {from}–{to}",
-    taskCounts: "ukończone: {done}, nieudane: {failed}",
-    note: "OpenChamber nie może pokazać tekstu polecenia /ctx-*. To wyniki zapisane przez Magic Context.",
-    noSession: "Otwórz sesję, aby zobaczyć wyniki jej poleceń.",
-    noDatabase: "Baza danych Magic Context jest niedostępna.",
-    stale: "Aktualizacja nie powiodła się. Ostatnie znane wartości.",
-    openDetails: "Otwórz szczegóły",
-    recompRequested: "Zlecono przebudowę",
-    wrapupRequested: "Zlecono wrapup",
-    embedRequested: "Zlecono osadzanie",
-    rebuildDone: "Przebudowa historii zakończona",
-    rebuildFailed: "Przebudowa historii nie powiodła się",
-    dreamDone: "Przebieg Dreamera zakończony",
-    dreamFailed: "Przebieg Dreamera nie powiódł się"
-  },
-  "pt-BR": {
-    title: "Resultados dos comandos",
-    rebuild: "Reconstrução",
-    history: "Atualização do histórico",
-    dreamer: "Dreamer",
-    drops: "Descartes na fila",
-    embedded: "Seções com embeddings",
-    running: "Em andamento",
-    done: "Concluído",
-    failed: "Falhou",
-    nothingNew: "Nada novo",
-    skipped: "Ignorado",
-    none: "Nenhuma execução",
-    unavailable: "Indisponível",
-    sections: "seções: {count}",
-    messages: "mensagens {from}–{to}",
-    taskCounts: "concluídas: {done}, com falha: {failed}",
-    note: "O OpenChamber não consegue mostrar o texto de um comando /ctx-*. Estes são os resultados salvos pelo Magic Context.",
-    noSession: "Abra uma sessão para ver os resultados dos comandos.",
-    noDatabase: "O banco de dados do Magic Context não está disponível.",
-    stale: "Falha ao atualizar. Últimos valores conhecidos.",
-    openDetails: "Abrir detalhes",
-    recompRequested: "Reconstrução solicitada",
-    wrapupRequested: "Wrapup solicitado",
-    embedRequested: "Embeddings solicitados",
-    rebuildDone: "Reconstrução do histórico concluída",
-    rebuildFailed: "Falha na reconstrução do histórico",
-    dreamDone: "Execução do Dreamer concluída",
-    dreamFailed: "Falha na execução do Dreamer"
-  },
-  tr: {
-    title: "Komut sonuçları",
-    rebuild: "Yeniden oluşturma",
-    history: "Geçmiş güncellemesi",
-    dreamer: "Dreamer",
-    drops: "Sıradaki silmeler",
-    embedded: "Gömülü bölümler",
-    running: "Çalışıyor",
-    done: "Tamamlandı",
-    failed: "Başarısız",
-    nothingNew: "Yeni bir şey yok",
-    skipped: "Atlandı",
-    none: "Henüz çalışmadı",
-    unavailable: "Kullanılamıyor",
-    sections: "bölüm: {count}",
-    messages: "{from}–{to} iletileri",
-    taskCounts: "tamamlanan: {done}, başarısız: {failed}",
-    note: "OpenChamber bir /ctx-* komutunun metnini gösteremez. Bunlar Magic Context’in kaydettiği sonuçlardır.",
-    noSession: "Komut sonuçlarını görmek için bir oturum açın.",
-    noDatabase: "Magic Context veritabanı kullanılamıyor.",
-    stale: "Güncelleme başarısız. Son bilinen değerler.",
-    openDetails: "Ayrıntıları aç",
-    recompRequested: "Yeniden oluşturma istendi",
-    wrapupRequested: "Wrapup istendi",
-    embedRequested: "Gömme istendi",
-    rebuildDone: "Geçmiş yeniden oluşturuldu",
-    rebuildFailed: "Geçmiş yeniden oluşturulamadı",
-    dreamDone: "Dreamer çalışması tamamlandı",
-    dreamFailed: "Dreamer çalışması başarısız oldu"
-  },
-  uk: {
-    title: "Результати команд",
-    rebuild: "Перебудова",
-    history: "Оновлення історії",
-    dreamer: "Dreamer",
-    drops: "Видалення в черзі",
-    embedded: "Вбудовані розділи",
-    running: "Триває",
-    done: "Готово",
-    failed: "Помилка",
-    nothingNew: "Нічого нового",
-    skipped: "Пропущено",
-    none: "Ще не запускалося",
-    unavailable: "Недоступно",
-    sections: "розділів: {count}",
-    messages: "повідомлення {from}–{to}",
-    taskCounts: "виконано: {done}, з помилкою: {failed}",
-    note: "OpenChamber не може показати текст команди /ctx-*. Це результати, які зберіг Magic Context.",
-    noSession: "Відкрийте сеанс, щоб побачити результати його команд.",
-    noDatabase: "База даних Magic Context недоступна.",
-    stale: "Не вдалося оновити. Останні відомі значення.",
-    openDetails: "Відкрити подробиці",
-    recompRequested: "Запитано перебудову",
-    wrapupRequested: "Запитано wrapup",
-    embedRequested: "Запитано вбудовування",
-    rebuildDone: "Перебудову історії завершено",
-    rebuildFailed: "Не вдалося перебудувати історію",
-    dreamDone: "Запуск Dreamer завершено",
-    dreamFailed: "Запуск Dreamer завершився помилкою"
-  },
-  "zh-CN": {
-    title: "命令结果",
-    rebuild: "重建",
-    history: "历史更新",
-    dreamer: "Dreamer",
-    drops: "排队中的删除",
-    embedded: "已嵌入的分段",
-    running: "运行中",
-    done: "完成",
-    failed: "失败",
-    nothingNew: "没有新内容",
-    skipped: "已跳过",
-    none: "尚未运行",
-    unavailable: "不可用",
-    sections: "分段：{count}",
-    messages: "消息 {from}–{to}",
-    taskCounts: "完成：{done}，失败：{failed}",
-    note: "OpenChamber 无法显示 /ctx-* 命令的文字。以下是 Magic Context 保存的结果。",
-    noSession: "打开一个会话即可查看其命令结果。",
-    noDatabase: "Magic Context 数据库不可用。",
-    stale: "更新失败。显示上次获取的值。",
-    openDetails: "打开详情",
-    recompRequested: "已请求重建",
-    wrapupRequested: "已请求 wrapup",
-    embedRequested: "已请求嵌入",
-    rebuildDone: "历史重建已完成",
-    rebuildFailed: "历史重建失败",
-    dreamDone: "Dreamer 运行已完成",
-    dreamFailed: "Dreamer 运行失败"
-  },
-  "zh-TW": {
-    title: "指令結果",
-    rebuild: "重建",
-    history: "歷史更新",
-    dreamer: "Dreamer",
-    drops: "佇列中的刪除",
-    embedded: "已嵌入的區段",
-    running: "執行中",
-    done: "完成",
-    failed: "失敗",
-    nothingNew: "沒有新內容",
-    skipped: "已略過",
-    none: "尚未執行",
-    unavailable: "無法取得",
-    sections: "區段：{count}",
-    messages: "訊息 {from}–{to}",
-    taskCounts: "完成：{done}，失敗：{failed}",
-    note: "OpenChamber 無法顯示 /ctx-* 指令的文字。以下是 Magic Context 儲存的結果。",
-    noSession: "開啟工作階段即可查看其指令結果。",
-    noDatabase: "Magic Context 資料庫無法使用。",
-    stale: "更新失敗。顯示上次取得的值。",
-    openDetails: "開啟詳細資料",
-    recompRequested: "已要求重建",
-    wrapupRequested: "已要求 wrapup",
-    embedRequested: "已要求嵌入",
-    rebuildDone: "歷史重建已完成",
-    rebuildFailed: "歷史重建失敗",
-    dreamDone: "Dreamer 執行已完成",
-    dreamFailed: "Dreamer 執行失敗"
-  }
-};
-var commandText = (locale) => copy[locale];
-var fill = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values) ? String(values[key]) : match);
-
-// service/diagnostics.ts
-import { stat } from "node:fs";
-
 // service/config.ts
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -3157,296 +2611,7 @@ var buildSnapshot = async ({
   };
 };
 
-// service/command-outcomes.ts
-var PASS_GAP_MS = 30 * 60000;
-var MAX_RUN_ROWS = 100;
-var MAX_TASKS = 12;
-var MAX_TASKS_JSON = 65536;
-var REBUILD_KINDS = ["recomp", "partial-recomp", "upgrade"];
-var HARNESS_LIST = OPENCODE_HARNESSES.map(() => "?").join(", ");
-var unavailable = () => ({ recomp: null, history: null, dream: null, queuedDrops: null, embedding: null });
-var hasColumns = (database, table, needed) => {
-  const columns = tableColumns(database, table);
-  return needed.every((column) => columns.has(column));
-};
-var historianStatus = (value) => value === "success" || value === "noop" || value === "failed" ? value : null;
-var historianRows = (database, sessionId, kinds) => {
-  const needed = ["session_id", "run_kind", "status", "chunk_start_ordinal", "chunk_end_ordinal", "compartments_produced", "created_at"];
-  if (!hasColumns(database, "historian_runs", needed))
-    return null;
-  const harness = tableColumns(database, "historian_runs").has("harness") ? ` AND harness IN (${HARNESS_LIST})` : "";
-  return database.prepare(`SELECT status, chunk_start_ordinal, chunk_end_ordinal, compartments_produced, created_at FROM historian_runs
-     WHERE session_id = ?${harness} AND run_kind IN (${kinds.map(() => "?").join(", ")})
-     ORDER BY created_at DESC LIMIT ${MAX_RUN_ROWS}`).all(sessionId, ...harness ? OPENCODE_HARNESSES : [], ...kinds);
-};
-var isCompacting = (database, sessionId) => {
-  if (!hasColumns(database, "session_meta", ["session_id", "compartment_in_progress"]))
-    return false;
-  const row = database.prepare("SELECT compartment_in_progress FROM session_meta WHERE session_id = ? LIMIT 1").get(sessionId);
-  return finiteNumber(row?.compartment_in_progress) === 1;
-};
-var isPublished = (database, sessionId, lastPassAt) => {
-  if (!hasColumns(database, "compartments", ["session_id", "created_at"]))
-    return null;
-  const row = database.prepare("SELECT MIN(created_at) AS created_at FROM compartments WHERE session_id = ?").get(sessionId);
-  const oldest = finiteNumber(row?.created_at);
-  return oldest !== null && oldest >= lastPassAt;
-};
-var rebuildOutcome = (database, sessionId, now) => {
-  const rows = historianRows(database, sessionId, REBUILD_KINDS);
-  if (!rows)
-    return null;
-  const [newest] = rows;
-  if (!newest)
-    return { latest: null };
-  const status = historianStatus(newest.status);
-  const at = timestamp(newest.created_at);
-  if (!status || !at)
-    return null;
-  let first = newest;
-  let sections = finiteNumber(newest.compartments_produced) ?? 0;
-  for (const earlier of rows.slice(1)) {
-    const start = finiteNumber(earlier.chunk_start_ordinal);
-    const end = finiteNumber(earlier.chunk_end_ordinal);
-    const nextStart = finiteNumber(first.chunk_start_ordinal);
-    const gap = (finiteNumber(first.created_at) ?? 0) - (finiteNumber(earlier.created_at) ?? 0);
-    if (start === null || end === null || nextStart === null || start >= nextStart || nextStart > end + 1 || gap > PASS_GAP_MS)
-      break;
-    first = earlier;
-    sections += finiteNumber(earlier.compartments_produced) ?? 0;
-  }
-  const published = status === "success" ? isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0) : true;
-  if (published === null)
-    return null;
-  const running = !published && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
-  return {
-    latest: {
-      status: running ? "running" : published ? status : "failed",
-      sections,
-      fromMessage: finiteNumber(first.chunk_start_ordinal),
-      toMessage: finiteNumber(newest.chunk_end_ordinal),
-      at
-    }
-  };
-};
-var historyOutcome = (database, sessionId) => {
-  const rows = historianRows(database, sessionId, ["incremental"]);
-  if (!rows)
-    return null;
-  const [newest] = rows;
-  if (!newest)
-    return { latest: null };
-  const status = historianStatus(newest.status);
-  const at = timestamp(newest.created_at);
-  return status && at ? { latest: { status, sections: finiteNumber(newest.compartments_produced) ?? 0, at } } : null;
-};
-var taskNames = (value) => {
-  let decoded;
-  try {
-    decoded = JSON.parse(stringValue(value) ?? "[]");
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(decoded))
-    return [];
-  return decoded.slice(0, MAX_TASKS).flatMap((task) => {
-    const name = typeof task === "object" && task !== null && "name" in task ? task.name : null;
-    return typeof name === "string" && /^[a-z][a-z-]{0,39}$/.test(name) ? [name] : [];
-  });
-};
-var dreamOutcome = (database, sessionId) => {
-  const needed = ["project_path", "finished_at", "tasks_json", "tasks_succeeded", "tasks_failed"];
-  if (!hasColumns(database, "dream_runs", needed))
-    return null;
-  const project = projectIdentity(database, sessionId);
-  if (!project)
-    return null;
-  const row = database.prepare(`SELECT finished_at, tasks_succeeded, tasks_failed,
-       CASE WHEN length(tasks_json) <= ${MAX_TASKS_JSON} THEN tasks_json END AS tasks_json
-     FROM dream_runs WHERE project_path = ? ORDER BY finished_at DESC LIMIT 1`).get(project);
-  if (!row)
-    return { latest: null };
-  const at = timestamp(row.finished_at);
-  return at ? { latest: { at, tasks: taskNames(row.tasks_json), succeeded: finiteNumber(row.tasks_succeeded) ?? 0, failed: finiteNumber(row.tasks_failed) ?? 0 } } : null;
-};
-var queuedDrops = (database, sessionId) => {
-  if (!hasColumns(database, "pending_ops", ["session_id", "operation"]))
-    return null;
-  return finiteNumber(database.prepare("SELECT COUNT(*) AS count FROM pending_ops WHERE session_id = ? AND operation = 'drop'").get(sessionId)?.count);
-};
-var embeddingCoverage = (database, sessionId) => {
-  if (!hasColumns(database, "compartments", ["id", "session_id"]) || !hasColumns(database, "compartment_chunk_embeddings", ["compartment_id", "session_id"]))
-    return null;
-  const row = database.prepare(`SELECT COUNT(*) AS sections,
-       (SELECT COUNT(DISTINCT compartment_id) FROM compartment_chunk_embeddings WHERE session_id = ?) AS embedded
-     FROM compartments WHERE session_id = ?`).get(sessionId, sessionId);
-  const sections = finiteNumber(row?.sections);
-  const embedded = finiteNumber(row?.embedded);
-  return sections === null || embedded === null ? null : { embedded: Math.min(embedded, sections), sections };
-};
-var readCommandOutcomes = async ({
-  sessionId,
-  databasePath,
-  configurationValid = true,
-  requests = null,
-  now = Date.now()
-}) => {
-  const result = (database, outcomes = unavailable()) => ({ schemaVersion: 1, sessionId, database, ...outcomes, requests });
-  if (!configurationValid)
-    return result("error");
-  const sqlite = await loadSqlite();
-  if (!sqlite)
-    return result("unsupported");
-  const state = await fileState(databasePath);
-  if (state !== "ready")
-    return result(state === "missing" ? "missing" : "error");
-  let database = null;
-  try {
-    database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
-    database.exec("PRAGMA query_only = ON");
-    return result("ready", {
-      recomp: rebuildOutcome(database, sessionId, now),
-      history: historyOutcome(database, sessionId),
-      dream: dreamOutcome(database, sessionId),
-      queuedDrops: queuedDrops(database, sessionId),
-      embedding: embeddingCoverage(database, sessionId)
-    });
-  } catch {
-    return result("error");
-  } finally {
-    database?.close();
-  }
-};
-
-// service/run-notifier.ts
-var NOTIFY_POLL_MS = 15000;
-var COOLDOWN_MS = 60000;
-var BUSY_TIMEOUT_MS = 250;
-var MAX_ROWS = 200;
-var MAX_PENDING = 50;
-var MAX_ATTEMPTS = 3;
-var createRunNotifier = ({
-  databasePath,
-  startedAt,
-  send,
-  readLocale
-}) => {
-  const pending = { rebuild: [], dream: [] };
-  const lastSent = { rebuild: Number.NEGATIVE_INFINITY, dream: Number.NEGATIVE_INFINITY };
-  const attempts = { rebuild: 0, dream: 0 };
-  const reportedRebuilds = new Map;
-  let lastDreamId = 0;
-  let busy = false;
-  const scanRebuilds = (database, now) => {
-    if (!hasColumns(database, "historian_runs", ["id", "session_id", "run_kind", "created_at"]))
-      return;
-    const harness = tableColumns(database, "historian_runs").has("harness") ? ` AND harness IN (${OPENCODE_HARNESSES.map(() => "?").join(", ")})` : "";
-    const rows = database.prepare(`SELECT session_id, MAX(id) AS id FROM historian_runs
-       WHERE run_kind = 'recomp' AND created_at >= ?${harness} GROUP BY session_id ORDER BY id LIMIT ${MAX_ROWS}`).all(startedAt, ...harness ? OPENCODE_HARNESSES : []);
-    for (const row of rows) {
-      const session = stringValue(row.session_id);
-      const id = finiteNumber(row.id);
-      if (!session || id === null || id <= (reportedRebuilds.get(session) ?? 0))
-        continue;
-      const latest = rebuildOutcome(database, session, now)?.latest;
-      if (!latest || latest.status === "running")
-        continue;
-      reportedRebuilds.set(session, id);
-      pending.rebuild.push({ failed: latest.status === "failed", detail: { sections: latest.sections } });
-    }
-  };
-  const scanDreams = (database) => {
-    if (!hasColumns(database, "dream_runs", ["id", "finished_at", "tasks_json", "tasks_succeeded", "tasks_failed"]))
-      return;
-    const rows = database.prepare(`SELECT id, tasks_succeeded, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
-       FROM dream_runs WHERE id > ? AND finished_at >= ? ORDER BY id LIMIT ${MAX_ROWS}`).all(lastDreamId, startedAt);
-    for (const row of rows) {
-      lastDreamId = finiteNumber(row.id) ?? lastDreamId;
-      const failed = (finiteNumber(row.tasks_failed) ?? 0) > 0;
-      if (!failed && (finiteNumber(row.tasks_succeeded) ?? 0) === 0)
-        continue;
-      pending.dream.push({ failed, detail: { tasks: taskNames(row.tasks_json) } });
-    }
-  };
-  const scan = async (now) => {
-    const sqlite = await loadSqlite();
-    if (!sqlite || await fileState(databasePath) !== "ready")
-      return;
-    let database = null;
-    try {
-      database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
-      database.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-      scanRebuilds(database, now);
-      scanDreams(database);
-    } catch {} finally {
-      database?.close();
-    }
-  };
-  const compose = async (kind, runs) => {
-    const text = commandText(localeFor(await readLocale().catch(() => "en")));
-    const failed = runs.filter((run) => run.failed).length;
-    const title = kind === "rebuild" ? failed ? text.rebuildFailed : text.rebuildDone : failed ? text.dreamFailed : text.dreamDone;
-    const [only] = runs;
-    const body = runs.length > 1 ? fill(text.taskCounts, { done: runs.length - failed, failed }) : ("sections" in only.detail) ? fill(text.sections, { count: only.detail.sections }) : only.detail.tasks.join(", ");
-    return { title, body };
-  };
-  const deliver = async (kind, now) => {
-    const queue = pending[kind];
-    if (!queue.length || now - lastSent[kind] < COOLDOWN_MS)
-      return;
-    queue.splice(0, queue.length - MAX_PENDING);
-    const count = queue.length;
-    try {
-      const { delivered } = await send(await compose(kind, queue.slice(0, count)));
-      if (delivered)
-        lastSent[kind] = now;
-    } catch {
-      attempts[kind] += 1;
-      if (attempts[kind] < MAX_ATTEMPTS)
-        return;
-    }
-    attempts[kind] = 0;
-    queue.splice(0, count);
-  };
-  return {
-    tick: async (now = Date.now()) => {
-      if (busy)
-        return;
-      busy = true;
-      try {
-        await scan(now);
-        await deliver("rebuild", now);
-        await deliver("dream", now);
-      } finally {
-        busy = false;
-      }
-    }
-  };
-};
-
-// service/server.ts
-import { timingSafeEqual } from "node:crypto";
-import http from "node:http";
-
-// dashboard-cache-model.ts
-var prompt = (event) => event.input + event.read + event.write;
-var isBust = (severity) => severity === "bust" || severity === "full_bust";
-var cardSummary = (events) => {
-  let read = 0;
-  let total = 0;
-  for (const event of events) {
-    read += event.read;
-    total += prompt(event);
-  }
-  const busts = events.filter((event) => isBust(event.severity)).length;
-  if (!events.some((event) => event.read > 0))
-    return { events: events.length, busts, ratio: null, neutral: true };
-  const neutral = new Set(events.map((event) => event.turn)).size === 1 && events.some((event) => event.severity === "info");
-  return { events: events.length, busts, ratio: read / total, neutral };
-};
-
 // service/dashboard-db.ts
-import { stat as stat2 } from "node:fs/promises";
 var openReadOnly = async (filePath) => {
   const sqlite = await loadSqlite();
   if (!sqlite)
@@ -3529,7 +2694,7 @@ var readBothKept = async (paths, read) => {
     return { state: "error", value: null };
   }
 };
-var hasColumns2 = (columns, ...wanted) => wanted.every((column) => columns.has(column));
+var hasColumns = (columns, ...wanted) => wanted.every((column) => columns.has(column));
 
 // service/dashboard-sessions.ts
 var STORES = [
@@ -3537,7 +2702,7 @@ var STORES = [
   { harness: "opencode", sessions: "session", messages: "message" }
 ];
 var identityLookup = (magicContext) => {
-  if (!hasColumns2(tableColumns(magicContext, "session_projects"), "session_id", "harness", "project_path"))
+  if (!hasColumns(tableColumns(magicContext, "session_projects"), "session_id", "harness", "project_path"))
     return null;
   const exact = new Map;
   const any = new Map;
@@ -3555,7 +2720,7 @@ ${id}`, identity);
 ${id}`) ?? any.get(id) ?? "";
 };
 var subagents = (magicContext) => {
-  if (!hasColumns2(tableColumns(magicContext, "session_meta"), "session_id", "harness", "is_subagent"))
+  if (!hasColumns(tableColumns(magicContext, "session_meta"), "session_id", "harness", "is_subagent"))
     return new Set;
   return new Set(magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id) ?? ""));
 };
@@ -3564,13 +2729,13 @@ var readSessions = (magicContext, openCode) => {
   if (!identityOf)
     return null;
   const subagentIds = subagents(magicContext);
-  const projects = hasColumns2(tableColumns(openCode, "project"), "id", "name", "worktree");
+  const projects = hasColumns(tableColumns(openCode, "project"), "id", "name", "worktree");
   const owned = new Set;
   const sessions = [];
   let readable = false;
   for (const store of STORES) {
     const columns = tableColumns(openCode, store.sessions);
-    if (!hasColumns2(columns, "id", "directory", "time_updated"))
+    if (!hasColumns(columns, "id", "directory", "time_updated"))
       continue;
     readable = true;
     const field = (name) => columns.has(name) ? `s.${name}` : "NULL";
@@ -3878,7 +3043,7 @@ function redactSecretText(value) {
 // service/dashboard-cache.ts
 var LISTED_SESSIONS = 10;
 var DROP_TOKENS = 15000;
-var readableStores = (openCode) => STORES.map((store) => ({ ...store, sessionColumns: tableColumns(openCode, store.sessions), messageColumns: tableColumns(openCode, store.messages) })).filter((store) => hasColumns2(store.sessionColumns, "id", "time_updated") && hasColumns2(store.messageColumns, "id", "session_id", "time_created", "data", ...store.harness === "opencode2" ? ["type", "seq"] : []));
+var readableStores = (openCode) => STORES.map((store) => ({ ...store, sessionColumns: tableColumns(openCode, store.sessions), messageColumns: tableColumns(openCode, store.messages) })).filter((store) => hasColumns(store.sessionColumns, "id", "time_updated") && hasColumns(store.messageColumns, "id", "session_id", "time_created", "data", ...store.harness === "opencode2" ? ["type", "seq"] : []));
 var requests = (store) => store.harness === "opencode2" ? "type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL" : "json_extract(data, '$.role') = 'assistant' AND COALESCE(CAST(json_extract(data, '$.tokens.total') AS INTEGER), 0) > 0";
 var firstRequest = (openCode, store, sessionId) => finiteNumber(openCode.prepare(`SELECT time_created FROM ${store.messages} WHERE session_id = ? AND ${requests(store)} ORDER BY ${store.harness === "opencode2" ? "seq" : "time_created"} LIMIT 1`).get(sessionId)?.time_created);
 var ofHarness = (rows, harness) => {
@@ -3887,7 +3052,7 @@ var ofHarness = (rows, harness) => {
 };
 var attribution = (magicContext, harness, sessionId) => {
   const columns = tableColumns(magicContext, "transform_decisions");
-  const readable = hasColumns2(columns, "session_id", "harness", "message_id", "decision", "materialize_reason", "emergency");
+  const readable = hasColumns(columns, "session_id", "harness", "message_id", "decision", "materialize_reason", "emergency");
   const decisions = new Map;
   if (readable) {
     const rows = magicContext.prepare("SELECT harness, message_id, decision, materialize_reason, emergency FROM transform_decisions WHERE session_id = ?").all(sessionId);
@@ -3902,11 +3067,11 @@ var attribution = (magicContext, harness, sessionId) => {
   const meta = tableColumns(magicContext, "session_meta");
   let limit = 0;
   let failed = false;
-  if (hasColumns2(meta, "session_id", "harness", "last_usage_context_limit")) {
+  if (hasColumns(meta, "session_id", "harness", "last_usage_context_limit")) {
     const rows = magicContext.prepare("SELECT harness, last_usage_context_limit AS context_limit FROM session_meta WHERE session_id = ? AND last_usage_context_limit > 0").all(sessionId);
     limit = finiteNumber(ofHarness(rows, harness)[0]?.context_limit) ?? 0;
   }
-  if (hasColumns2(meta, "session_id", "harness", "last_transform_error")) {
+  if (hasColumns(meta, "session_id", "harness", "last_transform_error")) {
     const rows = magicContext.prepare("SELECT harness FROM session_meta WHERE session_id = ? AND TRIM(COALESCE(last_transform_error, '')) != ''").all(sessionId);
     failed = ofHarness(rows, harness).length > 0;
   }
@@ -4067,7 +3232,7 @@ var candidates = (magicContext, openCode, newest) => {
   if (!stores.length)
     return null;
   const meta = tableColumns(magicContext, "session_meta");
-  const flagged = new Set(hasColumns2(meta, "session_id", "harness", "is_subagent") ? magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id)) : []);
+  const flagged = new Set(hasColumns(meta, "session_id", "harness", "is_subagent") ? magicContext.prepare("SELECT session_id FROM session_meta WHERE harness IN ('opencode', 'opencode2') AND is_subagent != 0").all().map((row) => stringValue(row.session_id)) : []);
   const owned = new Set;
   const found = [];
   for (const store of stores) {
@@ -4140,6 +3305,901 @@ var readCacheSessions = async (paths, subagents, window2, harness = null, now = 
   });
   return answer(value && !value.complete ? "partial" : state, { sessions: value?.sessions ?? [] }, now);
 };
+
+// service/cache-thread.ts
+var CACHE_THREAD = "magic-context-cache-reads";
+var directCacheReads = {
+  sessions: (paths, subagents, window2, harness) => readCacheSessions(paths, subagents, window2, harness),
+  events: (paths, sessionId, window2) => readCacheEvents(paths, sessionId, window2)
+};
+var serveCacheReads = (port) => {
+  port.on("message", ({ id, kind, args }) => {
+    directCacheReads[kind](...args).then((body) => port.postMessage({ id, body }), () => port.postMessage({ id }));
+  });
+};
+var createThreadedCacheReads = (entry) => {
+  const waiting = new Map;
+  let thread = null;
+  let asked = 0;
+  const settle = (worker, { id, body }) => {
+    const request = waiting.get(id);
+    waiting.delete(id);
+    if (!waiting.size)
+      worker.unref();
+    if (body)
+      request?.resolve(body);
+    else
+      request?.reject(new Error("cache read failed"));
+  };
+  const start = () => {
+    const worker = new Worker(entry, { workerData: CACHE_THREAD });
+    const stopped = () => {
+      if (thread !== worker)
+        return;
+      thread = null;
+      for (const request of waiting.values())
+        request.reject(new Error("cache thread stopped"));
+      waiting.clear();
+    };
+    worker.on("message", (answer) => settle(worker, answer));
+    worker.on("error", stopped);
+    worker.on("exit", stopped);
+    return worker;
+  };
+  const ask = (kind, args) => new Promise((resolve, reject) => {
+    thread ??= start();
+    thread.ref();
+    asked += 1;
+    waiting.set(asked, { resolve, reject });
+    thread.postMessage({ id: asked, kind, args });
+  });
+  return {
+    sessions: (...args) => ask("sessions", args),
+    events: (...args) => ask("events", args)
+  };
+};
+
+// shared.ts
+var sourceStateSchema = _enum(["ready", "partial", "missing", "unsupported", "error", "unknown"]);
+var freshnessSchema = _enum(["fresh", "stale", "unknown"]);
+var sourceIdSchema = _enum(["magic-context-rpc", "magic-context-db", "opencode-db", "magic-context-log"]);
+var capabilityIdSchema = _enum([
+  "rpc.discovery",
+  "rpc.sidebar-snapshot",
+  "rpc.sidebar-composition",
+  "rpc.sidebar-counts",
+  "rpc.status-detail",
+  "rpc.activity-status",
+  "rpc.transform-status",
+  "rpc.cache-status",
+  "rpc.bearer-auth",
+  "db.session-usage",
+  "db.session-counts",
+  "db.transform-decisions",
+  "db.assistant-usage",
+  "log.incremental-tail",
+  "log.metadata-parser"
+]);
+var capabilityStateSchema = _enum(["available", "partial", "unsupported", "unavailable"]);
+var providerStatusSchema = object({
+  source: sourceIdSchema,
+  state: sourceStateSchema,
+  observedAt: nullable(string2()),
+  freshness: freshnessSchema,
+  ageMs: nullable(number2()),
+  capabilities: array(object({
+    id: capabilityIdSchema,
+    state: capabilityStateSchema
+  }))
+});
+var cacheCauseSchema = _enum(["emergency", "threshold", "materialized", "compaction", "cache", "unknown"]);
+var cacheEventSchema = object({
+  at: nullable(string2()),
+  inputTokens: nullable(number2()),
+  cacheRead: nullable(number2()),
+  cacheWrite: nullable(number2()),
+  totalTokens: nullable(number2()),
+  hitRatio: nullable(number2()),
+  cause: nullable(cacheCauseSchema)
+});
+var transformPhaseSchema = _enum(["recomp", "migration", "done", "failed", "skipped"]);
+var recompProgressSchema = object({
+  kind: nullable(_enum(["recomp", "upgrade", "embed", "wrapup"])),
+  phase: transformPhaseSchema,
+  processedMessages: nullable(number2()),
+  totalMessages: nullable(number2()),
+  passCount: nullable(number2()),
+  compartmentsCreated: nullable(number2())
+});
+var liveSidebarSchema = object({
+  usage: object({
+    inputTokens: nullable(number2()),
+    contextLimit: nullable(number2()),
+    usagePercent: nullable(number2())
+  }),
+  composition: object({
+    systemPromptTokens: nullable(number2()),
+    conversationTokens: nullable(number2()),
+    toolCallTokens: nullable(number2()),
+    toolDefinitionTokens: nullable(number2()),
+    compartmentTokens: nullable(number2()),
+    factTokens: nullable(number2()),
+    memoryTokens: nullable(number2()),
+    docsTokens: nullable(number2()),
+    profileTokens: nullable(number2())
+  }),
+  counts: object({
+    compartments: nullable(number2()),
+    memories: nullable(number2()),
+    memoryBlocks: nullable(number2()),
+    pendingOperations: nullable(number2()),
+    sessionNotes: nullable(number2()),
+    readySmartNotes: nullable(number2())
+  }),
+  activity: object({
+    historianRunning: nullable(boolean2()),
+    dreamerRunning: nullable(boolean2()),
+    lastDreamerRunAt: nullable(number2()),
+    historianFailures: nullable(number2())
+  }),
+  transform: object({
+    hasLastError: nullable(boolean2()),
+    inProgress: nullable(boolean2()),
+    recomp: nullable(recompProgressSchema)
+  }),
+  cache: object({
+    ttlMs: nullable(number2()),
+    remainingMs: nullable(number2()),
+    expired: nullable(boolean2()),
+    thresholdPercent: nullable(number2())
+  })
+});
+var durableCountsSchema = object({
+  compartments: nullable(number2()),
+  memories: nullable(number2()),
+  pendingOps: nullable(number2()),
+  sessionNotes: nullable(number2())
+});
+var durableContextSchema = object({
+  inputTokens: nullable(number2()),
+  contextLimit: nullable(number2()),
+  usagePercent: nullable(number2())
+});
+var databaseDiagnosticsSchema = object({
+  magicContext: object({
+    counts: nullable(durableCountsSchema),
+    context: nullable(durableContextSchema)
+  }),
+  openCode: object({
+    lastInputTokens: nullable(number2()),
+    cacheEvents: array(cacheEventSchema)
+  })
+});
+var savedSidebarSchema = object({
+  source: literal("magic-context-db"),
+  savedAt: nullable(string2()),
+  systemPromptTokens: nullable(number2()),
+  conversationTokens: nullable(number2()),
+  toolCallTokens: nullable(number2()),
+  compartmentInProgress: nullable(boolean2()),
+  cacheTtl: nullable(string2()),
+  lastDreamerRunAt: nullable(string2())
+});
+var runStatusSchema = _enum(["success", "noop", "failed", "running"]);
+var commandOutcomesSchema = object({
+  schemaVersion: literal(1),
+  sessionId: string2(),
+  database: _enum(["ready", "missing", "unsupported", "error"]),
+  recomp: nullable(object({
+    latest: nullable(object({
+      status: runStatusSchema,
+      sections: number2(),
+      fromMessage: nullable(number2()),
+      toMessage: nullable(number2()),
+      at: string2()
+    }))
+  })),
+  history: nullable(object({
+    latest: nullable(object({ status: runStatusSchema, sections: number2(), at: string2() }))
+  })),
+  dream: nullable(object({
+    latest: nullable(object({ at: string2(), tasks: array(string2()), succeeded: number2(), failed: number2() }))
+  })),
+  queuedDrops: nullable(number2()),
+  embedding: nullable(object({ embedded: number2(), sections: number2() })),
+  requests: nullable(object({ recomp: nullable(string2()), wrapup: nullable(string2()), embed: nullable(string2()) }))
+});
+var snapshotDtoSchema = object({
+  schemaVersion: literal(2),
+  observedAt: string2(),
+  sessionId: nullable(string2()),
+  sources: object({
+    liveRpc: providerStatusSchema,
+    magicContextDatabase: providerStatusSchema,
+    openCodeDatabase: providerStatusSchema,
+    logTail: providerStatusSchema
+  }),
+  liveSidebar: nullable(liveSidebarSchema),
+  savedSidebar: nullable(savedSidebarSchema),
+  database: databaseDiagnosticsSchema
+});
+var streamEventSchema = object({
+  id: string2(),
+  at: nullable(string2()),
+  level: _enum(["trace", "debug", "info", "warn", "error"]),
+  category: _enum(["cache", "stream", "historian", "dreamer", "transform"]),
+  inputTokens: nullable(number2()),
+  cacheRead: nullable(number2()),
+  cacheWrite: nullable(number2())
+});
+var eventGapSchema = _enum([
+  "initial-tail",
+  "rotation",
+  "truncation",
+  "backpressure",
+  "retention",
+  "cursor-expired",
+  "source-unavailable",
+  "format-unsupported"
+]);
+var eventPageDtoSchema = object({
+  schemaVersion: literal(1),
+  observedAt: string2(),
+  source: providerStatusSchema,
+  cursor: nullable(string2()),
+  events: array(streamEventSchema),
+  gaps: array(eventGapSchema),
+  retainedEvents: number2()
+});
+
+// command-view.ts
+var supportedLocales = ["en", "es", "fr", "de", "ja", "ko", "pl", "pt-BR", "tr", "uk", "zh-CN", "zh-TW"];
+var localeFor = (localeTag) => {
+  const normalized = localeTag.replaceAll("_", "-").toLowerCase();
+  if (normalized.startsWith("zh-tw") || normalized.startsWith("zh-hant"))
+    return "zh-TW";
+  if (normalized.startsWith("zh"))
+    return "zh-CN";
+  if (normalized.startsWith("pt"))
+    return "pt-BR";
+  const language = normalized.split("-")[0];
+  return supportedLocales.find((supported) => supported.toLowerCase() === language) ?? "en";
+};
+var copy = {
+  en: {
+    title: "Command results",
+    rebuild: "Rebuild",
+    history: "History update",
+    dreamer: "Dreamer",
+    drops: "Queued drops",
+    embedded: "Embedded sections",
+    running: "Running",
+    done: "Done",
+    failed: "Failed",
+    nothingNew: "Nothing new",
+    skipped: "Skipped",
+    none: "No run yet",
+    unavailable: "Unavailable",
+    sections: "sections: {count}",
+    messages: "messages {from}–{to}",
+    taskCounts: "done: {done}, failed: {failed}",
+    note: "OpenChamber cannot show the text of a /ctx-* command. These are the results that Magic Context saved.",
+    noSession: "Open a session to see its command results.",
+    noDatabase: "The Magic Context database is not available.",
+    stale: "Update failed. These are the last known values.",
+    openDetails: "Open details",
+    recompRequested: "Rebuild requested",
+    wrapupRequested: "Wrapup requested",
+    embedRequested: "Embedding requested",
+    rebuildDone: "History rebuild finished",
+    rebuildFailed: "History rebuild failed",
+    dreamDone: "Dreamer run finished",
+    dreamFailed: "Dreamer run failed"
+  },
+  es: {
+    title: "Resultados de comandos",
+    rebuild: "Reconstrucción",
+    history: "Actualización del historial",
+    dreamer: "Dreamer",
+    drops: "Descartes en cola",
+    embedded: "Secciones con embeddings",
+    running: "En curso",
+    done: "Completado",
+    failed: "Fallido",
+    nothingNew: "Nada nuevo",
+    skipped: "Omitido",
+    none: "Sin ejecuciones",
+    unavailable: "No disponible",
+    sections: "secciones: {count}",
+    messages: "mensajes {from}–{to}",
+    taskCounts: "completadas: {done}, fallidas: {failed}",
+    note: "OpenChamber no puede mostrar el texto de un comando /ctx-*. Estos son los resultados que guardó Magic Context.",
+    noSession: "Abre una sesión para ver sus resultados de comandos.",
+    noDatabase: "La base de datos de Magic Context no está disponible.",
+    stale: "Falló la actualización. Se muestran los últimos valores conocidos.",
+    openDetails: "Abrir detalles",
+    recompRequested: "Reconstrucción solicitada",
+    wrapupRequested: "Wrapup solicitado",
+    embedRequested: "Embeddings solicitados",
+    rebuildDone: "Reconstrucción del historial completada",
+    rebuildFailed: "Falló la reconstrucción del historial",
+    dreamDone: "Ejecución de Dreamer completada",
+    dreamFailed: "Falló la ejecución de Dreamer"
+  },
+  fr: {
+    title: "Résultats des commandes",
+    rebuild: "Reconstruction",
+    history: "Mise à jour de l’historique",
+    dreamer: "Dreamer",
+    drops: "Suppressions en attente",
+    embedded: "Sections vectorisées",
+    running: "En cours",
+    done: "Terminé",
+    failed: "Échec",
+    nothingNew: "Rien de nouveau",
+    skipped: "Ignoré",
+    none: "Aucune exécution",
+    unavailable: "Indisponible",
+    sections: "sections : {count}",
+    messages: "messages {from}–{to}",
+    taskCounts: "réussies : {done}, échouées : {failed}",
+    note: "OpenChamber ne peut pas afficher le texte d’une commande /ctx-*. Voici les résultats enregistrés par Magic Context.",
+    noSession: "Ouvrez une session pour voir les résultats de ses commandes.",
+    noDatabase: "La base de données Magic Context est indisponible.",
+    stale: "Échec de l’actualisation. Dernières valeurs connues.",
+    openDetails: "Ouvrir les détails",
+    recompRequested: "Reconstruction demandée",
+    wrapupRequested: "Wrapup demandé",
+    embedRequested: "Vectorisation demandée",
+    rebuildDone: "Reconstruction de l’historique terminée",
+    rebuildFailed: "Échec de la reconstruction de l’historique",
+    dreamDone: "Exécution de Dreamer terminée",
+    dreamFailed: "Échec de l’exécution de Dreamer"
+  },
+  de: {
+    title: "Befehlsergebnisse",
+    rebuild: "Neuaufbau",
+    history: "Verlaufsaktualisierung",
+    dreamer: "Dreamer",
+    drops: "Vorgemerkte Drops",
+    embedded: "Eingebettete Abschnitte",
+    running: "Läuft",
+    done: "Fertig",
+    failed: "Fehlgeschlagen",
+    nothingNew: "Nichts Neues",
+    skipped: "Übersprungen",
+    none: "Noch kein Lauf",
+    unavailable: "Nicht verfügbar",
+    sections: "Abschnitte: {count}",
+    messages: "Nachrichten {from}–{to}",
+    taskCounts: "fertig: {done}, fehlgeschlagen: {failed}",
+    note: "OpenChamber kann den Text eines /ctx-*-Befehls nicht anzeigen. Dies sind die von Magic Context gespeicherten Ergebnisse.",
+    noSession: "Öffne eine Sitzung, um ihre Befehlsergebnisse zu sehen.",
+    noDatabase: "Die Magic-Context-Datenbank ist nicht verfügbar.",
+    stale: "Aktualisierung fehlgeschlagen. Letzte bekannte Werte.",
+    openDetails: "Details öffnen",
+    recompRequested: "Neuaufbau angefordert",
+    wrapupRequested: "Wrapup angefordert",
+    embedRequested: "Einbettung angefordert",
+    rebuildDone: "Neuaufbau des Verlaufs abgeschlossen",
+    rebuildFailed: "Neuaufbau des Verlaufs fehlgeschlagen",
+    dreamDone: "Dreamer-Lauf abgeschlossen",
+    dreamFailed: "Dreamer-Lauf fehlgeschlagen"
+  },
+  ja: {
+    title: "コマンドの結果",
+    rebuild: "再構築",
+    history: "履歴の更新",
+    dreamer: "Dreamer",
+    drops: "待機中の削除",
+    embedded: "埋め込み済みセクション",
+    running: "実行中",
+    done: "完了",
+    failed: "失敗",
+    nothingNew: "新しい内容なし",
+    skipped: "スキップ",
+    none: "未実行",
+    unavailable: "利用不可",
+    sections: "セクション: {count}",
+    messages: "メッセージ {from}–{to}",
+    taskCounts: "完了: {done}、失敗: {failed}",
+    note: "OpenChamber は /ctx-* コマンドの文章を表示できません。ここには Magic Context が保存した結果が表示されます。",
+    noSession: "セッションを開くとコマンドの結果が表示されます。",
+    noDatabase: "Magic Context のデータベースを利用できません。",
+    stale: "更新に失敗しました。前回の値を表示しています。",
+    openDetails: "詳細を開く",
+    recompRequested: "再構築の要求",
+    wrapupRequested: "wrapup の要求",
+    embedRequested: "埋め込みの要求",
+    rebuildDone: "履歴の再構築が完了しました",
+    rebuildFailed: "履歴の再構築に失敗しました",
+    dreamDone: "Dreamer の実行が完了しました",
+    dreamFailed: "Dreamer の実行に失敗しました"
+  },
+  ko: {
+    title: "명령 결과",
+    rebuild: "재구성",
+    history: "기록 업데이트",
+    dreamer: "Dreamer",
+    drops: "대기 중인 삭제",
+    embedded: "임베딩된 섹션",
+    running: "실행 중",
+    done: "완료",
+    failed: "실패",
+    nothingNew: "새 항목 없음",
+    skipped: "건너뜀",
+    none: "실행 기록 없음",
+    unavailable: "사용할 수 없음",
+    sections: "섹션: {count}",
+    messages: "메시지 {from}–{to}",
+    taskCounts: "완료: {done}, 실패: {failed}",
+    note: "OpenChamber는 /ctx-* 명령의 텍스트를 표시할 수 없습니다. 아래는 Magic Context가 저장한 결과입니다.",
+    noSession: "세션을 열면 명령 결과가 표시됩니다.",
+    noDatabase: "Magic Context 데이터베이스를 사용할 수 없습니다.",
+    stale: "업데이트에 실패했습니다. 마지막으로 확인한 값입니다.",
+    openDetails: "세부 정보 열기",
+    recompRequested: "재구성 요청",
+    wrapupRequested: "wrapup 요청",
+    embedRequested: "임베딩 요청",
+    rebuildDone: "기록 재구성이 완료되었습니다",
+    rebuildFailed: "기록 재구성에 실패했습니다",
+    dreamDone: "Dreamer 실행이 완료되었습니다",
+    dreamFailed: "Dreamer 실행에 실패했습니다"
+  },
+  pl: {
+    title: "Wyniki poleceń",
+    rebuild: "Przebudowa",
+    history: "Aktualizacja historii",
+    dreamer: "Dreamer",
+    drops: "Usunięcia w kolejce",
+    embedded: "Osadzone sekcje",
+    running: "W toku",
+    done: "Gotowe",
+    failed: "Błąd",
+    nothingNew: "Nic nowego",
+    skipped: "Pominięto",
+    none: "Brak uruchomień",
+    unavailable: "Niedostępne",
+    sections: "sekcje: {count}",
+    messages: "wiadomości {from}–{to}",
+    taskCounts: "ukończone: {done}, nieudane: {failed}",
+    note: "OpenChamber nie może pokazać tekstu polecenia /ctx-*. To wyniki zapisane przez Magic Context.",
+    noSession: "Otwórz sesję, aby zobaczyć wyniki jej poleceń.",
+    noDatabase: "Baza danych Magic Context jest niedostępna.",
+    stale: "Aktualizacja nie powiodła się. Ostatnie znane wartości.",
+    openDetails: "Otwórz szczegóły",
+    recompRequested: "Zlecono przebudowę",
+    wrapupRequested: "Zlecono wrapup",
+    embedRequested: "Zlecono osadzanie",
+    rebuildDone: "Przebudowa historii zakończona",
+    rebuildFailed: "Przebudowa historii nie powiodła się",
+    dreamDone: "Przebieg Dreamera zakończony",
+    dreamFailed: "Przebieg Dreamera nie powiódł się"
+  },
+  "pt-BR": {
+    title: "Resultados dos comandos",
+    rebuild: "Reconstrução",
+    history: "Atualização do histórico",
+    dreamer: "Dreamer",
+    drops: "Descartes na fila",
+    embedded: "Seções com embeddings",
+    running: "Em andamento",
+    done: "Concluído",
+    failed: "Falhou",
+    nothingNew: "Nada novo",
+    skipped: "Ignorado",
+    none: "Nenhuma execução",
+    unavailable: "Indisponível",
+    sections: "seções: {count}",
+    messages: "mensagens {from}–{to}",
+    taskCounts: "concluídas: {done}, com falha: {failed}",
+    note: "O OpenChamber não consegue mostrar o texto de um comando /ctx-*. Estes são os resultados salvos pelo Magic Context.",
+    noSession: "Abra uma sessão para ver os resultados dos comandos.",
+    noDatabase: "O banco de dados do Magic Context não está disponível.",
+    stale: "Falha ao atualizar. Últimos valores conhecidos.",
+    openDetails: "Abrir detalhes",
+    recompRequested: "Reconstrução solicitada",
+    wrapupRequested: "Wrapup solicitado",
+    embedRequested: "Embeddings solicitados",
+    rebuildDone: "Reconstrução do histórico concluída",
+    rebuildFailed: "Falha na reconstrução do histórico",
+    dreamDone: "Execução do Dreamer concluída",
+    dreamFailed: "Falha na execução do Dreamer"
+  },
+  tr: {
+    title: "Komut sonuçları",
+    rebuild: "Yeniden oluşturma",
+    history: "Geçmiş güncellemesi",
+    dreamer: "Dreamer",
+    drops: "Sıradaki silmeler",
+    embedded: "Gömülü bölümler",
+    running: "Çalışıyor",
+    done: "Tamamlandı",
+    failed: "Başarısız",
+    nothingNew: "Yeni bir şey yok",
+    skipped: "Atlandı",
+    none: "Henüz çalışmadı",
+    unavailable: "Kullanılamıyor",
+    sections: "bölüm: {count}",
+    messages: "{from}–{to} iletileri",
+    taskCounts: "tamamlanan: {done}, başarısız: {failed}",
+    note: "OpenChamber bir /ctx-* komutunun metnini gösteremez. Bunlar Magic Context’in kaydettiği sonuçlardır.",
+    noSession: "Komut sonuçlarını görmek için bir oturum açın.",
+    noDatabase: "Magic Context veritabanı kullanılamıyor.",
+    stale: "Güncelleme başarısız. Son bilinen değerler.",
+    openDetails: "Ayrıntıları aç",
+    recompRequested: "Yeniden oluşturma istendi",
+    wrapupRequested: "Wrapup istendi",
+    embedRequested: "Gömme istendi",
+    rebuildDone: "Geçmiş yeniden oluşturuldu",
+    rebuildFailed: "Geçmiş yeniden oluşturulamadı",
+    dreamDone: "Dreamer çalışması tamamlandı",
+    dreamFailed: "Dreamer çalışması başarısız oldu"
+  },
+  uk: {
+    title: "Результати команд",
+    rebuild: "Перебудова",
+    history: "Оновлення історії",
+    dreamer: "Dreamer",
+    drops: "Видалення в черзі",
+    embedded: "Вбудовані розділи",
+    running: "Триває",
+    done: "Готово",
+    failed: "Помилка",
+    nothingNew: "Нічого нового",
+    skipped: "Пропущено",
+    none: "Ще не запускалося",
+    unavailable: "Недоступно",
+    sections: "розділів: {count}",
+    messages: "повідомлення {from}–{to}",
+    taskCounts: "виконано: {done}, з помилкою: {failed}",
+    note: "OpenChamber не може показати текст команди /ctx-*. Це результати, які зберіг Magic Context.",
+    noSession: "Відкрийте сеанс, щоб побачити результати його команд.",
+    noDatabase: "База даних Magic Context недоступна.",
+    stale: "Не вдалося оновити. Останні відомі значення.",
+    openDetails: "Відкрити подробиці",
+    recompRequested: "Запитано перебудову",
+    wrapupRequested: "Запитано wrapup",
+    embedRequested: "Запитано вбудовування",
+    rebuildDone: "Перебудову історії завершено",
+    rebuildFailed: "Не вдалося перебудувати історію",
+    dreamDone: "Запуск Dreamer завершено",
+    dreamFailed: "Запуск Dreamer завершився помилкою"
+  },
+  "zh-CN": {
+    title: "命令结果",
+    rebuild: "重建",
+    history: "历史更新",
+    dreamer: "Dreamer",
+    drops: "排队中的删除",
+    embedded: "已嵌入的分段",
+    running: "运行中",
+    done: "完成",
+    failed: "失败",
+    nothingNew: "没有新内容",
+    skipped: "已跳过",
+    none: "尚未运行",
+    unavailable: "不可用",
+    sections: "分段：{count}",
+    messages: "消息 {from}–{to}",
+    taskCounts: "完成：{done}，失败：{failed}",
+    note: "OpenChamber 无法显示 /ctx-* 命令的文字。以下是 Magic Context 保存的结果。",
+    noSession: "打开一个会话即可查看其命令结果。",
+    noDatabase: "Magic Context 数据库不可用。",
+    stale: "更新失败。显示上次获取的值。",
+    openDetails: "打开详情",
+    recompRequested: "已请求重建",
+    wrapupRequested: "已请求 wrapup",
+    embedRequested: "已请求嵌入",
+    rebuildDone: "历史重建已完成",
+    rebuildFailed: "历史重建失败",
+    dreamDone: "Dreamer 运行已完成",
+    dreamFailed: "Dreamer 运行失败"
+  },
+  "zh-TW": {
+    title: "指令結果",
+    rebuild: "重建",
+    history: "歷史更新",
+    dreamer: "Dreamer",
+    drops: "佇列中的刪除",
+    embedded: "已嵌入的區段",
+    running: "執行中",
+    done: "完成",
+    failed: "失敗",
+    nothingNew: "沒有新內容",
+    skipped: "已略過",
+    none: "尚未執行",
+    unavailable: "無法取得",
+    sections: "區段：{count}",
+    messages: "訊息 {from}–{to}",
+    taskCounts: "完成：{done}，失敗：{failed}",
+    note: "OpenChamber 無法顯示 /ctx-* 指令的文字。以下是 Magic Context 儲存的結果。",
+    noSession: "開啟工作階段即可查看其指令結果。",
+    noDatabase: "Magic Context 資料庫無法使用。",
+    stale: "更新失敗。顯示上次取得的值。",
+    openDetails: "開啟詳細資料",
+    recompRequested: "已要求重建",
+    wrapupRequested: "已要求 wrapup",
+    embedRequested: "已要求嵌入",
+    rebuildDone: "歷史重建已完成",
+    rebuildFailed: "歷史重建失敗",
+    dreamDone: "Dreamer 執行已完成",
+    dreamFailed: "Dreamer 執行失敗"
+  }
+};
+var commandText = (locale) => copy[locale];
+var fill = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values) ? String(values[key]) : match);
+
+// service/command-outcomes.ts
+var PASS_GAP_MS = 30 * 60000;
+var MAX_RUN_ROWS = 100;
+var MAX_TASKS = 12;
+var MAX_TASKS_JSON = 65536;
+var REBUILD_KINDS = ["recomp", "partial-recomp", "upgrade"];
+var HARNESS_LIST = OPENCODE_HARNESSES.map(() => "?").join(", ");
+var unavailable = () => ({ recomp: null, history: null, dream: null, queuedDrops: null, embedding: null });
+var hasColumns2 = (database, table, needed) => {
+  const columns = tableColumns(database, table);
+  return needed.every((column) => columns.has(column));
+};
+var historianStatus = (value) => value === "success" || value === "noop" || value === "failed" ? value : null;
+var historianRows = (database, sessionId, kinds) => {
+  const needed = ["session_id", "run_kind", "status", "chunk_start_ordinal", "chunk_end_ordinal", "compartments_produced", "created_at"];
+  if (!hasColumns2(database, "historian_runs", needed))
+    return null;
+  const harness = tableColumns(database, "historian_runs").has("harness") ? ` AND harness IN (${HARNESS_LIST})` : "";
+  return database.prepare(`SELECT status, chunk_start_ordinal, chunk_end_ordinal, compartments_produced, created_at FROM historian_runs
+     WHERE session_id = ?${harness} AND run_kind IN (${kinds.map(() => "?").join(", ")})
+     ORDER BY created_at DESC LIMIT ${MAX_RUN_ROWS}`).all(sessionId, ...harness ? OPENCODE_HARNESSES : [], ...kinds);
+};
+var isCompacting = (database, sessionId) => {
+  if (!hasColumns2(database, "session_meta", ["session_id", "compartment_in_progress"]))
+    return false;
+  const row = database.prepare("SELECT compartment_in_progress FROM session_meta WHERE session_id = ? LIMIT 1").get(sessionId);
+  return finiteNumber(row?.compartment_in_progress) === 1;
+};
+var isPublished = (database, sessionId, lastPassAt) => {
+  if (!hasColumns2(database, "compartments", ["session_id", "created_at"]))
+    return null;
+  const row = database.prepare("SELECT MIN(created_at) AS created_at FROM compartments WHERE session_id = ?").get(sessionId);
+  const oldest = finiteNumber(row?.created_at);
+  return oldest !== null && oldest >= lastPassAt;
+};
+var rebuildOutcome = (database, sessionId, now) => {
+  const rows = historianRows(database, sessionId, REBUILD_KINDS);
+  if (!rows)
+    return null;
+  const [newest] = rows;
+  if (!newest)
+    return { latest: null };
+  const status = historianStatus(newest.status);
+  const at = timestamp(newest.created_at);
+  if (!status || !at)
+    return null;
+  let first = newest;
+  let sections = finiteNumber(newest.compartments_produced) ?? 0;
+  for (const earlier of rows.slice(1)) {
+    const start = finiteNumber(earlier.chunk_start_ordinal);
+    const end = finiteNumber(earlier.chunk_end_ordinal);
+    const nextStart = finiteNumber(first.chunk_start_ordinal);
+    const gap = (finiteNumber(first.created_at) ?? 0) - (finiteNumber(earlier.created_at) ?? 0);
+    if (start === null || end === null || nextStart === null || start >= nextStart || nextStart > end + 1 || gap > PASS_GAP_MS)
+      break;
+    first = earlier;
+    sections += finiteNumber(earlier.compartments_produced) ?? 0;
+  }
+  const published = status === "success" ? isPublished(database, sessionId, finiteNumber(newest.created_at) ?? 0) : true;
+  if (published === null)
+    return null;
+  const running = !published && now - (finiteNumber(newest.created_at) ?? 0) <= PASS_GAP_MS && isCompacting(database, sessionId);
+  return {
+    latest: {
+      status: running ? "running" : published ? status : "failed",
+      sections,
+      fromMessage: finiteNumber(first.chunk_start_ordinal),
+      toMessage: finiteNumber(newest.chunk_end_ordinal),
+      at
+    }
+  };
+};
+var historyOutcome = (database, sessionId) => {
+  const rows = historianRows(database, sessionId, ["incremental"]);
+  if (!rows)
+    return null;
+  const [newest] = rows;
+  if (!newest)
+    return { latest: null };
+  const status = historianStatus(newest.status);
+  const at = timestamp(newest.created_at);
+  return status && at ? { latest: { status, sections: finiteNumber(newest.compartments_produced) ?? 0, at } } : null;
+};
+var taskNames = (value) => {
+  let decoded;
+  try {
+    decoded = JSON.parse(stringValue(value) ?? "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(decoded))
+    return [];
+  return decoded.slice(0, MAX_TASKS).flatMap((task) => {
+    const name = typeof task === "object" && task !== null && "name" in task ? task.name : null;
+    return typeof name === "string" && /^[a-z][a-z-]{0,39}$/.test(name) ? [name] : [];
+  });
+};
+var dreamOutcome = (database, sessionId) => {
+  const needed = ["project_path", "finished_at", "tasks_json", "tasks_succeeded", "tasks_failed"];
+  if (!hasColumns2(database, "dream_runs", needed))
+    return null;
+  const project = projectIdentity(database, sessionId);
+  if (!project)
+    return null;
+  const row = database.prepare(`SELECT finished_at, tasks_succeeded, tasks_failed,
+       CASE WHEN length(tasks_json) <= ${MAX_TASKS_JSON} THEN tasks_json END AS tasks_json
+     FROM dream_runs WHERE project_path = ? ORDER BY finished_at DESC LIMIT 1`).get(project);
+  if (!row)
+    return { latest: null };
+  const at = timestamp(row.finished_at);
+  return at ? { latest: { at, tasks: taskNames(row.tasks_json), succeeded: finiteNumber(row.tasks_succeeded) ?? 0, failed: finiteNumber(row.tasks_failed) ?? 0 } } : null;
+};
+var queuedDrops = (database, sessionId) => {
+  if (!hasColumns2(database, "pending_ops", ["session_id", "operation"]))
+    return null;
+  return finiteNumber(database.prepare("SELECT COUNT(*) AS count FROM pending_ops WHERE session_id = ? AND operation = 'drop'").get(sessionId)?.count);
+};
+var embeddingCoverage = (database, sessionId) => {
+  if (!hasColumns2(database, "compartments", ["id", "session_id"]) || !hasColumns2(database, "compartment_chunk_embeddings", ["compartment_id", "session_id"]))
+    return null;
+  const row = database.prepare(`SELECT COUNT(*) AS sections,
+       (SELECT COUNT(DISTINCT compartment_id) FROM compartment_chunk_embeddings WHERE session_id = ?) AS embedded
+     FROM compartments WHERE session_id = ?`).get(sessionId, sessionId);
+  const sections = finiteNumber(row?.sections);
+  const embedded = finiteNumber(row?.embedded);
+  return sections === null || embedded === null ? null : { embedded: Math.min(embedded, sections), sections };
+};
+var readCommandOutcomes = async ({
+  sessionId,
+  databasePath,
+  configurationValid = true,
+  requests = null,
+  now = Date.now()
+}) => {
+  const result = (database, outcomes = unavailable()) => ({ schemaVersion: 1, sessionId, database, ...outcomes, requests });
+  if (!configurationValid)
+    return result("error");
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return result("unsupported");
+  const state = await fileState(databasePath);
+  if (state !== "ready")
+    return result(state === "missing" ? "missing" : "error");
+  let database = null;
+  try {
+    database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
+    database.exec("PRAGMA query_only = ON");
+    return result("ready", {
+      recomp: rebuildOutcome(database, sessionId, now),
+      history: historyOutcome(database, sessionId),
+      dream: dreamOutcome(database, sessionId),
+      queuedDrops: queuedDrops(database, sessionId),
+      embedding: embeddingCoverage(database, sessionId)
+    });
+  } catch {
+    return result("error");
+  } finally {
+    database?.close();
+  }
+};
+
+// service/run-notifier.ts
+var NOTIFY_POLL_MS = 15000;
+var COOLDOWN_MS = 60000;
+var BUSY_TIMEOUT_MS = 250;
+var MAX_ROWS = 200;
+var MAX_PENDING = 50;
+var MAX_ATTEMPTS = 3;
+var createRunNotifier = ({
+  databasePath,
+  startedAt,
+  send,
+  readLocale
+}) => {
+  const pending = { rebuild: [], dream: [] };
+  const lastSent = { rebuild: Number.NEGATIVE_INFINITY, dream: Number.NEGATIVE_INFINITY };
+  const attempts = { rebuild: 0, dream: 0 };
+  const reportedRebuilds = new Map;
+  let lastDreamId = 0;
+  let busy = false;
+  const scanRebuilds = (database, now) => {
+    if (!hasColumns2(database, "historian_runs", ["id", "session_id", "run_kind", "created_at"]))
+      return;
+    const harness = tableColumns(database, "historian_runs").has("harness") ? ` AND harness IN (${OPENCODE_HARNESSES.map(() => "?").join(", ")})` : "";
+    const rows = database.prepare(`SELECT session_id, MAX(id) AS id FROM historian_runs
+       WHERE run_kind = 'recomp' AND created_at >= ?${harness} GROUP BY session_id ORDER BY id LIMIT ${MAX_ROWS}`).all(startedAt, ...harness ? OPENCODE_HARNESSES : []);
+    for (const row of rows) {
+      const session = stringValue(row.session_id);
+      const id = finiteNumber(row.id);
+      if (!session || id === null || id <= (reportedRebuilds.get(session) ?? 0))
+        continue;
+      const latest = rebuildOutcome(database, session, now)?.latest;
+      if (!latest || latest.status === "running")
+        continue;
+      reportedRebuilds.set(session, id);
+      pending.rebuild.push({ failed: latest.status === "failed", detail: { sections: latest.sections } });
+    }
+  };
+  const scanDreams = (database) => {
+    if (!hasColumns2(database, "dream_runs", ["id", "finished_at", "tasks_json", "tasks_succeeded", "tasks_failed"]))
+      return;
+    const rows = database.prepare(`SELECT id, tasks_succeeded, tasks_failed, CASE WHEN length(tasks_json) <= 65536 THEN tasks_json END AS tasks_json
+       FROM dream_runs WHERE id > ? AND finished_at >= ? ORDER BY id LIMIT ${MAX_ROWS}`).all(lastDreamId, startedAt);
+    for (const row of rows) {
+      lastDreamId = finiteNumber(row.id) ?? lastDreamId;
+      const failed = (finiteNumber(row.tasks_failed) ?? 0) > 0;
+      if (!failed && (finiteNumber(row.tasks_succeeded) ?? 0) === 0)
+        continue;
+      pending.dream.push({ failed, detail: { tasks: taskNames(row.tasks_json) } });
+    }
+  };
+  const scan = async (now) => {
+    const sqlite = await loadSqlite();
+    if (!sqlite || await fileState(databasePath) !== "ready")
+      return;
+    let database = null;
+    try {
+      database = new sqlite.DatabaseSync(databasePath, { readOnly: true });
+      database.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+      scanRebuilds(database, now);
+      scanDreams(database);
+    } catch {} finally {
+      database?.close();
+    }
+  };
+  const compose = async (kind, runs) => {
+    const text = commandText(localeFor(await readLocale().catch(() => "en")));
+    const failed = runs.filter((run) => run.failed).length;
+    const title = kind === "rebuild" ? failed ? text.rebuildFailed : text.rebuildDone : failed ? text.dreamFailed : text.dreamDone;
+    const [only] = runs;
+    const body = runs.length > 1 ? fill(text.taskCounts, { done: runs.length - failed, failed }) : ("sections" in only.detail) ? fill(text.sections, { count: only.detail.sections }) : only.detail.tasks.join(", ");
+    return { title, body };
+  };
+  const deliver = async (kind, now) => {
+    const queue = pending[kind];
+    if (!queue.length || now - lastSent[kind] < COOLDOWN_MS)
+      return;
+    queue.splice(0, queue.length - MAX_PENDING);
+    const count = queue.length;
+    try {
+      const { delivered } = await send(await compose(kind, queue.slice(0, count)));
+      if (delivered)
+        lastSent[kind] = now;
+    } catch {
+      attempts[kind] += 1;
+      if (attempts[kind] < MAX_ATTEMPTS)
+        return;
+    }
+    attempts[kind] = 0;
+    queue.splice(0, count);
+  };
+  return {
+    tick: async (now = Date.now()) => {
+      if (busy)
+        return;
+      busy = true;
+      try {
+        await scan(now);
+        await deliver("rebuild", now);
+        await deliver("dream", now);
+      } finally {
+        busy = false;
+      }
+    }
+  };
+};
+
+// service/server.ts
+import { timingSafeEqual } from "node:crypto";
+import http from "node:http";
 
 // service/dashboard-config.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -4317,7 +4377,7 @@ import path3 from "node:path";
 var MAX_CARDS = 200;
 var identityOfStored = (value) => /^(git|dir):/.test(value) ? value : `dir:${createHash2("md5").update(path3.resolve(value)).digest("hex").slice(0, 12)}`;
 var memoryCounts = (magicContext) => {
-  if (!hasColumns2(tableColumns(magicContext, "memories"), "project_path", "status"))
+  if (!hasColumns(tableColumns(magicContext, "memories"), "project_path", "status"))
     return null;
   const counts = new Map;
   const rows = magicContext.prepare("SELECT project_path, COUNT(*) AS count FROM memories WHERE status IN ('active', 'permanent') GROUP BY project_path").all();
@@ -4332,7 +4392,7 @@ var memoryCounts = (magicContext) => {
 };
 var workspaceNames = (magicContext) => {
   const names = new Map;
-  if (!hasColumns2(tableColumns(magicContext, "workspaces"), "id", "name") || !hasColumns2(tableColumns(magicContext, "workspace_members"), "workspace_id", "project_path"))
+  if (!hasColumns(tableColumns(magicContext, "workspaces"), "id", "name") || !hasColumns(tableColumns(magicContext, "workspace_members"), "workspace_id", "project_path"))
     return names;
   const rows = magicContext.prepare("SELECT m.project_path, w.name FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id").all();
   for (const row of rows)
@@ -4938,7 +4998,7 @@ var routes = {
       limit: (value) => CACHE_WINDOWS.includes(value),
       harness: (value) => value === "opencode" || value === "opencode2"
     },
-    read: (config, query) => readCacheSessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]), query.harness)
+    read: (config, query, cache) => cache.sessions(config.paths, query.subagents === "1", Number(query.limit ?? CACHE_WINDOWS[0]), query.harness ?? null)
   },
   "/dashboard/cache/events": {
     params: {
@@ -4946,7 +5006,7 @@ var routes = {
       limit: (value) => CACHE_WINDOWS.includes(value)
     },
     required: ["session"],
-    read: (config, query) => readCacheEvents(config.paths, query.session, Number(query.limit ?? CACHE_WINDOWS[0]))
+    read: (config, query, cache) => cache.events(config.paths, query.session, Number(query.limit ?? CACHE_WINDOWS[0]))
   },
   "/dashboard/config": { params: {}, read: (config) => readUserConfig(config.paths) },
   "/dashboard/config/project": {
@@ -4960,7 +5020,7 @@ var routes = {
   },
   "/dashboard/directives": { params: {}, read: (config) => readDirectives(config.paths.magicContextDatabase) }
 };
-var dashboardRoute = (url, config) => {
+var dashboardRoute = (url, config, cache = directCacheReads) => {
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined;
   if (!route)
     return null;
@@ -4975,7 +5035,7 @@ var dashboardRoute = (url, config) => {
   if (config.state === "invalid") {
     return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: "error" });
   }
-  return () => route.read(config, query);
+  return () => route.read(config, query, cache);
 };
 
 // service/log-tail.ts
@@ -5401,7 +5461,8 @@ var createExtensionService = ({
   port,
   token,
   config,
-  logProvider
+  logProvider,
+  cacheReads
 }) => {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !token) {
     throw new Error("OpenChamber service port and token are required");
@@ -5519,7 +5580,7 @@ var createExtensionService = ({
       });
       return;
     }
-    const dashboard = dashboardRoute(url, config);
+    const dashboard = dashboardRoute(url, config, cacheReads);
     if (dashboard === "invalid") {
       reply(response, 400, { error: "invalid-request" });
       return;
@@ -5558,10 +5619,14 @@ var startNotifications = (config) => {
 };
 var start = async () => {
   const config = await resolveServiceConfig();
-  const server = createExtensionService({ port, token, config });
+  const server = createExtensionService({ port, token, config, cacheReads: createThreadedCacheReads(new URL(import.meta.url)) });
   server.listen(port, "127.0.0.1", () => startNotifications(config));
   return server;
 };
-start().catch(() => {
-  process.exitCode = 1;
-});
+if (!isMainThread && workerData === CACHE_THREAD)
+  serveCacheReads(parentPort);
+else {
+  start().catch(() => {
+    process.exitCode = 1;
+  });
+}

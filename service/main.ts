@@ -1,5 +1,7 @@
 import http from 'node:http';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, OPENCHAMBER_LOCALE_ENV, createServiceHost } from '@openchamber/sdk';
+import { CACHE_THREAD, createThreadedCacheReads, serveCacheReads } from './cache-thread.js';
 import { NOTIFY_POLL_MS, createRunNotifier } from './run-notifier.js';
 import { resolveServiceConfig, type ServiceConfig } from './config.js';
 import { createExtensionService } from './server.js';
@@ -23,11 +25,15 @@ const startNotifications = (config: ServiceConfig): void => {
 
 const start = async (): Promise<http.Server> => {
   const config = await resolveServiceConfig();
-  const server = createExtensionService({ port, token, config });
+  const server = createExtensionService({ port, token, config, cacheReads: createThreadedCacheReads(new URL(import.meta.url)) });
   server.listen(port, '127.0.0.1', () => startNotifications(config));
   return server;
 };
 
-void start().catch(() => {
-  process.exitCode = 1;
-});
+// The service starts this file a second time, as the thread for its cache reads.
+if (!isMainThread && workerData === CACHE_THREAD) serveCacheReads(parentPort!);
+else {
+  void start().catch(() => {
+    process.exitCode = 1;
+  });
+}

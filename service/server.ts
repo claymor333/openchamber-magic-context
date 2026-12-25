@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { CommandOutcomes, EventGapDto, EventPageDto, ProviderStatus } from '../shared.js';
 import { buildSnapshot } from './diagnostics.js';
 import { readCommandOutcomes } from './command-outcomes.js';
-import { dashboardRoute } from './dashboard-routes.js';
+import { dashboardRoute, type CacheReads } from './dashboard-routes.js';
 import type { ServiceConfig } from './config.js';
 import { MagicContextLogTailProvider } from './log-tail.js';
 import { validateProjectDirectory, validateSessionId } from './magic-context-rpc.js';
@@ -64,11 +64,13 @@ export const createExtensionService = ({
   token,
   config,
   logProvider,
+  cacheReads,
 }: {
   port: number;
   token: string;
   config: ServiceConfig;
   logProvider?: MagicContextLogTailProvider | null;
+  cacheReads?: CacheReads;
 }): http.Server => {
   if (!Number.isInteger(port) || port < 1 || port > 65_535 || !token) {
     throw new Error('OpenChamber service port and token are required');
@@ -191,7 +193,7 @@ export const createExtensionService = ({
       return;
     }
 
-    const dashboard = dashboardRoute(url, config);
+    const dashboard = dashboardRoute(url, config, cacheReads);
     if (dashboard === 'invalid') {
       reply(response, 400, { error: 'invalid-request' });
       return;

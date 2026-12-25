@@ -1,15 +1,23 @@
 // The fixed read-only routes of the dashboard page. No route accepts a path.
-import { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
+import { directCacheReads } from './cache-thread.js';
+import type { readCacheEvents, readCacheSessions } from './dashboard-cache.js';
 import { readProjectConfig, readUserConfig } from './dashboard-config.js';
 import { readDashboardStatus, readDirectives } from './dashboard-directives.js';
 import { readLogs } from './dashboard-logs.js';
 import { readProjects } from './dashboard-projects.js';
 import type { ServiceConfig } from './config.js';
 
+type Paths = Parameters<typeof readCacheSessions>[0];
+/** The two reads of the Cache view. The service runs them on their own thread. */
+export type CacheReads = {
+  sessions: (paths: Paths, subagents: boolean, window: number, harness: 'opencode' | 'opencode2' | null) => ReturnType<typeof readCacheSessions>;
+  events: (paths: Paths, sessionId: string, window: number) => ReturnType<typeof readCacheEvents>;
+};
+
 type Route = {
   params: Record<string, (value: string) => boolean>;
   required?: string[];
-  read: (config: ServiceConfig, query: Record<string, string>) => Promise<object>;
+  read: (config: ServiceConfig, query: Record<string, string>, cache: CacheReads) => Promise<object>;
 };
 
 const CACHE_WINDOWS = ['200', '400', '600', '800', '1000'];
@@ -23,8 +31,8 @@ const routes: Record<string, Route> = {
       limit: (value) => CACHE_WINDOWS.includes(value),
       harness: (value) => value === 'opencode' || value === 'opencode2',
     },
-    read: (config, query) => readCacheSessions(config.paths, query.subagents === '1', Number(query.limit ?? CACHE_WINDOWS[0]),
-      query.harness as 'opencode' | 'opencode2' | undefined),
+    read: (config, query, cache) => cache.sessions(config.paths, query.subagents === '1', Number(query.limit ?? CACHE_WINDOWS[0]),
+      (query.harness ?? null) as 'opencode' | 'opencode2' | null),
   },
   '/dashboard/cache/events': {
     params: {
@@ -32,7 +40,7 @@ const routes: Record<string, Route> = {
       limit: (value) => CACHE_WINDOWS.includes(value),
     },
     required: ['session'],
-    read: (config, query) => readCacheEvents(config.paths, query.session!, Number(query.limit ?? CACHE_WINDOWS[0])),
+    read: (config, query, cache) => cache.events(config.paths, query.session!, Number(query.limit ?? CACHE_WINDOWS[0])),
   },
   '/dashboard/config': { params: {}, read: (config) => readUserConfig(config.paths) },
   '/dashboard/config/project': {
@@ -48,7 +56,7 @@ const routes: Record<string, Route> = {
 };
 
 /** Null: no such route. 'invalid': a parameter is unknown, repeated, or malformed. */
-export const dashboardRoute = (url: URL, config: ServiceConfig): (() => Promise<object>) | 'invalid' | null => {
+export const dashboardRoute = (url: URL, config: ServiceConfig, cache: CacheReads = directCacheReads): (() => Promise<object>) | 'invalid' | null => {
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined;
   if (!route) return null;
   const query: Record<string, string> = {};
@@ -61,5 +69,5 @@ export const dashboardRoute = (url: URL, config: ServiceConfig): (() => Promise<
   if (config.state === 'invalid') {
     return async () => ({ schemaVersion: 1, observedAt: new Date().toISOString(), state: 'error' });
   }
-  return () => route.read(config, query);
+  return () => route.read(config, query, cache);
 };
