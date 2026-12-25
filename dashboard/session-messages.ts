@@ -1,6 +1,6 @@
 // The Messages part of a session, as in the dashboard's SessionViewer.tsx: the messages that a
-// compartment covers are closed under it, and the rest follow. This is the only place that shows
-// conversation text. It is read only when the part is opened and forgotten when the user leaves it.
+// compartment covers are closed under it, and the rest follow. This is the only place that shows the
+// messages of a session. They are read only when the part is opened and forgotten when the user leaves it.
 import { sessionMessagesSchema, type SessionMessages } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import type { Locale } from '../command-view.js';
