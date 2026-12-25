@@ -10,6 +10,9 @@ import { cacheStyles } from './styles-cache.js';
 import { renderCacheCards, renderCacheToolbar, renderChart, renderScanNotes, renderTurns, type CacheHarness, type ChartSession, type Harness, type ListedCard } from './view-cache.js';
 import type { View, ViewFactory } from './view.js';
 
+/** The key of the Show unmanaged choice among what OpenChamber keeps for the extension. */
+const SHOW_UNMANAGED = 'cache.showUnmanaged';
+
 const isTool = (harness: CacheHarness): harness is Tool => harness === 'claude_code' || harness === 'codex';
 /** Times are ISO strings, so they sort as text. A session without one goes last. */
 const newestFirst = (a: ListedCard, b: ListedCard): number => (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
@@ -25,6 +28,8 @@ export const cacheView: ViewFactory = (page) => {
   let harness: CacheHarness = '';
   // Only sessions of other tools can be unmanaged. Every OpenCode session is managed.
   let unmanaged = false;
+  let chosen = false;
+  let recalled: Promise<void> | undefined;
   let subagents = false;
   let paused = false;
   // After a filter change, the selection moves when the new list no longer holds it.
@@ -46,8 +51,20 @@ export const cacheView: ViewFactory = (page) => {
     (body) => parseDto(cacheSessionsSchema, body),
     () => onSessions(),
   );
+  /**
+   * Reads the kept Show unmanaged choice once, before the first list that it changes. A choice made
+   * in the meantime stands, and a host that keeps nothing leaves it off.
+   */
+  const recall = (): Promise<void> => recalled ??= page.storage.get(SHOW_UNMANAGED).then((value) => {
+    if (chosen || value !== true) return;
+    unmanaged = true;
+    page.render();
+  }, () => undefined);
   const tools = createResource(
-    () => page.get('/dashboard/cache/tools', { window: String(limit), ...unmanaged ? { unmanaged: '1' } : {}, ...isTool(harness) ? { harness } : {} }),
+    async () => {
+      await recall();
+      return page.get('/dashboard/cache/tools', { window: String(limit), ...unmanaged ? { unmanaged: '1' } : {}, ...isTool(harness) ? { harness } : {} });
+    },
     (body) => {
       const read = parseDto(toolSessionsSchema, body);
       // Neither tool keeps sessions here. That is no failed read, and the view says nothing about it.
@@ -123,7 +140,13 @@ export const cacheView: ViewFactory = (page) => {
       void page.load(view);
     },
     harness: (next: CacheHarness) => { harness = next; refilter(); },
-    unmanaged: () => { unmanaged = !unmanaged; refilter(); },
+    unmanaged: () => {
+      chosen = true;
+      unmanaged = !unmanaged;
+      // Kept as dashboard v0.21.7 keeps it. Where OpenChamber refuses, the choice lasts until the page closes.
+      void (unmanaged ? page.storage.set(SHOW_UNMANAGED, true) : page.storage.delete(SHOW_UNMANAGED)).catch(() => undefined);
+      refilter();
+    },
     subagents: () => { subagents = !subagents; refilter(); },
     pause: () => {
       paused = !paused;

@@ -1,3 +1,4 @@
+import type { HostClient } from '@openchamber/sdk';
 import type { Locale } from '../command-view.js';
 import type { Resource } from './resource.js';
 
@@ -23,6 +24,8 @@ export type View = {
 /** What the page gives each view. */
 export type Page = {
   get: (path: string, query?: Record<string, string>) => Promise<{ status: number; body: string }>;
+  /** What OpenChamber keeps for the extension. A page frame has no browser storage of its own. */
+  storage: Pick<HostClient['storage'], 'get' | 'set' | 'delete'>;
   locale: () => Locale;
   /** Has the host open a web page. */
   openUrl: (url: string) => void;

@@ -66,6 +66,7 @@ export const openPage = async () => {
     CSS: { escape: (value: string) => value },
     dashboardHost: {
       onReady: (listener: (context: object) => void) => { ready = listener; },
+      storage: { get: async () => undefined, set: async () => undefined, delete: async () => undefined },
       serviceRequest: ({ path, query = {} }: { path: string; query?: Record<string, string> }) => new Promise((resolve) => {
         asked.push(path);
         requests.push({ path, query });

@@ -23,7 +23,7 @@ const get = queue.get;
 
 const status = createResource(() => get('/dashboard/status'), (body) => parseDto(statusSchema, body), () => renderStatus());
 
-const page: Page = { get, locale: () => locale, openUrl: (url) => void host.openUrl(url).catch(() => undefined), render: () => renderActive(), load: (view) => loadView(view) };
+const page: Page = { get, storage: host.storage, locale: () => locale, openUrl: (url) => void host.openUrl(url).catch(() => undefined), render: () => renderActive(), load: (view) => loadView(view) };
 const views = viewFactories.map((create) => create(page));
 [sharedStyles, frameStyles, ...views.map((view) => view.styles)].forEach((styles) => useStyles(styles));
 let active = views[0]!;

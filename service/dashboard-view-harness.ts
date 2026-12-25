@@ -39,9 +39,10 @@ export const settle = async (): Promise<void> => {
 
 /**
  * `answer` gives the body for a request, or null for a failed read. A test that sets `hold` answers
- * later, with `release`.
+ * later, with `release`. `kept` is what OpenChamber keeps for the extension; null is a host that
+ * refuses.
  */
-export const openView = async (factory: ViewFactory, answer: (ask: Ask) => object | null) => {
+export const openView = async (factory: ViewFactory, answer: (ask: Ask) => object | null, kept: Map<string, unknown> | null = new Map()) => {
   installFakeDocument();
   observers.length = 0;
   endVisible = false;
@@ -60,6 +61,11 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
       if (holding) held.push(reply);
       else reply();
     }),
+    storage: {
+      get: async (key) => { if (!kept) throw new Error('UNSUPPORTED'); return kept.get(key) as never; },
+      set: async (key, value) => { if (!kept) throw new Error('UNSUPPORTED'); kept.set(key, value); },
+      delete: async (key) => { if (!kept) throw new Error('UNSUPPORTED'); kept.delete(key); },
+    },
     locale: () => 'en',
     render: () => view.render(),
     openUrl: () => undefined,

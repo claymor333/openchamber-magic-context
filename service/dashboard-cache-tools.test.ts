@@ -105,6 +105,26 @@ describe('Claude Code and Codex in the Cache view', () => {
     assert.deepEqual(view.view.resources().map((resource) => resource.failure), [null, null, null]);
   });
 
+  test('keeps the Show unmanaged choice for the next load of the page, as dashboard v0.21.7 does', async () => {
+    const kept = new Map<string, unknown>();
+    const asksUnmanaged = (view: Opened) => view.asked().filter(({ path }) => path === '/dashboard/cache/tools').map(({ query }) => query.unmanaged ?? '');
+    const pressed = (view: Opened) => view.byFocus('cache-unmanaged')!.getAttribute('aria-pressed');
+    const first = await openView(cacheView, service(), kept);
+    await first.click('cache-unmanaged');
+    const next = await openView(cacheView, service(), kept);
+    assert.deepEqual([asksUnmanaged(next), pressed(next)], [['1'], 'true']);
+    await next.click('cache-unmanaged');
+    const last = await openView(cacheView, service(), kept);
+    assert.deepEqual([asksUnmanaged(last), pressed(last), kept.size], [[''], 'false', 0]);
+  });
+
+  test('reads and switches as before where OpenChamber keeps nothing', async () => {
+    const view = await openView(cacheView, service(), null);
+    assert.deepEqual(names(view), ['folder-cc-one', 'An OpenCode title', 'folder-cx-one']);
+    await view.click('cache-unmanaged');
+    assert.equal(names(view).length, 4);
+  });
+
   test('tells the sessions of two tools with the same ID apart, as dashboard v0.21.7 does', async () => {
     const twins = [toolCard('claude_code', 'twin', 3), toolCard('codex', 'twin', 1)];
     const view = await openView(cacheView, (ask) => ask.path === '/dashboard/cache/tools'
