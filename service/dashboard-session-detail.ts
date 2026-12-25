@@ -228,7 +228,7 @@ const readHistorian = (database: DatabaseSync, sessionId: string) => {
   const rows = database.prepare(`SELECT id, subagent, task, provider_id, model_id, started_at, ended_at, status, input_tokens,
       output_tokens, cache_read_tokens, cache_write_tokens, error, parent_invocation_id
     FROM subagent_invocations WHERE session_id = ? AND subagent IN ('historian', 'historian_editor', 'recomp')
-    ORDER BY started_at DESC, id DESC LIMIT ?`).all(sessionId, HISTORIAN_ROWS + 1);
+    ORDER BY started_at DESC, id LIMIT ?`).all(sessionId, HISTORIAN_ROWS + 1);
   const budget = answerBudget();
   const historian: NonNullable<Found['historian']> = [];
   for (const row of rows.slice(0, HISTORIAN_ROWS)) {
@@ -426,7 +426,7 @@ export const readSessionFacts = async (paths: Pick<Paths, 'magicContextDatabase'
   const { state, value } = await readFrom(paths.magicContextDatabase, (magicContext) =>
     hasColumns(tableColumns(magicContext, 'session_facts'), 'id', 'session_id', 'category', 'content', 'created_at', 'updated_at')
       ? magicContext.prepare(`SELECT id, category, content, created_at, updated_at FROM session_facts WHERE session_id = ?
-          ORDER BY category, created_at DESC, id DESC LIMIT ? OFFSET ?`).all(sessionId, RECORD_PAGE + 1, offset)
+          ORDER BY category, created_at DESC, id LIMIT ? OFFSET ?`).all(sessionId, RECORD_PAGE + 1, offset)
       : null);
   const page = await pageOf(value, (row) => {
     const content = clipped(row.content);
@@ -449,7 +449,7 @@ export const readSessionNotes = async (paths: Paths, sessionId: string, options:
     const columns = tableColumns(magicContext, 'notes');
     const late = ['last_checked_at', 'ready_at', 'ready_reason'].map((name) => columns.has(name) ? name : `NULL AS ${name}`);
     return magicContext.prepare(`SELECT id, type, status, content, surface_condition, created_at, updated_at, ${late.join(', ')}
-      FROM notes WHERE ${where} ORDER BY created_at ${order}, id ${order} LIMIT ? OFFSET ?`).all(...values, RECORD_PAGE + 1, offset);
+      FROM notes WHERE ${where} ORDER BY created_at ${order}, id LIMIT ? OFFSET ?`).all(...values, RECORD_PAGE + 1, offset);
   };
   const { state, value } = options.smart
     ? await readBoth(paths, (magicContext, openCode) => {

@@ -321,6 +321,22 @@ describe('dashboard session detail', () => {
     assert.equal(JSON.stringify([facts, notes, smart]).includes(SECRET), false);
   });
 
+  // The dashboard sorts these by time only, so SQLite gives equal times in the order of the IDs.
+  test('lists facts, session notes and Historian runs with equal times in ID order', async () => {
+    const paths = await stores((context, openCode) => {
+      session(context, openCode, 'ses_one');
+      for (const id of [1, 2, 3]) {
+        insert(context, 'session_facts', { id, session_id: 'ses_one', category: 'c', content: `f${id}`, created_at: 5, updated_at: 5 });
+        insert(context, 'notes', { id, type: 'session', status: 'active', session_id: 'ses_one', content: `n${id}`, created_at: 5, updated_at: 5 });
+        insert(context, 'subagent_invocations', { id, session_id: 'ses_one', subagent: 'historian', started_at: 5, status: 'completed' });
+      }
+    });
+    const ids = (entries: any[]) => entries.map((entry) => entry.id);
+    assert.deepEqual(ids((await readSessionFacts(paths, 'ses_one')).facts), [1, 2, 3]);
+    assert.deepEqual(ids((await readSessionNotes(paths, 'ses_one')).notes), [1, 2, 3]);
+    assert.deepEqual(ids((await readSessionDetail(paths, 'ses_one')).session.historian as any[]), [1, 2, 3]);
+  });
+
   test('shows missing tables and columns as unavailable', async () => {
     const paths = await stores((context, openCode) => session(context, openCode, 'ses_one'),
       `CREATE TABLE session_projects (session_id TEXT, harness TEXT, project_path TEXT);
