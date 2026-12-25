@@ -27,7 +27,7 @@ Magic Context writes one log line when `/ctx-recomp`, `/ctx-wrapup`, or `/ctx-em
 
 ## Notifications
 
-The extension sends a notification when a history rebuild (run kind `recomp`) ends and when a Dreamer run ends, and says whether it succeeded or failed. Ordinary history runs send nothing. The notification carries section counts or task names only. It needs the `notify` permission and OpenChamber 2.10.2 or later. Mute it in OpenChamber's notification settings.
+The extension sends a notification when a history rebuild (run kind `recomp`) ends and when a Dreamer run ends, and says whether it succeeded or failed. Ordinary history runs send nothing. The notification carries section counts or task names only. It needs the `notify` permission and OpenChamber 2.10.2 or later. OpenChamber starts them muted: turn them on in **Settings → Notifications → Extensions**. While muted, ended runs are dropped, not sent later.
 
 This is the one exception to the rule that data refreshes only while the panel needs it. The service sets `keepRunning`, so it starts with OpenChamber and reads the Magic Context database every 15 seconds with no panel open. Each read is read-only and returns at most 200 rows of each kind.
 
