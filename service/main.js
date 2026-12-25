@@ -2892,7 +2892,7 @@ var openCodeCacheEvents = (database, sessionId) => {
   if (!columns.has("id") || !columns.has("session_id") || !columns.has("data") || !timeColumn) {
     return { state: "partial", lastInputTokens: null, events: [] };
   }
-  const roleExpression = `CASE WHEN json_valid(${quoteIdentifier("data")}) THEN json_extract(${quoteIdentifier("data")}, '$.role') END`;
+  const roleExpression = columns.has("type") ? quoteIdentifier("type") : `CASE WHEN json_valid(${quoteIdentifier("data")}) THEN json_extract(${quoteIdentifier("data")}, '$.role') END`;
   const filters = [`${roleExpression} = 'assistant'`];
   const parameters = [];
   if (sessionId) {
@@ -2901,7 +2901,7 @@ var openCodeCacheEvents = (database, sessionId) => {
   }
   const rows = database.prepare(`
     SELECT ${quoteIdentifier("id")} AS message_id, ${quoteIdentifier(timeColumn)} AS created_at,
-      json_extract(${quoteIdentifier("data")}, '$.role') AS role,
+      ${roleExpression} AS role,
       json_extract(${quoteIdentifier("data")}, '$.tokens.input') AS input_tokens,
       json_extract(${quoteIdentifier("data")}, '$.tokens.cache.read') AS cache_read,
       json_extract(${quoteIdentifier("data")}, '$.tokens.cache.write') AS cache_write,

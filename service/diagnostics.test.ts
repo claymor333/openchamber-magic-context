@@ -260,6 +260,25 @@ describe('read-only database providers and normalized snapshots', () => {
     assert.equal(await read(null), null);
   });
 
+  test('reads assistant usage from the OpenCode 2 message table, where the role is in the type column', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    const openCode = path.join(root, 'opencode-2.db');
+    const db = new DatabaseSync(openCode);
+    db.exec('CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)');
+    const insert = db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)');
+    const usage = JSON.stringify({ tokens: { input: 120, output: 5, cache: { read: 880, write: 40 } } });
+    insert.run('message-1', 'ses_fixture', 'assistant', 1, 1_790_000_000_000, usage);
+    insert.run('message-2', 'ses_fixture', 'user', 2, 1_790_000_100_000, usage);
+    insert.run('message-3', 'ses_other', 'assistant', 3, 1_790_000_200_000, usage);
+    db.close();
+    const result = await readDatabaseProviders({ sessionId: 'ses_fixture', paths: fixtureDataPaths(root, { ...databases, openCode }) });
+    assert.equal(result.database.openCode.cacheEvents.length, 1);
+    assert.equal(result.database.openCode.lastInputTokens, 120);
+    assert.equal(result.database.openCode.cacheEvents[0]?.cacheRead, 880);
+    assert.equal(result.database.openCode.cacheEvents[0]?.cause, 'materialized');
+  });
+
   test('does not return other sessions cache events when no session is selected', async () => {
     const root = await temporaryRoot();
     const databases = createDatabases(root);
