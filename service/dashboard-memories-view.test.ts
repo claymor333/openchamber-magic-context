@@ -206,6 +206,67 @@ describe('dashboard memories', () => {
     assert.doesNotMatch(view.text(), /showing/);
   });
 
+  const long = `First line\n<i>${'z'.repeat(200)}</i>`;
+  const withOne = (over: object = {}) => ({
+    '/dashboard/memories/stats': () => statsOf({ CONSTRAINTS: 1 }),
+    '/dashboard/memories': () => pageOf([memory(2, { content: long, ...over })]),
+  });
+  const rows = (view: Awaited<ReturnType<typeof openMemories>>) => view.byTag('tr').map((row) => row.children.map((cell) => cell.textContent).join(': '));
+
+  test('opens a memory with all of its text and fields, and reads nothing for it', async () => {
+    const view = await openMemories(withOne({ mergedFrom: [4, 5], shareable: true, scope: 'universe' }));
+    view.asked();
+    await view.click('memory:2');
+    assert.deepEqual(view.asked(), []);
+    assert.equal(view.byClass('mcp-panel-title')[0]!.textContent, 'Memory #2');
+    assert.equal(view.byClass('mcp-memory-full')[0]!.textContent, long, 'the whole text, as text');
+    assert.deepEqual(rows(view).slice(0, 6), [
+      'Category: CONSTRAINTS', 'Status: active', 'Source: historian', 'Importance: 85 / 100 · scored by classify',
+      'Scope: universe · shareable with teammates', 'Project: git:abc1234',
+    ]);
+    assert.deepEqual(rows(view).slice(6, 8), ['Seen: 3 times', 'Retrieved: 1 times']);
+    assert.deepEqual(rows(view).slice(8).map((row) => row.split(': ')[0]), ['First seen', 'Last seen', 'Created', 'Updated']);
+    assert.match(view.text(), /Stats .*Embedding ● Embedded Merge History Merged from: #4, #5/);
+    // Nothing on the panel changes the memory.
+    assert.deepEqual(view.byClass('slide-panel')[0]!.findAll((element) => element.tagName === 'button').map((item) => item.textContent), ['✕ Close']);
+  });
+
+  test('leaves out what is not known', async () => {
+    const view = await openMemories(withOne({ sourceType: null, importance: null, scope: null, shareable: null, seenCount: null, firstSeenAt: null, hasEmbedding: null }));
+    await view.click('memory:2');
+    assert.deepEqual(rows(view).slice(0, 5), ['Category: CONSTRAINTS', 'Status: active', 'Source: —', 'Importance: —', 'Scope: —']);
+    assert.ok(rows(view).includes('Seen: —'));
+    assert.ok(rows(view).includes('First seen: —'));
+    assert.doesNotMatch(view.text(), /Embedding|Merge History/);
+  });
+
+  for (const [name, close] of [
+    ['the close button', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('memory-close')],
+    ['a click outside it', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('memory-backdrop')],
+    ['the Escape key', async (view: Awaited<ReturnType<typeof openMemories>>) => { view.byClass('slide-panel-overlay')[0]!.emit('keydown', { key: 'Escape', preventDefault: () => undefined }); }],
+  ] as const) {
+    test(`closes the panel with ${name} and puts the focus back on the memory`, async () => {
+      const view = await openMemories(withOne());
+      await view.click('memory:2');
+      assert.equal(document.activeElement, view.byFocus('memory-close') as unknown);
+      await close(view);
+      assert.equal(view.byClass('slide-panel').length, 0);
+      assert.doesNotMatch(view.root().text, /Memory #2/);
+      assert.equal(document.activeElement, view.byFocus('memory:2') as unknown);
+    });
+  }
+
+  test('closes the panel when the filters or the tab change', async () => {
+    const view = await openMemories();
+    await view.click('memory:2');
+    await choose(view, 'memory-status', 'any');
+    assert.equal(view.byClass('slide-panel').length, 0);
+    await view.click('memory:2');
+    await view.click('project-tab:sessions');
+    await view.click('project-tab:memories');
+    assert.equal(view.byClass('slide-panel').length, 0);
+  });
+
   for (const [name, leave] of [
     ['another tab is opened', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('project-tab:sessions')],
     ['the project is left', async (view: Awaited<ReturnType<typeof openMemories>>) => view.click('project-back')],

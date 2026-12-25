@@ -23,7 +23,7 @@ const pill = (color: string, text: string, title = ''): HTMLElement => {
   return element;
 };
 
-const card = (memory: MemoryRecord, locale: Locale): HTMLElement => {
+const card = (memory: MemoryRecord, locale: Locale, onOpen: (memory: MemoryRecord) => void): HTMLElement => {
   const t = copy[locale];
   const number = (value: number) => new Intl.NumberFormat(locale).format(value);
   const band = memory.importance === null ? null : memoryBand(memory.importance);
@@ -42,7 +42,7 @@ const card = (memory: MemoryRecord, locale: Locale): HTMLElement => {
     memory.retrievalCount === null ? null : node('span', '', fill(t.memoryRetrieved, { count: number(memory.retrievalCount) })),
     node('span', '', age(memory.updatedAt, locale)),
     embedded);
-  return append(node('div', 'card memory-card'), append(node('div', 'memory-card-body'), title, marks));
+  return append(button('card memory-card', '', `memory:${memory.id}`, () => onOpen(memory)), append(node('div', 'memory-card-body'), title, marks));
 };
 
 export type CategoryBlock = {
@@ -52,6 +52,7 @@ export type CategoryBlock = {
   list: Paged<MemoryRecord, Memories> | undefined;
   collapsed: boolean;
   onToggle: () => void;
+  onOpen: (memory: MemoryRecord) => void;
 };
 
 /** "showing X of Y" and the button for the rest, while there is more of the category. */
@@ -68,7 +69,7 @@ const rest = (category: string, count: number, list: Paged<MemoryRecord, Memorie
     more);
 };
 
-export const renderCategory = ({ category, count, list, collapsed, onToggle }: CategoryBlock, locale: Locale): HTMLElement[] => {
+export const renderCategory = ({ category, count, list, collapsed, onToggle, onOpen }: CategoryBlock, locale: Locale): HTMLElement[] => {
   const t = copy[locale];
   const head = button('category-header clickable', '', `memory-category:${category}`, onToggle);
   head.setAttribute('aria-expanded', String(!collapsed));
@@ -82,7 +83,7 @@ export const renderCategory = ({ category, count, list, collapsed, onToggle }: C
   if (collapsed) return [head];
   if (list?.data) {
     const more = rest(category, count, list, locale);
-    return [head, ...list.data.items.map((memory) => card(memory, locale)), ...more ? [more] : []];
+    return [head, ...list.data.items.map((memory) => card(memory, locale, onOpen)), ...more ? [more] : []];
   }
   if (list?.failure) {
     return [head, button('bulk-action-link', fill(t.memoryCategoryRetry, { category }), `memory-retry:${category}`, () => void list.reload())];

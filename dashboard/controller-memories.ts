@@ -6,6 +6,7 @@ import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, node, replaceKeepingFocus } from './dom.js';
 import { createPaged, type Paged } from './paged.js';
+import { memoryPanel } from './memory-detail.js';
 import type { ProjectTabFactory } from './project-tab.js';
 import { createResource } from './resource.js';
 import { emptyState } from './session-part.js';
@@ -57,7 +58,11 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   const filters = node('div', 'filter-bar');
   filters.append(searchInput, statusSelect, categorySelect);
   const results = node('div', 'list-gap');
-  element.append(filters, results);
+  /** Holds the panel of the opened memory. It is drawn apart from the list, so it keeps its scroll position. */
+  const overlay = node('div');
+  let opened: MemoryRecord | null = null;
+  let drawn = '';
+  element.append(filters, results, overlay);
   const query = (): Record<string, string> => ({ project: project.identity, status, ...search ? { search } : {} });
   /** One list for each category on screen, each read on its own. */
   const lists = new Map<string, Paged<MemoryRecord, Memories>>();
@@ -104,8 +109,26 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     lists.forEach((list) => list.reset());
     lists.clear();
   };
+  const renderPanel = (): void => {
+    const next = opened ? `${opened.id} ${page.locale()}` : '';
+    if (next === drawn) return;
+    drawn = next;
+    overlay.replaceChildren(...opened ? [memoryPanel(opened, page.locale(), close)] : []);
+  };
+  const open = (memory: MemoryRecord): void => {
+    opened = memory;
+    page.render();
+    overlay.querySelector?.<HTMLElement>('[data-focus="memory-close"]')?.focus();
+  };
+  const close = (): void => {
+    const id = opened?.id;
+    opened = null;
+    page.render();
+    results.querySelector?.<HTMLElement>(`[data-focus="memory:${id}"]`)?.focus();
+  };
   /** The search or the status changed, so the counts and every list are read again. */
   const filter = (): void => {
+    opened = null;
     stats.reset();
     forget();
     void stats.reload();
@@ -126,6 +149,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   });
   categorySelect.addEventListener('change', () => {
     chosen = categorySelect.value;
+    opened = null;
     forget();
     ensure();
     page.render();
@@ -174,6 +198,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       return [controls, ...shown.flatMap(({ category, count }) => renderCategory({
         category, count, list: lists.get(category), collapsed: collapsed.has(category),
         onToggle: () => set(() => { if (!collapsed.delete(category)) collapsed.add(category); }),
+        onOpen: open,
       }, locale))];
     }
     if (stats.data || stats.failure) return [emptyState('🧠', t.memoryCountsFailed)];
@@ -190,6 +215,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     render: () => {
       renderFilters();
       replaceKeepingFocus(results, ...content());
+      renderPanel();
     },
     leave: () => {
       clearTimeout(timer);
@@ -202,6 +228,9 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       statusSelect.value = status;
       categorySelect.value = '';
       results.replaceChildren();
+      opened = null;
+      drawn = '';
+      overlay.replaceChildren();
     },
   };
 };

@@ -69,7 +69,9 @@ The tab shows the project's memories that are not archived, under their categori
 
 The search box takes text or a memory's number, such as **#42**, which then comes first. It starts 300 ms after the last key and takes up to 200 characters, and it looks only at the text with credentials hidden. The status menu offers **Not archived**, which is the choice at the start, **All status**, **Active**, **Permanent**, and **Archived**, and the category menu one category or all of them. The counts follow the search and the status. The next visit starts without filters.
 
-Memory text is read only while the tab is open. Selecting another tab or leaving the project or the page removes it. This tab does not edit: the dashboard's checkboxes and bulk actions are not here.
+Selecting a memory opens a panel with all of its text, its category, status, source, importance, scope, and project, how often it was seen and retrieved, when it was first and last seen, created, and changed, whether it has an embedding, and which memories were merged into it. **✕ Close**, a click beside the panel, or Escape closes it. The panel reads nothing of its own.
+
+Memory text is read only while the tab is open. Selecting another tab or leaving the project or the page removes it. This tab does not edit: the dashboard's checkboxes, bulk actions, and the panel's edit, archive, and delete controls are not here.
 
 ## Cache
 

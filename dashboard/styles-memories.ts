@@ -19,4 +19,15 @@ export const memoryStyles = `
 .mcp .category-page-status .bulk-action-link[aria-disabled="true"] { cursor: default; opacity: 0.6; }
 .mcp .memory-controls { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
 .mcp .mcp-dot { color: var(--text-muted); }
+.mcp button.memory-card { cursor: pointer; }
+.mcp .slide-panel-overlay { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; }
+.mcp button.slide-panel-backdrop { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; }
+.mcp .slide-panel { position: relative; box-sizing: border-box; width: 420px; max-width: 90vw; background: var(--bg-panel); border-left: 1px solid var(--border); overflow-y: auto; padding: 20px; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35); font-size: 12px; }
+.mcp .slide-panel > * + * { margin-top: 16px; }
+.mcp .mcp-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mcp .mcp-panel-title { font-size: 15px; font-weight: 600; margin: 0; }
+.mcp .kv-table { width: 100%; border-collapse: collapse; }
+.mcp .kv-table td { padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: top; }
+.mcp .kv-table td:first-child { color: var(--text-secondary); padding-right: 12px; white-space: nowrap; width: 1%; }
+.mcp .mcp-memory-full { background: var(--bg-base); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; font-family: var(--mono-font); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 `;
