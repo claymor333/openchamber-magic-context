@@ -41,6 +41,17 @@ const content = node('main', 'mc-content');
 const top = append(node('div', 'mc-top'), tabsRoot);
 const info = append(node('div', 'mc-info'), statusLine, notice, refresh);
 let tabs: ReturnType<typeof mountTabs> | null = null;
+// The SDK reports another tab only. A new selection of the current one opens the view again, as the menu does.
+// It listens on the way down, while the marks still say which tab was current before the tap.
+tabsRoot.addEventListener('click', (event) => {
+  const current = () => tabsRoot.querySelector<HTMLElement>('[aria-selected="true"]');
+  const tab = current();
+  if (!tab?.contains(event.target as Node)) return;
+  const focused = tab.contains(document.activeElement);
+  open(active.id);
+  // The tabs were drawn again.
+  if (focused) current()?.focus();
+}, true);
 
 const menuItem = (view: View): HTMLElement => {
   const item = button('mc-nav-item', '', `nav-${view.id}`, () => open(view.id));

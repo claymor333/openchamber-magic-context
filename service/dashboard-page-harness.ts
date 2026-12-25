@@ -6,7 +6,23 @@ import { FakeElement, installFakeDocument } from './fake-dom.js';
 const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 const STUBS: Record<string, string> = {
   '@openchamber/sdk': module('export const connectHost = () => globalThis.dashboardHost;'),
-  '@openchamber/sdk/ui': module('export const applyHostReady = () => {}; export const mountTabs = (root, options) => { globalThis.dashboardTabs = options; return { update: () => {} }; };'),
+  // The tabs as the SDK draws them: a button reports a tab that is not the current one only.
+  '@openchamber/sdk/ui': module(`export const applyHostReady = () => {};
+export const mountTabs = (root, initial) => {
+  globalThis.dashboardTabs = initial;
+  let props = initial;
+  const paint = () => root.replaceChildren(...props.items.map((item) => {
+    const tab = document.createElement('button');
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('data-tab', item.id);
+    tab.setAttribute('aria-selected', String(item.id === props.activeId));
+    tab.append(document.createElement('span'));
+    tab.addEventListener('click', () => { if (item.id !== props.activeId) props.onChange(item.id); });
+    return tab;
+  }));
+  paint();
+  return { update: (next) => { props = { ...props, ...next }; paint(); } };
+};`),
 };
 
 registerHooks({
@@ -106,6 +122,8 @@ export const openPage = async () => {
   await import(`../dashboard/main.js?page=${pages}`);
 
   const found = (focusKey: string) => root.find((element) => element.getAttribute('data-focus') === focusKey)!;
+  const tabs = () => root.find((element) => element.className === 'mc-tabs')!;
+  const tab = (view: string) => tabs().find((element) => element.getAttribute('data-tab') === view)!;
   return {
     root,
     answers,
@@ -132,6 +150,20 @@ export const openPage = async () => {
       for (let passed = 0; passed < milliseconds; passed += 500) { mock.timers.tick(500); await settle(); }
     },
     open: async (view: string) => { (globalThis as unknown as { dashboardTabs: { onChange: (id: string) => void } }).dashboardTabs.onChange(view); await settle(); },
+    tab,
+    /**
+     * A tab of a narrow page is tapped, or Enter is pressed on it: both click the button. As in a
+     * browser, the listeners of the row that capture run before the button's own.
+     */
+    tapTab: async (view: string) => {
+      const row = tabs();
+      const button = tab(view);
+      const event = { target: button.children[0], preventDefault: () => undefined };
+      row.emit('click', event, true);
+      button.emit('click', event);
+      row.emit('click', event, false);
+      await settle();
+    },
     click: async (focusKey: string) => { found(focusKey).emit('click'); await settle(); },
     focus: (focused: boolean) => { fake.focused = focused; },
     visible: async (visible: boolean) => { fake.visibilityState = visible ? 'visible' : 'hidden'; listeners.get('visibilitychange')!(); await settle(); },

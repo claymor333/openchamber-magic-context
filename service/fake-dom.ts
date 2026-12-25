@@ -8,6 +8,8 @@ export class FakeElement {
   children: FakeElement[] = [];
   attributes = new Map<string, string>();
   listeners = new Map<string, Array<(event: unknown) => void>>();
+  /** The listeners that were added for the capture phase. */
+  capturing = new Set<(event: unknown) => void>();
   style: Record<string, string> & { setProperty?: (name: string, value: string) => void } = {};
 
   constructor(tagName: string) {
@@ -46,18 +48,22 @@ export class FakeElement {
     return [];
   }
 
-  /** Only the selector of a focus key, which is how the page finds a control again. */
+  /** Only a selector of one attribute with its value, which is how the page finds a control again. */
   querySelector(selector = ''): FakeElement | null {
-    const key = /^\[data-focus="(.*)"\]$/.exec(selector)?.[1];
-    return key === undefined ? null : this.find((element) => element.getAttribute('data-focus') === key) ?? null;
+    const [, name, value] = /^\[([a-z-]+)="(.*)"\]$/.exec(selector) ?? [];
+    return name === undefined ? null : this.find((element) => element.getAttribute(name) === value) ?? null;
   }
 
-  addEventListener(type: string, listener: (event: unknown) => void): void {
+  addEventListener(type: string, listener: (event: unknown) => void, capture?: unknown): void {
     this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
+    if (capture === true) this.capturing.add(listener);
   }
 
-  emit(type: string, event: unknown = { preventDefault: () => undefined }): void {
-    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  /** `capture` picks the listeners of one phase; without it, all of them hear the event. */
+  emit(type: string, event: unknown = { preventDefault: () => undefined }, capture?: boolean): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      if (capture === undefined || capture === this.capturing.has(listener)) listener(event);
+    }
   }
 
   find(match: (element: FakeElement) => boolean): FakeElement | undefined {
