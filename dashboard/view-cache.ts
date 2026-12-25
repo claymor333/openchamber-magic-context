@@ -260,20 +260,31 @@ const barTitle = (event: CacheEvent, locale: Locale): string => {
     event.severity === 'unknown' ? t.tipNotReported : fill(t.tipCached, { cached: format.number(event.read), percent: format.none(total > 0 ? event.read / total * 100 : 0) }),
     fill(t.tipUncached, { count: format.number(event.input + event.write) }),
     fill(t.tipWrites, { count: format.number(event.write) }),
-    event.drop ? `${t.tipDrop}${event.cause ? ` — ${causeText(event.cause, t, event.idle)}` : ''}` : null,
+    event.drop ? dropText(event, t).line : null,
     !event.drop && event.cause ? fill(t.causeLine, { cause: causeText(event.cause, t, event.idle) }) : null,
     causeNote(event.cause, t),
     t.tipClick,
   ].filter((line) => line !== null).join('\n');
 };
 
+/** Only Magic Context's own sessions credit it with a smaller prompt (lib/cache-format.ts, cacheDropText). */
+const dropText = (event: CacheEvent, t: Copy): { title: string; detail: string; line: string; aria: string } => {
+  if (event.managed === false) {
+    const title = `⬇ ${t.unmanagedTitle}`;
+    return { title, detail: t.unmanagedDetail, line: `${title} — ${t.unmanagedDetail}`, aria: t.unmanagedDropAria };
+  }
+  const cause = event.cause ? causeText(event.cause, t, event.idle) : null;
+  return { title: t.reclaimTitle, detail: cause ? fill(t.causeLine, { cause }) : t.causeMissing,
+    line: cause ? `${t.tipDrop} — ${cause}` : t.tipDrop, aria: t.dropAria };
+};
+
 /** The card that appears at once over a reclaim line. It is placed on the screen, so nothing clips it. */
 const dropTip = (event: CacheEvent, locale: Locale): HTMLElement => {
   const t = copy[locale];
   const tip = append(node('div', 'ctx-drop-tip'),
-    node('div', 'ctx-drop-tip-title', t.reclaimTitle),
+    node('div', 'ctx-drop-tip-title', dropText(event, t).title),
     node('div', 'ctx-drop-tip-row', formatDateTime(event.time, locale)),
-    node('div', 'ctx-drop-tip-row', event.cause ? fill(t.causeLine, { cause: causeText(event.cause, t, event.idle) }) : t.causeMissing),
+    node('div', 'ctx-drop-tip-row', dropText(event, t).detail),
     node('div', 'ctx-drop-tip-hint', t.clickStep));
   tip.hidden = true;
   return tip;
@@ -333,7 +344,7 @@ const timeline = (events: CacheEvent[], step: string, locale: Locale, onShow: (e
       if (event.drop) {
         const tip = dropTip(event, locale);
         const line = button('ctx-drop-line', '', `cache-drop-${event.id}`, () => onShow(event));
-        line.setAttribute('aria-label', t.dropAria);
+        line.setAttribute('aria-label', dropText(event, t).aria);
         line.setAttribute('tabindex', '-1');
         line.addEventListener('mouseenter', () => {
           const at = line.getBoundingClientRect();

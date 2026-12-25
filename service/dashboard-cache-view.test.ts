@@ -193,7 +193,7 @@ describe('cache hit timeline', () => {
     assert.equal(byClass(view, 'cache-chart-sub')[0]!.text, 'anthropic · model-a');
     assert.equal(byClass(view, 'cache-chart-steps')[0]!.text, '3 steps');
     assert.equal(byClass(view, 'context-fill')[0]!.text, 'Context 225k of 872k 26%');
-    assert.deepEqual(texts(view, 'ctx-legend-item'), ['Cached', 'Uncached', 'Bust', 'Context reclaimed']);
+    assert.deepEqual(texts(view, 'ctx-legend-item'), ['Cached', 'Uncached', 'Bust', 'Context reduced']);
   });
 
   test('marks busts and reclaimed context, and says both in the tooltip', () => {
@@ -217,6 +217,35 @@ describe('cache hit timeline', () => {
     assert.ok(bars[0]!.className.includes('selected'));
     bars[1]!.emit('click');
     assert.equal(shown, 'm2');
+  });
+});
+
+// lib/cache-format.ts of dashboard v0.21.7, cacheDropText and cacheDropLine.
+describe('cache view prompt drops', () => {
+  const session = { id: 'ses_a', title: 'Title', harness: 'opencode2' as const };
+  const drawn = (extra: Partial<CacheEvent>) => {
+    const view = fake(renderChart(session, [event('m1'), event('m2', { drop: true, ...extra })], '', 'en', nothing));
+    return {
+      tip: byClass(view, 'ctx-drop-tip')[0]!.children.map((node) => node.textContent),
+      label: byClass(view, 'ctx-drop-line')[0]!.getAttribute('aria-label'),
+      bar: byClass(view, 'ctx-bar')[1]!.getAttribute('title')!.split('\n'),
+    };
+  };
+
+  test('credits Magic Context with the reclaim in a session that it manages', () => {
+    const { tip, label, bar } = drawn({ cause: 'ttl_idle' });
+    assert.deepEqual(tip, ['⬇ Magic Context reclaimed context', 'Dec 25 17:20', 'Cause: Idle cache refresh', 'click → jump to step']);
+    assert.equal(label, 'Magic Context reclaimed context — jump to step');
+    assert.ok(bar.includes('⬇ MC reclaimed context — Idle cache refresh'));
+    assert.equal(bar.some((line) => line.startsWith('Cause:')), false);
+    assert.equal(drawn({}).tip[2], 'Cause not recorded');
+  });
+
+  test('claims no reclaim in a session that Magic Context does not manage', () => {
+    const { tip, label, bar } = drawn({ managed: false });
+    assert.deepEqual(tip, ['⬇ Prompt tokens dropped', 'Dec 25 17:20', 'Magic Context does not manage this session.', 'click → jump to step']);
+    assert.equal(label, 'Prompt tokens dropped — jump to step');
+    assert.ok(bar.includes('⬇ Prompt tokens dropped — Magic Context does not manage this session.'));
   });
 });
 
