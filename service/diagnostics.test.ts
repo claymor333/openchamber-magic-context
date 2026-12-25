@@ -280,6 +280,40 @@ describe('read-only database providers and normalized snapshots', () => {
     assert.equal(result.database.openCode.cacheEvents[0]?.cause, 'materialized');
   });
 
+  test('takes each session from the message table that holds its newest assistant row', async () => {
+    const root = await temporaryRoot();
+    const databases = createDatabases(root);
+    const db = new DatabaseSync(databases.openCode);
+    db.exec('CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)');
+    const inputTokens = async (sessionId: string): Promise<(number | null | undefined)[]> => {
+      const result = await readDatabaseProviders({ sessionId, paths: fixtureDataPaths(root, databases) });
+      assert.equal(result.openCodeStatus.state, 'ready', sessionId);
+      return result.database.openCode.cacheEvents.map((event) => event.inputTokens);
+    };
+    // A migrated store has both tables; session_message can stay empty.
+    assert.deepEqual(await inputTokens('ses_fixture'), [300], 'empty session_message table');
+
+    const usage = (input: number): string => JSON.stringify({ role: 'assistant', tokens: { input } });
+    const old = db.prepare('INSERT INTO message VALUES (?, ?, ?, ?)');
+    const current = db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)');
+    old.run('a-old', 'ses_moved', 1_790_000_000_000, usage(1));
+    current.run('a-new', 'ses_moved', 'assistant', 1, 1_790_000_100_000, usage(2));
+    old.run('b-old', 'ses_returned', 1_790_000_100_000, usage(3));
+    current.run('b-new', 'ses_returned', 'assistant', 1, 1_790_000_000_000, usage(4));
+    // A newer row that is not an assistant answer does not move the session to the other table.
+    old.run('c-old', 'ses_switched', 1_790_000_000_000, usage(5));
+    current.run('c-new', 'ses_switched', 'model-switched', 1, 1_790_000_100_000, '{}');
+    current.run('d-new', 'ses_only_current', 'assistant', 1, 1_790_000_000_000, usage(6));
+    db.close();
+
+    assert.deepEqual(await inputTokens('ses_moved'), [2]);
+    assert.deepEqual(await inputTokens('ses_returned'), [3]);
+    assert.deepEqual(await inputTokens('ses_switched'), [5]);
+    assert.deepEqual(await inputTokens('ses_only_current'), [6]);
+    const none = await readDatabaseProviders({ sessionId: 'ses_none', paths: fixtureDataPaths(root, databases) });
+    assert.deepEqual(none.database.openCode.cacheEvents, []);
+  });
+
   test('maps current materialize reasons onto the labels the panel has', () => {
     const causes = (reasons: string[]) => reasons.map((reason) => safeCause('defer', reason, 0));
     assert.deepEqual(causes(['pressure_refold']), ['threshold']);

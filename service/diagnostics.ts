@@ -323,26 +323,49 @@ const readDecisionCauses = (database: DatabaseSyncType, sessionId: string | null
   return causes;
 };
 
-const openCodeCacheEvents = (database: DatabaseSyncType, sessionId: string | null): OpenCodeCacheEvents => {
-  if (!sessionId) return { state: 'partial', lastInputTokens: null, events: [] };
-  const tables = tableNames(database);
-  const table = MESSAGE_TABLES.find((name) => tables.has(name));
-  if (!table) return { state: 'partial', lastInputTokens: null, events: [] };
+type MessageSource = { table: string; timeColumn: string; roleExpression: string };
+
+const messageSource = (database: DatabaseSyncType, table: string): MessageSource | null => {
   const columns = tableColumns(database, table);
   const timeColumn = columns.has('time_created') ? 'time_created' : columns.has('created_at') ? 'created_at' : null;
-  if (!columns.has('id') || !columns.has('session_id') || !columns.has('data') || !timeColumn) {
-    return { state: 'partial', lastInputTokens: null, events: [] };
-  }
+  if (!columns.has('id') || !columns.has('session_id') || !columns.has('data') || !timeColumn) return null;
   // OpenCode 2 keeps the role in the `type` column of `session_message`; OpenCode 1 keeps it in the data.
   const roleExpression = columns.has('type')
     ? quoteIdentifier('type')
     : `CASE WHEN json_valid(${quoteIdentifier('data')}) THEN json_extract(${quoteIdentifier('data')}, '$.role') END`;
-  const filters = [`${roleExpression} = 'assistant'`];
-  const parameters: SQLInputValue[] = [];
-  if (sessionId) {
-    filters.push(`${quoteIdentifier('session_id')} = ?`);
-    parameters.push(sessionId);
+  return { table, timeColumn, roleExpression };
+};
+
+// A store that OpenCode 2 migrated from OpenCode 1 has both tables, and each session lives on in one of them.
+const sessionMessageSource = (database: DatabaseSyncType, sources: MessageSource[], sessionId: string): MessageSource => {
+  let selected = sources[0]!;
+  if (sources.length === 1) return selected;
+  let newest = -Infinity;
+  for (const source of sources) {
+    const row = database.prepare(
+      `SELECT ${quoteIdentifier(source.timeColumn)} AS created_at FROM ${quoteIdentifier(source.table)}
+       WHERE ${quoteIdentifier('session_id')} = ? AND ${source.roleExpression} = 'assistant'
+       ORDER BY ${quoteIdentifier(source.timeColumn)} DESC LIMIT 1`,
+    ).get(sessionId);
+    const at = Date.parse(timestamp(row?.created_at) ?? '');
+    if (at > newest) {
+      newest = at;
+      selected = source;
+    }
   }
+  return selected;
+};
+
+const openCodeCacheEvents = (database: DatabaseSyncType, sessionId: string | null): OpenCodeCacheEvents => {
+  if (!sessionId) return { state: 'partial', lastInputTokens: null, events: [] };
+  const tables = tableNames(database);
+  const sources = MESSAGE_TABLES.filter((name) => tables.has(name))
+    .map((name) => messageSource(database, name))
+    .filter((source): source is MessageSource => source !== null);
+  if (!sources.length) return { state: 'partial', lastInputTokens: null, events: [] };
+  const { table, timeColumn, roleExpression } = sessionMessageSource(database, sources, sessionId);
+  const filters = [`${roleExpression} = 'assistant'`, `${quoteIdentifier('session_id')} = ?`];
+  const parameters: SQLInputValue[] = [sessionId];
   const rows = database.prepare(`
     SELECT ${quoteIdentifier('id')} AS message_id, ${quoteIdentifier(timeColumn)} AS created_at,
       ${roleExpression} AS role,
