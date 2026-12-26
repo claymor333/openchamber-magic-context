@@ -317,6 +317,16 @@ describe('dashboard memories', () => {
     assert.equal(document.activeElement, view.byFocus('memory:2') as unknown);
   });
 
+  test('leaves the panel open for the Escape of an input method, in the panel and on the page', async () => {
+    const view = await openMemories(withOne());
+    await view.click('memory:2');
+    // While a word is composed, Escape gives up the word. It is not for the page.
+    const composing = { key: 'Escape', isComposing: true, preventDefault: () => undefined };
+    view.byClass('slide-panel-overlay')[0]!.emit('keydown', composing);
+    page().emit('keydown', composing);
+    assert.equal(view.byClass('slide-panel').length, 1);
+  });
+
   test('listens for Escape only while the panel is open', async () => {
     const view = await openMemories(withOne());
     assert.equal(page().listening('keydown'), 0);

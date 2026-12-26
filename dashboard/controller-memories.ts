@@ -175,7 +175,8 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   /** A click on the panel's text leaves the focus on the page, so Escape is heard there too. */
   const escape = (event: Event): void => {
     // The panel's own listener has already closed it when the key came from inside.
-    if ((event as KeyboardEvent).key !== 'Escape' || event.defaultPrevented) return;
+    const key = event as KeyboardEvent;
+    if (key.key !== 'Escape' || key.isComposing || event.defaultPrevented) return;
     event.preventDefault();
     close();
   };

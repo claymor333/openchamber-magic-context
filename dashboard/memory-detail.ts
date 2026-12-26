@@ -30,7 +30,9 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-label', title);
   overlay.addEventListener('keydown', (event) => {
-    if ((event as KeyboardEvent).key !== 'Escape') return;
+    const key = event as KeyboardEvent;
+    // While an input method composes, Escape and Enter are its own.
+    if (key.key !== 'Escape' || key.isComposing) return;
     event.preventDefault();
     onClose();
   });
