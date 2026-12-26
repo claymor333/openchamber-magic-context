@@ -564,3 +564,60 @@ describe('a member name that is being typed', () => {
     assert.equal(opened.reports.at(-1), false);
   });
 });
+
+describe('a workspace that is gone', () => {
+  const GONE = /A workspace with unsaved changes is no longer in the list\. The changes were dropped\./;
+  const goes = async (opened: Opened) => {
+    opened.service.workspaces = [other];
+    await Promise.all(opened.page.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+
+  for (const [what, change] of [
+    ['a staged name', async (opened: Opened) => opened.type('ws-name:1', 'typed')],
+    ['a member name that is being typed', async (opened: Opened) => {
+      await press(opened, 'ws-edit:1:git:aaaa');
+      await opened.type('ws-member:1:git:aaaa', 'zz');
+    }],
+    ['a name typed for a new member', async (opened: Opened) => {
+      await press(opened, 'ws-add:1');
+      await opened.type('ws-add-name:1', 'zz');
+    }],
+  ] as const) {
+    test(`says that ${what} was dropped, and marks the page as saved`, async () => {
+      const opened = await open();
+      await change(opened);
+      assert.equal(opened.reports.at(-1), true);
+      await goes(opened);
+      assert.match(opened.page.text(), GONE);
+      assert.equal(opened.reports.at(-1), false);
+      await press(opened, 'ws-dismiss');
+      assert.doesNotMatch(opened.page.text(), GONE);
+    });
+  }
+
+  test('says it also when the user was on another view', async () => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'typed');
+    leave(opened);
+    opened.service.workspaces = [other];
+    await comeBack(opened);
+    assert.match(opened.page.text(), GONE);
+    assert.equal(opened.reports.at(-1), false);
+  });
+
+  test('says nothing without a change, and nothing after the user deleted it', async () => {
+    const opened = await open();
+    await press(opened, 'ws-edit:1:git:aaaa');
+    await press(opened, 'ws-add:1');
+    await goes(opened);
+    assert.doesNotMatch(opened.page.text(), GONE);
+    const deleted = await open();
+    await deleted.type('ws-name:1', 'typed');
+    await press(deleted, 'ws-delete:1');
+    deleted.service.workspaces = [other];
+    await deleted.answer('confirm-yes');
+    assert.equal(deleted.page.byFocus('ws-name:1'), undefined);
+    assert.doesNotMatch(deleted.page.text(), GONE);
+  });
+});

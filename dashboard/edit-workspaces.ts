@@ -32,7 +32,7 @@ type Stage = {
 
 type Said =
   | { kind: 'write'; result: WriteResult; added: boolean }
-  | { kind: 'text'; key: 'wsNameEmpty' | 'wsMemberNameEmpty' | 'wsInOther'; name?: string };
+  | { kind: 'text'; key: 'wsNameEmpty' | 'wsMemberNameEmpty' | 'wsInOther' | 'wsGone'; name?: string };
 
 const newStage = (): Stage => ({ name: null, add: [], remove: [], names: {}, categories: null });
 const isEmpty = (stage: Stage): boolean => stage.name === null && !stage.add.length && !stage.remove.length
@@ -436,7 +436,15 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       // Without the list of this schema there is nothing to create in.
       if (!data?.workspaces) return failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : failure ? [] : [node('div', 'empty-state', t.wsLoading)];
       const present = new Set(data.workspaces.map((workspace) => workspace.id));
-      for (const id of [...stages.keys()]) if (!present.has(id)) forget(id);
+      // Another writer can take a workspace away, with what the user changed in it.
+      for (const [id, stage] of [...stages]) {
+        if (present.has(id)) continue;
+        const changedByUser = !isEmpty(stage) || (renaming?.id === id && renaming.value !== renaming.from)
+          || (adding?.id === id && (adding.project !== '' || adding.name.trim() !== ''));
+        forget(id);
+        if (changedByUser) said = { kind: 'text', key: 'wsGone' };
+        mark();
+      }
       return [
         banner(locale),
         ...createRow(t),
