@@ -258,18 +258,20 @@ describe('an entry with very many empty lines', () => {
   // The line ends of an entry are removed from its end only, in one pass.
   test('is read in less than 100 ms', async () => {
     const { paths } = await logFile(`${line(1, 'first')}${'\n'.repeat(512 * 1024 - 200)}last\n\n\n`);
-    // The fastest of three reads: the test files run at the same time and share the processors.
+    // The CPU time of this process, not the clock: the test files run at the same time, and the clock
+    // also counts the waiting for a processor. The fastest of three reads.
     let logs = await readLogs(paths, null);
     let elapsed = Infinity;
     for (let turn = 0; turn < 3 && elapsed >= 100; turn += 1) {
-      const started = performance.now();
+      const before = process.cpuUsage();
       logs = await readLogs(paths, null);
-      elapsed = Math.min(elapsed, performance.now() - started);
+      const { user, system } = process.cpuUsage(before);
+      elapsed = Math.min(elapsed, (user + system) / 1000);
     }
     assert.equal(logs.entries.length, 1);
     assert.ok(logs.entries[0]!.text.startsWith('first\n\n'));
     assert.equal(logs.entries[0]!.truncated, true);
-    assert.ok(elapsed < 100, `${elapsed} ms`);
+    assert.ok(elapsed < 100, `${elapsed} ms of CPU time`);
   });
 });
 
