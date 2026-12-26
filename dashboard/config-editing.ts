@@ -407,7 +407,8 @@ export const createConfigEditing = ({ page, changed, find }: {
       remove.textContent = removed ? t().configKeep : t().configRemove;
       setAttribute(remove, 'aria-disabled', writing || !page.editing.allowed());
     });
-    return append(node('div', 'config-control config-edited'), element, pick, remove, note);
+    const width = field.rule.type === 'number' ? ' config-numeric' : '';
+    return append(node('div', `config-control config-edited${width}`), element, pick, remove, note);
   };
 
   /** A text field for a text that is kept until it is added to the file's texts. */

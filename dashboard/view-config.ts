@@ -143,7 +143,9 @@ export const renderConfigFile = (
   form: ConfigForm | null = null,
 ): HTMLElement => {
   const t = copy[locale];
-  const editor = node('div', ui.keys ? 'config-editor show-config-keys' : 'config-editor');
+  // With controls, the page takes the arrangement of the dashboard; without them it stays as it was.
+  const classes = (): string => ['config-editor', ...form ? ['config-editing'] : [], ...ui.keys ? ['show-config-keys'] : []].join(' ');
+  const editor = node('div', classes());
   if (file.state === 'absent' && scope === 'user' && !form) {
     return append(editor, emptyState('⚙️', file.path ? fill(t.configNoUser, { path: file.path }) : t.configAbsent, t.configSetupHint));
   }
@@ -159,7 +161,7 @@ export const renderConfigFile = (
 
   const keys = button('config-keys-toggle', '', 'config-keys', () => {
     ui.keys = !ui.keys;
-    editor.className = ui.keys ? 'config-editor show-config-keys' : 'config-editor';
+    editor.className = classes();
     keys.setAttribute('aria-pressed', String(ui.keys));
   });
   keys.setAttribute('aria-pressed', String(ui.keys));

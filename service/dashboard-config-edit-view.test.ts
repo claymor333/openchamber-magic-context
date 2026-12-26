@@ -155,6 +155,18 @@ describe('config editing: which settings have a control', () => {
   });
 });
 
+describe('config editing: the layout of dashboard v0.21.7', () => {
+  test('is that of editing while the page can change the file, and the old one otherwise', async () => {
+    const view = await open();
+    assert.equal(view.byClass('config-editing').length, 1);
+    assert.ok(view.byFocus('config-input:toast_duration_ms')!.parent!.className.split(' ').includes('config-numeric'));
+    assert.equal(view.byFocus('config-input:language')!.parent!.className.split(' ').includes('config-numeric'), false);
+    const off = await open({ editing: false });
+    assert.equal(off.byClass('config-editing').length, 0);
+    assert.equal(off.byClass('config-numeric').length, 0);
+  });
+});
+
 describe('config editing: Save', () => {
   test('sends only what was changed, with the token that was read, and reads again', async () => {
     const view = await open();

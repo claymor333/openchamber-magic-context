@@ -5,6 +5,7 @@ import { copy } from './copy.js';
 import { append, button, keepingScroll, node, replaceKeepingFocus } from './dom.js';
 import { createRecoveryCopies } from './recovery-copies.js';
 import { createResource } from './resource.js';
+import { configEditStyles } from './styles-config-edit.js';
 import { configStyles } from './styles-config.js';
 import { renderConfigFile, renderConfigProjects, type ConfigPageState } from './view-config.js';
 import type { ViewFactory } from './view.js';
@@ -107,6 +108,6 @@ export const configView: ViewFactory = (page) => {
     },
     refreshMs: null,
     render,
-    styles: configStyles,
+    styles: configStyles + configEditStyles,
   };
 };
