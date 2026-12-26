@@ -21,6 +21,12 @@ let wanted: () => boolean = () => true;
 /** How often the user left a view. */
 let departures = 0;
 
+/** Call it now; what it returns says whether the user has since stayed on the view. */
+export const sinceNow = (): (() => boolean) => {
+  const before = departures;
+  return () => departures === before;
+};
+
 /** Runs `request`. A read that it starts, and that has to wait, is sent only if `stillWanted` then holds. */
 export const whileWanted = <T>(stillWanted: () => boolean, request: () => T): T => {
   const before = wanted;

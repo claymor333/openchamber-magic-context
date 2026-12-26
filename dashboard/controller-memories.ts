@@ -122,6 +122,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
         lists.delete(category);
       }
     },
+    reloadFresh: () => closedLists.reload(),
     reset: () => {},
   };
   const resources = () => {

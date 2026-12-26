@@ -51,6 +51,7 @@ export const createEditing = ({ get, post, onChange }: {
     failure: null,
     loading: false,
     reload: () => read.reload(),
+    reloadFresh: () => read.reloadFresh(),
     reset: () => read.reset(),
   };
   return {
@@ -67,7 +68,7 @@ export const createEditing = ({ get, post, onChange }: {
         result = { kind: 'unknown' };
       }
       // The setting may be off by now.
-      void state.reload();
+      void state.reloadFresh();
       return result;
     },
   };

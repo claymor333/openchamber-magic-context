@@ -1,7 +1,7 @@
 // A list that arrives in pages. To the page it is one resource; `more` reads the next page.
 import type { ReadState } from '../dashboard-shared.js';
 import { DROPPED, whileWanted } from './request-queue.js';
-import type { Failure, Resource } from './resource.js';
+import { freshReader, type Failure, type Resource } from './resource.js';
 
 export type PagedData<Item, Body> = {
   state: ReadState;
@@ -92,20 +92,30 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
     if (typeof next !== 'string') source.loaded?.();
   };
 
+  let running: Promise<void> | null = null;
+  // `run` does nothing while a read is open, and then `running` stays that read.
+  const start = (more: boolean): Promise<void> => {
+    if (loading) return Promise.resolve();
+    return running = run(more);
+  };
+  const reset = (): void => {
+    generation += 1;
+    loading = false;
+    data = null;
+    readAt = null;
+    failure = null;
+  };
+
   return {
     paged: true,
     get data() { return data; },
     get readAt() { return readAt; },
     get failure() { return failure; },
     get loading() { return loading; },
-    reload: () => run(false),
-    more: () => run(true),
-    reset: () => {
-      generation += 1;
-      loading = false;
-      data = null;
-      readAt = null;
-      failure = null;
-    },
+    reload: () => start(false),
+    // A return to the view keeps a list in pages, so one that could not be read anew is forgotten.
+    reloadFresh: freshReader({ running: () => loading ? running : null, reload: () => start(false), generation: () => generation, left: reset }),
+    more: () => start(true),
+    reset,
   };
 };
