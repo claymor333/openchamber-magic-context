@@ -53,6 +53,11 @@ const open = async (change: { editing?: boolean; cards?: ReturnType<typeof card>
     dialog()!.find((element) => element.getAttribute('data-focus') === which)!.emit('click');
     await settle();
   };
+  /** An add: the target, and Add in its dialog. */
+  const add = async (id: number) => {
+    await press(item(id));
+    await dialogAnswer('confirm-yes');
+  };
   const sent = () => page.posted.map(({ path, body }) => [path.replace('/dashboard/write/', ''), JSON.parse(body)]);
   const holdWrite = () => {
     let end!: (reply: { status: number; body: string }) => void;
@@ -69,7 +74,7 @@ const open = async (change: { editing?: boolean; cards?: ReturnType<typeof card>
     await settle();
   };
   const held = () => page.root().findAll(() => true).map((element) => `${element.textContent} ${[...element.attributes.values()].join(' ')}`).join(' ');
-  return { page, service, reports, press, key, trigger, item, focused, dialog, dialogAnswer, sent, holdWrite, leave, comeBack, held };
+  return { page, service, reports, press, add, key, trigger, item, focused, dialog, dialogAnswer, sent, holdWrite, leave, comeBack, held };
 };
 
 const refusal = { status: 409, body: '{"error":"busy"}' };
@@ -188,12 +193,24 @@ describe('card menu', () => {
     assert.match(page.text(), /Workspaces could not be loaded\./);
   });
 
-  test('adds a project with one press, with the version of the target that was read', async () => {
-    const { page, press, trigger, item, sent, focused, dialog } = await open();
+  test('asks before an add, and adds only after Add, with the version of the target that was read', async () => {
+    const { page, press, trigger, item, sent, focused, dialog, dialogAnswer } = await open();
+    await press(trigger);
+    await press(item(2));
+    const text = dialog()!.text;
+    assert.match(text, /Add “alpha” to “other”\?/);
+    assert.match(text, /shares memories with the members of “other” in the categories that the workspace shares/);
+    assert.match(text, /rebuild their memory block on their next turn: one prompt-cache miss each/);
+    assert.match(text, /remove it again in Workspaces/);
+    assert.doesNotMatch(text, /recovery copy/);
+    assert.deepEqual(sent(), []);
+    await dialogAnswer('confirm-no');
+    assert.deepEqual(sent(), []);
+    assert.equal(focused(), trigger);
     await press(trigger);
     page.asked();
     await press(item(2));
-    assert.equal(dialog(), undefined);
+    await dialogAnswer('confirm-yes');
     assert.deepEqual(sent(), [['workspace-move', { identity: 'git:aaaa', to: { id: 2, version: 'v2' } }]]);
     assert.equal(page.byClass('mc-menu').length, 0);
     assert.ok(page.asked().some((ask) => ask.path === '/dashboard/projects'));
@@ -220,10 +237,10 @@ describe('card menu', () => {
   });
 
   test('sends one write at a time', async () => {
-    const { page, press, trigger, item, sent, holdWrite } = await open();
+    const { page, press, add, trigger, sent, holdWrite } = await open();
     await press(trigger);
     const end = holdWrite();
-    await press(item(2));
+    await add(2);
     assert.equal(page.byFocus(trigger)!.getAttribute('aria-disabled'), 'true');
     await press(trigger);
     assert.equal(page.byClass('mc-menu').length, 0);
@@ -233,10 +250,10 @@ describe('card menu', () => {
   });
 
   test('shows why a write was refused above the cards, also when the search hides them, until it is dismissed', async () => {
-    const { page, press, trigger, item, focused } = await open();
+    const { page, press, add, trigger, focused } = await open();
     await press(trigger);
     page.writing.reply = refusal;
-    await press(item(2));
+    await add(2);
     assert.match(page.text(), /The database is busy/);
     const search = page.byTag('input')[0]!;
     search.value = 'zzz';
@@ -293,10 +310,10 @@ describe('leaving the Projects view', () => {
   });
 
   test('forgets a message that the user saw', async () => {
-    const { page, press, trigger, item, leave, comeBack } = await open();
+    const { page, press, add, trigger, leave, comeBack } = await open();
     await press(trigger);
     page.writing.reply = refusal;
-    await press(item(2));
+    await add(2);
     assert.match(page.text(), /The database is busy/);
     leave();
     await comeBack();
@@ -304,10 +321,10 @@ describe('leaving the Projects view', () => {
   });
 
   test('reads no data when a write ends after it, and keeps the message', async () => {
-    const { page, press, trigger, item, holdWrite, leave, comeBack } = await open();
+    const { page, press, add, trigger, holdWrite, leave, comeBack } = await open();
     await press(trigger);
     const end = holdWrite();
-    await press(item(2));
+    await add(2);
     leave();
     page.asked();
     await end(refusal);
@@ -317,10 +334,10 @@ describe('leaving the Projects view', () => {
   });
 
   test('reads the cards again when the user came back before the write ended', async () => {
-    const { page, press, trigger, item, holdWrite, leave, comeBack } = await open();
+    const { page, press, add, trigger, holdWrite, leave, comeBack } = await open();
     await press(trigger);
     const end = holdWrite();
-    await press(item(2));
+    await add(2);
     leave();
     await comeBack();
     page.asked();

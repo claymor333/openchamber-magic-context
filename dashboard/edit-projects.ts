@@ -69,10 +69,15 @@ export const createCardMenus = (page: Page, root: HTMLElement, cards: Resource<P
     const key = triggerKey(card.identity);
     close();
     focusOn(key);
-    if (current && !await confirmDialog({
-      title: fill(t.pwMoveTitle, { project: card.name, name: target.name }),
+    const names = { project: card.name, name: target.name };
+    if (!await confirmDialog(current ? {
+      title: fill(t.pwMoveTitle, names),
       lines: [fill(t.pwMoveLeave, { from: current.name, to: target.name }), t.wsDeleteSessions, t.pwMoveUndo],
       confirm: t.pwMoveConfirm, cancel: t.wsCancel,
+    } : {
+      title: fill(t.pwAddTitle, names),
+      lines: [fill(t.pwAddShare, names), t.wsDeleteSessions, t.pwAddUndo],
+      confirm: t.wsAdd, cancel: t.wsCancel,
     })) return;
     if (busy) return;
     busy = true;
