@@ -658,7 +658,8 @@ export const createConfigEditing = ({ page, changed, find }: {
       // A setting with a value for each model has a field for its default also where the file sets
       // none, as in the dashboard. A setting that takes values for single models only has no other.
       for (const rule of data()!.permitted) {
-        if (!rule.map || !has(rule.key)) continue;
+        // While a typed value for all models is kept, its field is the only one of this name.
+        if (!rule.map || !has(rule.key) || draft(rule.key.split('.')) !== undefined) continue;
         const plain = list.find((row) => row.key === rule.key);
         // One value for all models has its own field, which is then the field of the default.
         if ((plain && plain.show !== 'unset') || (rule.map !== 'map' && !list.some((row) => row.key.startsWith(`${rule.key}.`)))) continue;

@@ -894,12 +894,15 @@ describe('config editing: the values for single models', () => {
       await view.go('context');
       assert.equal(view.input(key)!.value, all, key);
       assert.equal(box(view).findAll((element) => element === view.input(key)).length, 0, key);
+      // Two rows of the same name would not say which one holds the value.
+      assert.equal(view.input(`${key}.default`), undefined, key);
       assert.match(view.text(), /now has a value for each model here, so this text is not sent/, key);
       assert.equal(await view.changes(), null, key);
       assert.equal(view.flag('config-discard', 'aria-disabled'), null, key);
       await view.press('config-discard');
       await view.go('context');
       assert.doesNotMatch(view.text(), /so this text is not sent/, key);
+      assert.ok(view.input(`${key}.default`), key);
     }
   });
 
