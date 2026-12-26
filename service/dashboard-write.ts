@@ -235,8 +235,10 @@ export const runDataWrite = async <Input>(
     checkSchema(database, write.tables);
     const { statements, check } = statementsOf(database);
     const entries = synchronous(write.entries(statements, input, context));
+    // A row that is gone has changed. `touches` can then rely on the rows of the entries.
+    if (entries.some(({ row }) => row === undefined)) throw new WriteRefused('changed');
     checkManaged(database, synchronous(write.touches(statements, input, context)));
-    if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent))) throw new WriteRefused('changed');
+    if (!entries.every(({ row, version, sent }) => version.matches(row!, sent))) throw new WriteRefused('changed');
     synchronous(write.text(statements, input, context)).forEach(checkText);
     const kept = synchronous(write.recovery(statements, input, context)).filter((part) => part.rows.length);
     if (kept.length) {

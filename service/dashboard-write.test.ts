@@ -111,6 +111,16 @@ describe('a refused write leaves every byte as it was', () => {
     await refused(store, 409, 'changed', () => write('entry-mark', { id: 2, version: version(store) }));
   });
 
+  test('when the entry is gone, before the write looks for the projects that it touches', async () => {
+    const store = await createWriteStore();
+    const strict: DataWrite<{ id: number; version: string }> = {
+      ...markWrite,
+      touches: (database, input) => ({ projects: [String(database.get('SELECT project_path FROM entries WHERE id = ?', input.id)!.project_path)] }),
+    };
+    const { write } = await service(store, { writes: { 'entry-mark': strict } });
+    await refused(store, 409, 'changed', () => write('entry-mark', { id: 9, version: version(store) }));
+  });
+
   test('on a schema that was not tested', async () => {
     for (const schema of [94, 96]) {
       const store = await createWriteStore(schema);

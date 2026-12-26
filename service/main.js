@@ -7908,8 +7908,10 @@ var runDataWrite = async ({ name, write, input, paths, recovery }) => {
     checkSchema(database, write.tables);
     const { statements, check } = statementsOf(database);
     const entries = synchronous(write.entries(statements, input, context));
+    if (entries.some(({ row }) => row === undefined))
+      throw new WriteRefused("changed");
     checkManaged(database, synchronous(write.touches(statements, input, context)));
-    if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent)))
+    if (!entries.every(({ row, version, sent }) => version.matches(row, sent)))
       throw new WriteRefused("changed");
     synchronous(write.text(statements, input, context)).forEach(checkText);
     const kept = synchronous(write.recovery(statements, input, context)).filter((part) => part.rows.length);
