@@ -1,0 +1,203 @@
+// The edit controls of the User Directives view, on the fake DOM.
+import assert from 'node:assert/strict';
+import { describe, mock, test } from 'node:test';
+import { copy } from '../dashboard/copy.js';
+import { directivesView } from '../dashboard/controller-directives.js';
+import type { Page } from '../dashboard/view.js';
+import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+import type { FakeElement } from './fake-dom.js';
+
+const memory = (id: number, over: object = {}) => ({
+  id, content: `memory ${id}`, status: 'active', promotedAt: null, sourceCandidateIds: [] as number[], createdAt: null, updatedAt: null,
+  version: `v${id}`, editable: true, ...over,
+});
+const candidate = { id: 21, content: 'candidate 21', sessionId: 'ses_a', compartmentStart: 1, compartmentEnd: 2, createdAt: null, version: 'c21' };
+
+const open = async ({ editing = true, memories = [memory(1), memory(2, { status: 'dismissed' }), memory(3, { editable: false })] as object[] } = {}) => {
+  const state = { memories, candidates: [candidate] as object[], editing };
+  let page!: Page;
+  const view = await openView((created) => {
+    page = created;
+    return directivesView(created);
+  }, ({ path }: Ask) => path === '/dashboard/editing' ? { ...envelope, editing: state.editing, copies: 0 }
+    : { ...envelope, active: 2, dismissed: 1, candidateTotal: state.candidates.length, truncated: false, memories: state.memories, candidates: state.candidates });
+  const inDialog = (key: string): FakeElement | undefined => (document.body as unknown as FakeElement).find((element) => element.getAttribute('data-focus') === key);
+  const answer = async (key: 'confirm-yes' | 'confirm-no') => {
+    inDialog(key)!.emit('click');
+    await settle();
+  };
+  const dialogText = () => (document.body as unknown as FakeElement).find((element) => element.getAttribute('role') === 'dialog')?.text ?? '';
+  const type = (key: string, text: string) => {
+    const field = view.byFocus(`text:${key}`)!;
+    field.value = text;
+    field.emit('input');
+  };
+  const writes = () => view.posted.map((post) => ({ name: post.path.replace('/dashboard/write/', ''), body: JSON.parse(post.body) }));
+  const buttons = () => view.byTag('button').map((button) => button.getAttribute('data-focus')).filter((key) => !key?.startsWith('directive-filter'));
+  return { ...view, state, page, answer, dialogText, type, writes, buttons };
+};
+
+describe('directive controls', () => {
+  test('are not there while editing is off', async () => {
+    const view = await open({ editing: false });
+    assert.deepEqual(view.buttons(), []);
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('stand on each card as in the dashboard', async () => {
+    const view = await open();
+    assert.deepEqual(view.buttons(), [
+      'edit:directive:1', 'dismiss:1', 'delete:directive:1',
+      'edit:directive:2', 'restore:2', 'delete:directive:2',
+      'edit:directive:3', 'dismiss:3', 'delete:directive:3',
+      'promote:21', 'delete:candidate:21',
+    ]);
+    assert.equal(view.byFocus('edit:directive:3')!.getAttribute('aria-disabled'), 'true', 'a hidden text cannot be edited');
+    await view.click('edit:directive:3');
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+});
+
+describe('editing a directive', () => {
+  test('saves the trimmed text with the version of the entry, then reads again', async () => {
+    const view = await open();
+    await view.click('edit:directive:1');
+    assert.equal(view.byFocus('text:directive:1')!.value, 'memory 1');
+    assert.ok(view.text().includes(copy.en.directiveEditEffect));
+    view.type('directive:1', '  better text ');
+    view.asked();
+    await view.click('save:directive:1');
+    assert.deepEqual(view.writes(), [{ name: 'directive-edit', body: { id: 1, version: 'v1', content: 'better text' } }]);
+    assert.ok(view.asked().some((ask) => ask.path === '/dashboard/directives'));
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('keeps the typed text and says why when the write is refused or its result unknown', async () => {
+    for (const [status, body, message] of [
+      [409, '{"error":"changed"}', copy.en.write_changed],
+      [503, '{"error":"busy"}', copy.en.write_busy],
+      [403, '{"error":"editing-off"}', copy.en['write_editing-off']],
+      [500, '', copy.en.write_unknown],
+    ] as const) {
+      const view = await open();
+      view.writing.reply = { status, body };
+      await view.click('edit:directive:1');
+      view.type('directive:1', 'typed');
+      view.asked();
+      await view.click('save:directive:1');
+      assert.equal(view.byFocus('text:directive:1')!.value, 'typed', message);
+      assert.ok(view.text().includes(message), message);
+      assert.ok(view.asked().some((ask) => ask.path === '/dashboard/directives'), 'the page reads again');
+    }
+  });
+
+  test('shows the stored text of a changed entry, and then saves against what it shows', async () => {
+    const view = await open();
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'typed');
+    view.state.memories = [memory(1, { content: 'changed elsewhere', version: 'v1b' })];
+    await view.click('save:directive:1');
+    assert.ok(view.text().includes('changed elsewhere'));
+    view.writing.reply = { status: 200, body: '{"done":true}' };
+    await view.click('save:directive:1');
+    assert.equal(view.writes().at(-1)!.body.version, 'v1b');
+  });
+
+  test('keeps the typed text of an entry that is gone, until it is cancelled', async () => {
+    const view = await open();
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'typed');
+    view.state.memories = [];
+    await view.click('save:directive:1');
+    assert.equal(view.byFocus('text:directive:1')!.value, 'typed');
+    assert.equal(view.byFocus('save:directive:1'), undefined);
+    await view.click('cancel:directive:1');
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('sends one write for two clicks, and nothing for an empty text', async () => {
+    const view = await open();
+    await view.click('edit:directive:1');
+    view.type('directive:1', ' \n ');
+    await view.click('save:directive:1');
+    assert.deepEqual(view.writes(), []);
+    assert.ok(view.text().includes(copy.en.directiveEmpty));
+    view.type('directive:1', 'typed');
+    view.byFocus('save:directive:1')!.emit('click');
+    view.byFocus('save:directive:1')!.emit('click');
+    await settle();
+    assert.equal(view.writes().length, 1);
+  });
+
+  test('keeps an open text while the view is left and drawn again, and Cancel writes nothing', async () => {
+    const view = await open();
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'typed');
+    assert.equal(view.page.drafts.get('directive:1'), 'typed');
+    view.view.render();
+    assert.equal(view.byFocus('text:directive:1')!.value, 'typed');
+    await view.click('cancel:directive:1');
+    assert.equal(view.page.drafts.get('directive:1'), undefined);
+    assert.deepEqual(view.writes(), []);
+  });
+});
+
+describe('the confirmations of a directive', () => {
+  test('ask for a second click to dismiss, restore and promote, and say what follows', async () => {
+    for (const [key, name, body, effect] of [
+      ['dismiss:1', 'directive-dismiss', { id: 1, version: 'v1' }, copy.en.directiveDismissEffect],
+      ['restore:2', 'directive-restore', { id: 2, version: 'v2' }, copy.en.directiveRestoreEffect],
+      ['promote:21', 'candidate-promote', { id: 21, version: 'c21' }, copy.en.candidatePromoteEffect],
+    ] as const) {
+      const view = await open();
+      await view.click(key);
+      assert.deepEqual(view.writes(), []);
+      assert.equal(view.byFocus(key)!.textContent, copy.en.confirmAgain);
+      assert.ok(view.text().includes(effect), effect);
+      await view.click(key);
+      assert.deepEqual(view.writes(), [{ name, body }]);
+      assert.equal(view.text().includes(effect), false);
+    }
+  });
+
+  test('forget the first click after 3 seconds', async () => {
+    const view = await open();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      view.byFocus('dismiss:1')!.emit('click');
+      mock.timers.tick(3_000);
+      assert.equal(view.byFocus('dismiss:1')!.textContent, copy.en.directiveDismiss);
+      assert.equal(view.text().includes(copy.en.directiveDismissEffect), false);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test('ask in a dialog before a delete, and send nothing on Cancel', async () => {
+    for (const [key, name, body, effect] of [
+      ['delete:directive:1', 'directive-delete', { id: 1, version: 'v1' }, copy.en.directiveDeleteEffect],
+      ['delete:candidate:21', 'candidate-delete', { id: 21, version: 'c21' }, copy.en.candidateDeleteEffect],
+    ] as const) {
+      const view = await open();
+      await view.click(key);
+      assert.ok(view.dialogText().includes(effect), effect);
+      assert.ok(view.dialogText().includes(copy.en.directiveNoUndo));
+      await view.answer('confirm-no');
+      assert.deepEqual(view.writes(), []);
+      await view.click(key);
+      await view.answer('confirm-yes');
+      assert.deepEqual(view.writes(), [{ name, body }]);
+    }
+  });
+
+  test('show a refusal of an entry that is gone at the top of the view', async () => {
+    const view = await open();
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await view.click('delete:directive:1');
+    view.state.memories = [];
+    await view.answer('confirm-yes');
+    assert.ok(view.text().includes(copy.en.write_changed));
+  });
+});

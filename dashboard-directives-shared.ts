@@ -10,6 +10,10 @@ const directiveSchema = z.object({
   sourceCandidateIds: z.array(z.number()),
   createdAt: text,
   updatedAt: text,
+  /** The token that a write of this entry sends back. */
+  version: z.optional(z.string()),
+  /** False when a part of the stored text is hidden, so the page cannot save over it. */
+  editable: z.optional(z.boolean()),
 });
 export type Directive = z.infer<typeof directiveSchema>;
 
@@ -20,6 +24,7 @@ const candidateSchema = z.object({
   compartmentStart: count,
   compartmentEnd: count,
   createdAt: text,
+  version: z.optional(z.string()),
 });
 export type DirectiveCandidate = z.infer<typeof candidateSchema>;
 

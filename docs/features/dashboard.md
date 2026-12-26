@@ -1,6 +1,6 @@
 # Dashboard pages
 
-The extension has a full-screen page with views of Magic Context data. It opens from **Magic Context** under the sidebar's extension pages, and on a phone from the sessions list's More menu. The page has no control that changes Magic Context or OpenCode data yet, and it adds no permission; [Editing](editing.md) describes the protection that such controls will use and the **Allow editing** setting. The only thing it stores is the Cache view's [**Show unmanaged** choice](#cache). The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
+The extension has a full-screen page with views of Magic Context data. It opens from **Magic Context** under the sidebar's extension pages, and on a phone from the sessions list's More menu. The page changes Magic Context data only with the controls of [User directives](#user-directives) and it adds no permission; [Editing](editing.md) describes the protection that they use and the **Allow editing** setting, which is off by default. The only thing it stores is the Cache view's [**Show unmanaged** choice](#cache). The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
 
 ## Page frame
 
@@ -180,9 +180,24 @@ The page looks like the **User Memories** page of the Magic Context dashboard v0
 
 A memory card shows its number, the full text, its status, when it was promoted, its source candidate IDs, and its age. A candidate card shows its number, the full text, the first eight characters of its session ID with the whole ID in the tooltip, its compartment range, and its age.
 
+With **Allow editing** on, the cards have the controls of the dashboard, under the same conditions: **Edit**, **Dismiss** (active) or **Restore** (dismissed), and **Delete** on a memory; **Promote** and **Delete** on a candidate. With editing off there are none. [Editing](editing.md#user-directives) says what each one writes.
+
+| Control | Confirmation | Effect on a running session |
+|---|---|---|
+| Edit, then Save | Save | Keeps the old text and also gets the new one, if it fits. |
+| Dismiss | second click | Keeps the memory until its context is rebuilt. |
+| Restore | second click | Gets the memory as an addition. |
+| Delete | dialog | Keeps the memory until its context is rebuilt. |
+| Promote | second click | Gets the new memory as an addition. |
+| Delete a candidate | dialog | None. |
+
 Differences from the dashboard:
 
-- The page does not edit, so there is no Edit, Dismiss, Restore, Delete, or Promote.
+- The controls need **Allow editing**.
+- **Delete** asks in a dialog; the dashboard asks for a second click. **Dismiss**, **Restore**, and **Promote** ask for a second click; the dashboard acts at once.
+- A memory with a hidden part cannot be edited.
+- A write is refused when the entry changed after it was read. The typed text stays, the card shows the text that is stored now, and the next **Save** replaces that one.
+- **Promote** also stores which session and compartments the candidate came from, as the plugin does.
 - The counts at the top stay the totals of all directives when the picker filters the list.
 - Credentials are hidden in the texts.
 

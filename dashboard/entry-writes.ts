@@ -1,0 +1,161 @@
+// The edit controls of one entry, for User Directives and the notes of a session: the open text of an
+// edit, the two confirmations, and the message of a write that did not happen.
+import type { Locale } from '../command-view.js';
+import { confirmDialog, secondClickButton } from './confirm.js';
+import { copy } from './copy.js';
+import { append, button, node } from './dom.js';
+import { writeMessage, type WriteResult } from './editing.js';
+import type { Page } from './view.js';
+
+/** `version` is the one of the entry when the edit started. `text` is what the field holds. */
+type Open = { version: string; original: string; text: string; field: HTMLTextAreaElement | null };
+/** `empty`: the field was empty, so nothing was sent. */
+type Outcome = WriteResult | 'empty';
+type State = { open: Map<string, Open>; outcomes: Map<string, Outcome>; busy: Set<string> };
+
+// Kept for the life of the page, so that an open text is there again when its view is.
+const states = new WeakMap<Page, State>();
+const stateOf = (page: Page): State => {
+  let state = states.get(page);
+  if (!state) states.set(page, state = { open: new Map(), outcomes: new Map(), busy: new Set() });
+  return state;
+};
+
+/** How long `secondClickButton` waits for the second click. */
+const ARMED_MS = 3_000;
+
+export type EditorLabels = { field: string; save: string; empty: string; stored: string; gone: string; effect: string };
+
+export type EntryWrites = ReturnType<typeof createEntryWrites>;
+
+/** `reread` reads again what the view shows, after every write. */
+export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) => {
+  const state = stateOf(page);
+  const t = () => copy[page.locale()];
+
+  const close = (key: string): void => {
+    state.open.delete(key);
+    state.outcomes.delete(key);
+    page.drafts.clear(key);
+  };
+
+  /** Sends one write for an entry. A second click while it runs sends nothing. */
+  const send = async (key: string, name: string, body: object): Promise<void> => {
+    if (state.busy.has(key)) return;
+    state.busy.add(key);
+    state.outcomes.delete(key);
+    page.render();
+    const result = await page.editing.write(name, body);
+    // The entry stays as it is on screen until it was read again.
+    await reread();
+    state.busy.delete(key);
+    if (result.kind === 'done') close(key);
+    else state.outcomes.set(key, result);
+    page.render();
+  };
+
+  const messageText = (key: string, empty: string, locale: Locale): string | null => {
+    const outcome = state.outcomes.get(key);
+    if (!outcome) return null;
+    return outcome === 'empty' ? empty : writeMessage(outcome, locale);
+  };
+
+  const alert = (text: string | null): HTMLElement | null => {
+    if (!text) return null;
+    const element = node('p', 'mc-write-message', text);
+    element.setAttribute('role', 'alert');
+    return element;
+  };
+
+  const markBusy = (key: string, element: HTMLElement): HTMLElement => {
+    if (state.busy.has(key)) element.setAttribute('aria-disabled', 'true');
+    return element;
+  };
+
+  return {
+    busy: (key: string): boolean => state.busy.has(key),
+    /** For a view that is left: an open text stays, a message does not. */
+    leave: (prefix: string): void => {
+      for (const key of [...state.outcomes.keys()]) if (key.startsWith(prefix) && !state.open.has(key)) state.outcomes.delete(key);
+    },
+    isOpen: (key: string): boolean => state.open.has(key),
+    /** Why the last write of an entry did not happen. */
+    message: (key: string): HTMLElement | null => alert(messageText(key, '', page.locale())),
+    /** The keys with an open text or a message whose entry is not in `listed`. */
+    orphans: (prefix: string, listed: ReadonlySet<string>): string[] =>
+      [...new Set([...state.open.keys(), ...state.outcomes.keys()])].filter((key) => key.startsWith(prefix) && !listed.has(key)),
+
+    edit: (key: string, version: string, text: string): void => {
+      state.outcomes.delete(key);
+      state.open.set(key, { version, original: text, text, field: null });
+      page.render();
+      state.open.get(key)?.field?.focus();
+    },
+
+    /**
+     * The field of an open text with its buttons. `entry` is what the entry is now, or null when it
+     * is no longer listed. `save` sends the text; the version is the one of what is on screen.
+     */
+    editor: (key: string, entry: { version: string; content: string } | null, labels: EditorLabels, save: (text: string, version: string) => { name: string; body: object } | null): { field: HTMLElement[]; actions: HTMLElement } => {
+      const open = state.open.get(key)!;
+      if (!open.field) {
+        const field = document.createElement('textarea');
+        field.className = 'code-editor';
+        field.value = open.text;
+        field.setAttribute('data-focus', `text:${key}`);
+        field.addEventListener('input', () => {
+          open.text = field.value;
+          if (open.text === open.original) page.drafts.clear(key);
+          else page.drafts.set(key, open.text);
+        });
+        open.field = field;
+      }
+      open.field.setAttribute('aria-label', labels.field);
+      const changed = entry !== null && entry.version !== open.version && !state.busy.has(key);
+      const field = [
+        ...entry ? [] : [node('p', 'mc-hint', labels.gone)],
+        ...changed ? [node('p', 'mc-hint', labels.stored), node('div', 'mc-stored', entry.content)] : [],
+        open.field,
+      ];
+      const saveButton = entry && markBusy(key, button('btn primary sm', labels.save, `save:${key}`, () => {
+        if (state.busy.has(key)) return;
+        const write = save(open.text, entry.version);
+        if (!write) {
+          state.outcomes.set(key, 'empty');
+          return page.render();
+        }
+        void send(key, write.name, write.body);
+      }));
+      const cancel = markBusy(key, button('btn sm', t().dialogCancel, `cancel:${key}`, () => {
+        if (state.busy.has(key)) return;
+        close(key);
+        page.render();
+      }));
+      const effect = entry ? node('p', 'mc-hint', labels.effect) : null;
+      const actions = append(node('div', 'mc-write-actions'), saveButton, cancel, effect, alert(messageText(key, labels.empty, page.locale())));
+      return { field, actions };
+    },
+
+    /** A second click within 3 seconds acts. The hint says what follows while the first one waits. */
+    twice: (key: string, { className, label, focusKey, hint, name, body }: { className: string; label: string; focusKey: string; hint: string; name: string; body: object }): HTMLElement[] => {
+      const note = node('p', 'mc-hint');
+      note.setAttribute('role', 'status');
+      const again = t().confirmAgain;
+      const control = secondClickButton({ className, label, again, focusKey, run: () => send(key, name, body) });
+      // Runs after the handler of the button, which has changed its text.
+      control.addEventListener('click', () => {
+        const armed = control.textContent === again;
+        note.textContent = armed ? hint : '';
+        if (armed) setTimeout(() => { if (control.textContent !== again) note.textContent = ''; }, ARMED_MS);
+      });
+      return [markBusy(key, control), note];
+    },
+
+    /** A dialog names the action and says what follows. */
+    ask: (key: string, { className, label, focusKey, title, lines, name, body }: { className: string; label: string; focusKey: string; title: string; lines: string[]; name: string; body: object }): HTMLElement =>
+      markBusy(key, button(className, label, focusKey, () => {
+        if (state.busy.has(key)) return;
+        void confirmDialog({ title, lines, confirm: label, cancel: t().dialogCancel }).then((yes) => { if (yes) void send(key, name, body); });
+      })),
+  };
+};

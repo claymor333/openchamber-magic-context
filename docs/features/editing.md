@@ -1,6 +1,6 @@
 # Editing
 
-The protection for every change that the [dashboard pages](dashboard.md) make. It is the only way a page can write. No page has an edit control yet, so this version writes nothing to Magic Context or OpenCode data.
+The protection for every change that the [dashboard pages](dashboard.md) make. It is the only way a page can write. Only the controls that are listed here write, and only while **Allow editing** is on.
 
 ## Allow editing
 
@@ -62,6 +62,20 @@ When no answer comes, or one that says nothing, the page says that the result is
 - A write goes ahead of the reads that wait, and it is not dropped when the user leaves the view.
 - After a write, `reloadFresh` of a resource reads once more when a read that may be older is still open. A list in pages reads its first pages again. If the user left the view meanwhile, the read is dropped and the list is forgotten.
 - A failed read of the setting shows no edit controls and marks no view as old.
+
+## User directives
+
+The controls of the [User Directives](dashboard.md#user-directives) page. The statements are the ones of dashboard v0.21.7. Each takes the number of the entry and the version that the page read; the version covers the text and the status of a memory, and the text, session, and compartment range of a candidate. A memory is global, so no managed project refuses these writes.
+
+| Write | What it changes | Recovery copy |
+|---|---|---|
+| `directive-edit` | The trimmed text and the update time. An empty text is refused, and so is a text with a hidden part. | the old row |
+| `directive-dismiss`, `directive-restore` | The status, only from active or from dismissed, and the update time. | none: the other one takes it back |
+| `directive-delete` | Removes the row. | the old row |
+| `candidate-promote` | Adds an active memory with the text of the candidate, its ID, and its provenance, and removes the candidate. | the candidate |
+| `candidate-delete` | Removes the candidate. | the candidate |
+
+All but `candidate-delete` raise the version of the global user profile (`__global__` in `project_state`), which tells running sessions that the profile changed.
 
 ## Recovery copies
 

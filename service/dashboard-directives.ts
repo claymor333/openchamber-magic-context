@@ -5,6 +5,11 @@ import type { DashboardStatus, Directive, DirectiveCandidate, Directives } from 
 import { readFrom } from './dashboard-db.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
+import { entryVersion } from './write-version.js';
+
+/** The stored fields that the page shows and that a write changes or copies. */
+export const directiveVersion = entryVersion('directive', ['id', 'content', 'status']);
+export const candidateVersion = entryVersion('candidate', ['id', 'content', 'session_id', 'source_compartment_start', 'source_compartment_end']);
 
 const MAX_ITEMS = 500;
 // The host drops an answer over 8,000,000 bytes. Whole entries are left out before that.
@@ -56,6 +61,8 @@ export const readDirectives = async (databasePath: string, now = () => new Date(
         sourceCandidateIds: idList(row.source_candidate_ids),
         createdAt: timestamp(row.created_at),
         updatedAt: timestamp(row.updated_at),
+        version: directiveVersion.of(row),
+        editable: redactSecretText(stringValue(row.content) ?? '') === (stringValue(row.content) ?? ''),
       }))
       .filter(fits);
 
@@ -73,6 +80,7 @@ export const readDirectives = async (databasePath: string, now = () => new Date(
           compartmentStart: finiteNumber(row.source_compartment_start),
           compartmentEnd: finiteNumber(row.source_compartment_end),
           createdAt: timestamp(row.created_at),
+          version: candidateVersion.of(row),
         }))
         .filter(fits);
     }

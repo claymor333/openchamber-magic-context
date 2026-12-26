@@ -377,6 +377,13 @@ function optionalKeys(shape) {
     return shape[k]._zod.optin !== undefined && shape[k]._zod.optout === "optional";
   });
 }
+var NUMBER_FORMAT_RANGES = /* @__PURE__ */ (() => ({
+  safeint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
+  int32: [-2147483648, 2147483647],
+  uint32: [0, 4294967295],
+  float32: [-340282346638528860000000000000000000000, 340282346638528860000000000000000000000],
+  float64: [-Number.MAX_VALUE, Number.MAX_VALUE]
+}))();
 function aborted(x, startIndex = 0) {
   if (x.aborted === true)
     return true;
@@ -458,6 +465,18 @@ function getLengthableOrigin(input) {
   if (typeof input === "string")
     return "string";
   return "unknown";
+}
+function issue(...args) {
+  const [iss, input, inst] = args;
+  if (typeof iss === "string") {
+    return {
+      message: iss,
+      code: "custom",
+      input,
+      inst
+    };
+  }
+  return { ...iss };
 }
 function members(proto, table) {
   for (const key in table) {
@@ -795,6 +814,77 @@ var _whenHasLength = (payload) => {
   const val = payload.value;
   return !nullish(val) && val.length !== undefined;
 };
+var $ZodCheckNumberFormat = /* @__PURE__ */ $constructor("$ZodCheckNumberFormat", (inst, def) => {
+  $ZodCheck.init(inst, def);
+  def.format = def.format || "float64";
+  const isInt = def.format?.includes("int");
+  const origin = isInt ? "int" : "number";
+  const [minimum, maximum] = NUMBER_FORMAT_RANGES[def.format];
+  inst._zod.check = (payload) => {
+    const input = payload.value;
+    if (isInt) {
+      if (!Number.isInteger(input)) {
+        payload.issues.push({
+          expected: origin,
+          format: def.format,
+          code: "invalid_type",
+          continue: false,
+          input,
+          inst
+        });
+        return;
+      }
+      if (!Number.isSafeInteger(input)) {
+        if (input > 0) {
+          payload.issues.push({
+            input,
+            code: "too_big",
+            maximum: Number.MAX_SAFE_INTEGER,
+            note: "Integers must be within the safe integer range.",
+            inst,
+            origin,
+            inclusive: true,
+            continue: !def.abort
+          });
+        } else {
+          payload.issues.push({
+            input,
+            code: "too_small",
+            minimum: Number.MIN_SAFE_INTEGER,
+            note: "Integers must be within the safe integer range.",
+            inst,
+            origin,
+            inclusive: true,
+            continue: !def.abort
+          });
+        }
+        return;
+      }
+    }
+    if (input < minimum) {
+      payload.issues.push({
+        origin: "number",
+        input,
+        code: "too_small",
+        minimum,
+        inclusive: true,
+        inst,
+        continue: !def.abort
+      });
+    }
+    if (input > maximum) {
+      payload.issues.push({
+        origin: "number",
+        input,
+        code: "too_big",
+        maximum,
+        inclusive: true,
+        inst,
+        continue: !def.abort
+      });
+    }
+  };
+});
 var $ZodCheckMinLength = /* @__PURE__ */ $constructor("$ZodCheckMinLength", (inst, def) => {
   var _a;
   $ZodCheck.init(inst, def);
@@ -1001,6 +1091,10 @@ var $ZodNumber = /* @__PURE__ */ $constructor("$ZodNumber", (inst, def) => {
     });
     return payload;
   };
+});
+var $ZodNumberFormat = /* @__PURE__ */ $constructor("$ZodNumberFormat", (inst, def) => {
+  $ZodCheckNumberFormat.init(inst, def);
+  $ZodNumber.init(inst, def);
 });
 var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
   $ZodType.init(inst, def);
@@ -1401,6 +1495,36 @@ var $ZodNullable = /* @__PURE__ */ $constructor("$ZodNullable", (inst, def) => {
     return def.innerType._zod.run(payload, ctx);
   };
 });
+var $ZodCustom = /* @__PURE__ */ $constructor("$ZodCustom", (inst, def) => {
+  $ZodCheck.init(inst, def);
+  $ZodType.init(inst, def);
+  inst._zod.parse = (payload, _) => {
+    return payload;
+  };
+  inst._zod.check = (payload) => {
+    const input = payload.value;
+    const r = def.fn(input);
+    if (r instanceof Promise) {
+      return r.then((r) => handleRefineResult(r, payload, input, inst));
+    }
+    handleRefineResult(r, payload, input, inst);
+    return;
+  };
+});
+function handleRefineResult(result, payload, input, inst) {
+  if (!result) {
+    const _iss = {
+      code: "custom",
+      input,
+      inst,
+      path: [...inst._zod.def.path ?? []],
+      continue: !inst._zod.def.abort
+    };
+    if (inst._zod.def.params)
+      _iss.params = inst._zod.def.params;
+    payload.issues.push(issue(_iss));
+  }
+}
 
 // node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
@@ -1413,6 +1537,15 @@ function _string(Class, params) {
 }
 function _number(Class, params) {
   return new Class(snapshotChecks({ type: "number", checks: [], ...normalizeParams(params) }));
+}
+function _int(Class, params) {
+  return new Class({
+    type: "number",
+    check: "number_format",
+    abort: false,
+    format: "safeint",
+    ...normalizeParams(params)
+  });
 }
 function _boolean(Class, params) {
   return new Class({
@@ -1447,6 +1580,15 @@ function _overwrite(tx) {
 }
 function _trim() {
   return _overwrite((input) => input.trim());
+}
+function _refine(Class, fn, _params) {
+  const schema = new Class({
+    type: "custom",
+    check: "custom",
+    fn,
+    ...normalizeParams(_params)
+  });
+  return schema;
 }
 // node_modules/zod/v4/mini/schemas.js
 var ZodMiniType = /* @__PURE__ */ $constructor("ZodMiniType", (inst, def) => {
@@ -1511,6 +1653,13 @@ var ZodMiniNumber = /* @__PURE__ */ $constructor("ZodMiniNumber", (inst, def) =>
 });
 function number2(params) {
   return _number(ZodMiniNumber, params);
+}
+var ZodMiniNumberFormat = /* @__PURE__ */ $constructor("ZodMiniNumberFormat", (inst, def) => {
+  $ZodNumberFormat.init(inst, def);
+  ZodMiniNumber.init(inst, def);
+});
+function int(params) {
+  return _int(ZodMiniNumberFormat, params);
 }
 var ZodMiniBoolean = /* @__PURE__ */ $constructor("ZodMiniBoolean", (inst, def) => {
   $ZodBoolean.init(inst, def);
@@ -1609,6 +1758,13 @@ function nullable(innerType) {
     type: "nullable",
     innerType
   });
+}
+var ZodMiniCustom = /* @__PURE__ */ $constructor("ZodMiniCustom", (inst, def) => {
+  $ZodCustom.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function refine(fn, _params = {}) {
+  return _refine(ZodMiniCustom, fn, _params);
 }
 // service/config.ts
 import fs from "node:fs/promises";
@@ -4956,6 +5112,26 @@ var configRoutes = {
 
 // service/dashboard-directives.ts
 import { stat as stat3 } from "node:fs/promises";
+
+// service/write-version.ts
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+var serviceToken = process.env.OPENCHAMBER_SERVICE_TOKEN;
+var key = serviceToken ? createHmac("sha256", serviceToken).update("magic-context-version").digest() : randomBytes(32);
+var entryVersion = (kind, columns) => {
+  const of = (row) => createHmac("sha256", key).update(JSON.stringify([kind, ...columns.map((column) => row[column] ?? null)])).digest("base64url");
+  return {
+    of,
+    matches: (row, sent) => {
+      const expected = Buffer.from(of(row));
+      const given = Buffer.from(sent);
+      return given.length === expected.length && timingSafeEqual(given, expected);
+    }
+  };
+};
+
+// service/dashboard-directives.ts
+var directiveVersion = entryVersion("directive", ["id", "content", "status"]);
+var candidateVersion = entryVersion("candidate", ["id", "content", "session_id", "source_compartment_start", "source_compartment_end"]);
 var MAX_ITEMS = 500;
 var MAX_ENTRY_BYTES = 7500000;
 var counted = (database, table) => tableColumns(database, table).size ? finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count) : null;
@@ -4995,7 +5171,9 @@ var readDirectives = async (databasePath, now = () => new Date) => {
       promotedAt: timestamp(row.promoted_at),
       sourceCandidateIds: idList(row.source_candidate_ids),
       createdAt: timestamp(row.created_at),
-      updatedAt: timestamp(row.updated_at)
+      updatedAt: timestamp(row.updated_at),
+      version: directiveVersion.of(row),
+      editable: redactSecretText(stringValue(row.content) ?? "") === (stringValue(row.content) ?? "")
     })).filter(fits);
     const candidateColumns = tableColumns(database, "user_memory_candidates");
     let candidates = null;
@@ -5008,7 +5186,8 @@ var readDirectives = async (databasePath, now = () => new Date) => {
         sessionId: stringValue(row.session_id),
         compartmentStart: finiteNumber(row.source_compartment_start),
         compartmentEnd: finiteNumber(row.source_compartment_end),
-        createdAt: timestamp(row.created_at)
+        createdAt: timestamp(row.created_at),
+        version: candidateVersion.of(row)
       })).filter(fits);
     }
     const active = counts.get("active") ?? 0;
@@ -7509,7 +7688,7 @@ var dashboardRoute = (url, config, cache = directReads) => {
 };
 
 // service/server.ts
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import http from "node:http";
 
 // service/dashboard-editing.ts
@@ -7679,11 +7858,108 @@ var runDataWrite = async ({ name, write, input, paths, recovery }) => {
   copy?.done();
 };
 
+// service/dashboard-writes-directives.ts
+var sent = { id: int(), version: string2() };
+var sentBody = strictObject(sent);
+var editBody = strictObject({ ...sent, content: string2().check(refine((text) => text.trim() !== "")) });
+var MEMORY_COLUMNS = ["id", "content", "status", "promoted_at", "source_candidate_ids", "source_candidate_provenance", "created_at", "updated_at"];
+var CANDIDATE_COLUMNS = ["id", "content", "session_id", "source_compartment_start", "source_compartment_end", "created_at"];
+var PROFILE_COLUMNS = ["project_path", "project_memory_epoch", "project_user_profile_version", "updated_at"];
+var bumpProfile = (database, now) => {
+  database.run(`INSERT INTO project_state (project_path, project_memory_epoch, project_user_profile_version, updated_at)
+    VALUES ('__global__', 0, 1, ?)
+    ON CONFLICT(project_path) DO UPDATE SET
+      project_user_profile_version = project_user_profile_version + 1,
+      updated_at = excluded.updated_at`, now);
+};
+var directive = (database, id, status) => status ? database.get("SELECT * FROM user_memories WHERE id = ? AND status = ?", id, status) : database.get("SELECT * FROM user_memories WHERE id = ?", id);
+var candidate = (database, id) => database.get("SELECT * FROM user_memory_candidates WHERE id = ?", id);
+var global = { touches: () => ({ projects: [] }) };
+var noText = { text: () => [] };
+var statusWrite = (from, to) => ({
+  body: sentBody,
+  tables: { user_memories: MEMORY_COLUMNS, project_state: PROFILE_COLUMNS },
+  entries: (database, input) => [{ row: directive(database, input.id, from), version: directiveVersion, sent: input.version }],
+  ...global,
+  ...noText,
+  recovery: () => [],
+  apply: (database, input, { now }) => {
+    database.run("UPDATE user_memories SET status = ?, updated_at = ? WHERE id = ?", to, now, input.id);
+    bumpProfile(database, now);
+  }
+});
+var edit = {
+  body: editBody,
+  tables: { user_memories: MEMORY_COLUMNS, project_state: PROFILE_COLUMNS },
+  entries: (database, input) => [{ row: directive(database, input.id), version: directiveVersion, sent: input.version }],
+  ...global,
+  text: (database, input) => [{ stored: String(directive(database, input.id).content), next: input.content.trim(), limit: Infinity }],
+  recovery: (database, input) => [{ table: "user_memories", rows: [directive(database, input.id)] }],
+  apply: (database, input, { now }) => {
+    database.run("UPDATE user_memories SET content = ?, updated_at = ? WHERE id = ?", input.content.trim(), now, input.id);
+    bumpProfile(database, now);
+  }
+};
+var remove = {
+  body: sentBody,
+  tables: { user_memories: MEMORY_COLUMNS, project_state: PROFILE_COLUMNS },
+  entries: (database, input) => [{ row: directive(database, input.id), version: directiveVersion, sent: input.version }],
+  ...global,
+  ...noText,
+  recovery: (database, input) => [{ table: "user_memories", rows: [directive(database, input.id)] }],
+  apply: (database, input, { now }) => {
+    database.run("DELETE FROM user_memories WHERE id = ?", input.id);
+    bumpProfile(database, now);
+  }
+};
+var promote = {
+  body: sentBody,
+  tables: { user_memories: MEMORY_COLUMNS, user_memory_candidates: CANDIDATE_COLUMNS, project_state: PROFILE_COLUMNS },
+  entries: (database, input) => [{ row: candidate(database, input.id), version: candidateVersion, sent: input.version }],
+  ...global,
+  ...noText,
+  recovery: (database, input) => [{ table: "user_memory_candidates", rows: [candidate(database, input.id)] }],
+  apply: (database, input, { now }) => {
+    const source = candidate(database, input.id);
+    const provenance = JSON.stringify([{
+      candidate_id: input.id,
+      session_id: source.session_id,
+      source_compartment_start: source.source_compartment_start,
+      source_compartment_end: source.source_compartment_end
+    }]);
+    database.run(`INSERT INTO user_memories (content, status, promoted_at, source_candidate_ids, source_candidate_provenance, created_at, updated_at)
+      VALUES (?, 'active', ?, ?, ?, ?, ?)`, String(source.content), now, JSON.stringify([input.id]), provenance, now, now);
+    database.run("DELETE FROM user_memory_candidates WHERE id = ?", input.id);
+    bumpProfile(database, now);
+  }
+};
+var removeCandidate = {
+  body: sentBody,
+  tables: { user_memory_candidates: CANDIDATE_COLUMNS },
+  entries: (database, input) => [{ row: candidate(database, input.id), version: candidateVersion, sent: input.version }],
+  ...global,
+  ...noText,
+  recovery: (database, input) => [{ table: "user_memory_candidates", rows: [candidate(database, input.id)] }],
+  apply: (database, input) => {
+    database.run("DELETE FROM user_memory_candidates WHERE id = ?", input.id);
+  }
+};
+var directiveWrites = {
+  "directive-edit": edit,
+  "directive-dismiss": statusWrite("active", "dismissed"),
+  "directive-restore": statusWrite("dismissed", "active"),
+  "directive-delete": remove,
+  "candidate-promote": promote,
+  "candidate-delete": removeCandidate
+};
+
 // service/dashboard-writes.ts
-var dashboardWrites = {};
+var dashboardWrites = {
+  ...directiveWrites
+};
 
 // service/recovery.ts
-import { randomBytes } from "node:crypto";
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync, writeFileSync, chmodSync } from "node:fs";
 import fs7 from "node:fs/promises";
 import path10 from "node:path";
@@ -7708,7 +7984,7 @@ var sync = (file) => {
     closeSync(handle);
   }
 };
-var remove = (file) => {
+var remove2 = (file) => {
   try {
     unlinkSync(file);
   } catch {}
@@ -7719,25 +7995,25 @@ var createRecoveryStore = (dataDirectory) => ({
     const folder = rowFolder(dataDirectory);
     const time = new Date().toISOString();
     saved += 1;
-    const file = path10.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes(4).toString("hex")}.json`);
+    const file = path10.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes2(4).toString("hex")}.json`);
     const handle = openSync(file, "wx", 384);
     try {
       writeFileSync(handle, json({ action, time, kept }));
       fsyncSync(handle);
       sync(folder);
     } catch (error) {
-      remove(file);
+      remove2(file);
       throw error;
     } finally {
       closeSync(handle);
     }
     return {
-      discard: () => remove(file),
+      discard: () => remove2(file),
       done: () => {
         try {
           const copies = readdirSync(folder).filter((name) => COPY_NAME.test(name)).sort();
           for (const name of copies.slice(0, -KEPT_ACTIONS))
-            remove(path10.join(folder, name));
+            remove2(path10.join(folder, name));
         } catch {}
       }
     };
@@ -7954,7 +8230,7 @@ var createEditing = (config, options = {}) => {
 };
 
 // service/log-tail.ts
-import { createHash as createHash6, randomBytes as randomBytes2 } from "node:crypto";
+import { createHash as createHash6, randomBytes as randomBytes3 } from "node:crypto";
 import fs8 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES2 = 64 * 1024;
@@ -8296,7 +8572,7 @@ class MagicContextLogTailProvider {
       this.gapHistory.shift();
   }
   createCursor(sequence, now) {
-    const cursor = randomBytes2(18).toString("base64url");
+    const cursor = randomBytes3(18).toString("base64url");
     this.cursors.set(cursor, { sequence, gapVersion: this.gapVersion, createdAt: now });
     while (this.cursors.size > MAX_CURSORS) {
       const oldest = this.cursors.keys().next().value;
@@ -8343,7 +8619,7 @@ var isAuthorized = (header, token) => {
     return false;
   const supplied = Buffer.from(header.slice(7));
   const expected = Buffer.from(token);
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  return supplied.length === expected.length && timingSafeEqual2(supplied, expected);
 };
 var onlyQueryKeys = (url, allowed) => {
   for (const key of url.searchParams.keys()) {
