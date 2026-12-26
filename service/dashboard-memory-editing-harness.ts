@@ -54,8 +54,21 @@ export const openEditing = async ({ editing = true, memories = [memory(3, { cate
     element.emit('click');
     await settle();
   };
+  const focusedElement = () => (globalThis.document as unknown as { activeElement: FakeElement | null }).activeElement;
   return {
     ...view,
+    /** As a user presses it: it takes the focus, then hears the click. */
+    press: async (key: string) => {
+      view.byFocus(key)?.focus();
+      await view.click(key);
+    },
+    /** The focused control, or null when the focus is on none that the page shows. */
+    focused: () => {
+      const key = focusedElement()?.getAttribute('data-focus');
+      return key && view.byFocus(key) === focusedElement() ? key : null;
+    },
+    /** Whether any element, shown or not, holds this text. */
+    holds: (text: string) => view.root().findAll((element) => element.textContent.includes(text) || element.value.includes(text)).length > 0,
     stored,
     sent,
     dirty: () => dirty,

@@ -65,14 +65,20 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   const results = node('div', 'list-gap');
   /** The bar of the selection, over the list. */
   const actions = node('div', 'mcp-bulk');
+  /** Text that was typed for memories whose cards are not there. */
+  const drafts = node('div', 'mcp-drafts');
   /** Holds the panel of the opened memory. It is drawn apart from the list, so it keeps its scroll position. */
   const overlay = node('div');
   let opened: MemoryRecord | null = null;
   /** The version of the opened memory that a write replaced. A list may still hold it for a moment. */
   let replaced: string | null = null;
   let drawn = '';
+  /** The control of the panel that takes the focus once it is there. */
+  let wanted: string | null = null;
+  const focused = (): string => (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus') ?? '';
+  const at = (box: HTMLElement, key: string): HTMLElement | null => key ? box.querySelector?.<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`) ?? null : null;
   const mural = createMural(page, project.identity);
-  element.append(mural.element, filters, actions, results, overlay);
+  element.append(mural.element, filters, actions, drafts, results, overlay);
   const query = (): Record<string, string> => ({ project: project.identity, status, ...search ? { search } : {} });
   /** One list for each category on screen, each read on its own. */
   const lists = new Map<string, Paged<MemoryRecord, Memories>>();
@@ -138,6 +144,11 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   };
 
   const editing = createMemoryEditing(page, {
+    project: project.identity,
+    focus: (key) => {
+      wanted = key;
+      page.render();
+    },
     reload: () => {
       void closedLists.reload();
       void stats.reloadFresh();
@@ -147,6 +158,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     done: (id, version, changed) => {
       if (opened?.id !== id || opened.version !== version) return;
       if (!changed) return close();
+      wanted = changed.content === undefined ? 'memory-pick-category' : 'memory-edit';
       replaced = version;
       // Without a version until a list holds it anew, so nothing is changed against the old one.
       opened = { ...opened, ...changed, version: '' };
@@ -175,7 +187,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   };
   /** The part of the panel that scrolls. The backdrop is before it. */
   const sheet = () => overlay.children[0]?.children[1] as HTMLElement | undefined;
-  const renderPanel = (): void => {
+  const drawPanel = (): void => {
     if (opened) opened = latest(opened);
     const next = opened ? `${page.locale()} ${JSON.stringify([opened, editing.state()])}` : '';
     if (next === drawn) return;
@@ -188,9 +200,32 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     const drawnAgain = sheet();
     if (drawnAgain && scrolled) drawnAgain.scrollTop = scrolled;
   };
+  /** Draws the panel and keeps the focus on a control of it, not on the page. */
+  const renderPanel = (): void => {
+    const held = focused();
+    const inside = at(overlay, held) !== null;
+    drawPanel();
+    if (!opened) {
+      wanted = null;
+      return;
+    }
+    const rest = () => at(overlay, 'memory-close')?.focus({ preventScroll: true });
+    if (wanted) {
+      const now = focused();
+      // The user went to another control of the panel while the wanted one was not there.
+      if (now !== wanted && now !== 'memory-close' && at(overlay, now)) wanted = null;
+      else {
+        const target = at(overlay, wanted);
+        if (target) {
+          target.focus({ preventScroll: true });
+          wanted = null;
+        } else rest();
+      }
+    } else if (inside && !at(overlay, held)) rest();
+  };
   const open = (memory: MemoryRecord): void => {
     opened = memory;
-    replaced = null;
+    replaced = wanted = null;
     page.render();
     overlay.querySelector?.<HTMLElement>('[data-focus="memory-close"]')?.focus();
   };
@@ -199,12 +234,13 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     opened = null;
     editing.closed();
     page.render();
-    results.querySelector?.<HTMLElement>(`[data-focus="memory:${id}"]`)?.focus();
+    // Without its card, the search box is the place to go on from.
+    (at(results, `memory:${id}`) ?? searchInput).focus();
   };
   /** The search or the status changed, so the counts and every list are read again. */
   const filter = (): void => {
     opened = null;
-    editing.reset();
+    editing.filtered();
     stats.reset();
     forget();
     void stats.reload();
@@ -226,7 +262,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   categorySelect.addEventListener('change', () => {
     chosen = categorySelect.value;
     opened = null;
-    editing.reset();
+    editing.filtered();
     forget();
     ensure();
     page.render();
@@ -294,17 +330,25 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     render: () => {
       mural.render();
       renderFilters();
-      const held = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus') ?? '';
+      const held = focused();
+      const listed = () => [actions, drafts, results].some((box) => at(box, held) !== null);
+      const wasListed = listed();
       replaceKeepingFocus(results, ...content());
       const loaded = [...lists.values()].flatMap((list) => list.data?.items ?? []);
-      const bar = editing.bar(openLists().flatMap((list) => list.data?.items ?? []), new Map(loaded.map((memory) => [memory.id, memory])),
-        !stats.loading && [...lists.values()].every((list) => !list.loading));
+      const visible = openLists().flatMap((list) => list.data?.items ?? []);
+      const settled = !stats.loading && [...lists.values()].every((list) => !list.loading);
+      const bar = editing.bar(visible, new Map(loaded.map((memory) => [memory.id, memory])), settled);
       // The panel says why its own write was not made.
       const message = opened ? null : editing.message(null);
       replaceKeepingFocus(actions, ...bar ? [bar] : [], ...message ? [message] : []);
+      replaceKeepingFocus(drafts, ...editing.unsaved(new Set(visible.map((memory) => memory.id)), opened?.id ?? null,
+        settled && (stats.data !== null || stats.failure !== null)));
       // A Retry that worked is gone, so the heading of its category takes the focus.
-      if (held.startsWith(RETRY) && !results.querySelector?.(`[data-focus="${CSS.escape(held)}"]`)) {
-        results.querySelector?.<HTMLElement>(`[data-focus="${CSS.escape(`memory-category:${held.slice(RETRY.length)}`)}"]`)?.focus({ preventScroll: true });
+      if (held.startsWith(RETRY)) {
+        if (!at(results, held)) at(results, `memory-category:${held.slice(RETRY.length)}`)?.focus({ preventScroll: true });
+      } else if (wasListed && !listed()) {
+        // What had the focus is gone.
+        (at(actions, 'memory-select-all') ?? searchInput).focus({ preventScroll: true });
       }
       renderPanel();
     },
@@ -321,8 +365,9 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       categorySelect.value = '';
       results.replaceChildren();
       actions.replaceChildren();
+      drafts.replaceChildren();
       editing.reset();
-      opened = null;
+      opened = wanted = null;
       drawn = '';
       document.removeEventListener('keydown', escape);
       overlay.replaceChildren();

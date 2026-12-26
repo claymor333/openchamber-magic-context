@@ -21,6 +21,10 @@ const CATEGORIES = [
 /** A text that is not saved yet, with the version of the memory that the edit began with. */
 type Draft = { version: string; text: string };
 
+/** The memories of each project that have such a text. It outlives the tab, as the texts do. */
+const unsavedOf = new WeakMap<Page, Map<string, Set<number>>>();
+const draftKey = (id: number): string => `memory:${id}`;
+
 const NOTES = {
   active: ['memoryStatusNoteActive', 'memorySessionsRebuild'],
   permanent: ['memoryStatusNotePermanent', 'memorySessionsRebuild'],
@@ -57,7 +61,11 @@ export type PanelEditing = {
   actions: HTMLElement[];
 };
 
-export const createMemoryEditing = (page: Page, { reload, done }: {
+export const createMemoryEditing = (page: Page, { project, reload, done, focus }: {
+  /** The identity of the project of the tab. */
+  project: string;
+  /** Draws the page and then gives the panel's control of this key the focus, when it is there. */
+  focus: (key: string) => void;
   /** Reads again what a write may have changed. */
   reload: () => void;
   /**
@@ -72,10 +80,28 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
   let pickedCategory: string | null = null;
   /** The memory whose text is in the box. One with a draft is in the box too. */
   let editingText: number | null = null;
-  const draftKey = (id: number): string => `memory:${id}`;
+  const projects = unsavedOf.get(page) ?? new Map<string, Set<number>>();
+  unsavedOf.set(page, projects);
+  const unsaved = projects.get(project) ?? new Set<number>();
+  projects.set(project, unsaved);
+  /** The memories whose text is shown over the list, because no card of theirs is there. */
+  let hidden: number[] = [];
+  /** The memory whose panel was drawn last, to which its picks belong. */
+  let shown: number | null = null;
+  /** Counts the texts that were given up, so that a panel is drawn again after one. */
+  let dropped = 0;
   const draftOf = (id: number): Draft | null => {
     const text = page.drafts.get(draftKey(id));
     return text === undefined ? null : JSON.parse(text) as Draft;
+  };
+  const keepDraft = (id: number, draft: Draft): void => {
+    unsaved.add(id);
+    page.drafts.set(draftKey(id), JSON.stringify(draft));
+  };
+  const dropDraft = (id: number): void => {
+    dropped += 1;
+    unsaved.delete(id);
+    page.drafts.clear(draftKey(id));
   };
   /** Why the last write was not made. `id` is the memory of the panel that sent it, or null. */
   let failed: { id: number | null; result: WriteResult } | null = null;
@@ -130,7 +156,7 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
 
   const setStatus = (memory: MemoryRecord, status: string): Promise<void> =>
     write('memory-status', { status, entries: [named(memory)] }, memory.id, () => {
-      picked = null;
+      if (shown === memory.id) picked = null;
       done(memory.id, memory.version!);
     });
 
@@ -162,7 +188,7 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
     if (chosen !== memory.category) {
       cell.append(button('btn sm', t.memoryApply, 'memory-apply-category', () => {
         void write('memory-category', { ...named(memory), category: chosen }, memory.id, () => {
-          pickedCategory = null;
+          if (shown === memory.id) pickedCategory = null;
           done(memory.id, memory.version!, { category: chosen });
         });
       }), node('p', 'mcp-edit-note', t.memorySessionsRebuild));
@@ -170,48 +196,58 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
     return cell;
   };
 
-  const textParts = (memory: MemoryRecord): PanelEditing['content'] => {
+  /**
+   * The box of a text, with Save and Cancel. `memory` is null for one whose card no list shows: then
+   * there is a draft, and `suffix` tells its controls from those of the panel.
+   */
+  const editor = (id: number, memory: MemoryRecord | null, suffix = ''): PanelEditing['content'] => {
     const t = copy[page.locale()];
-    const draft = draftOf(memory.id);
-    if (!draft && editingText !== memory.id) {
-      return {
-        box: null,
-        below: [memory.textHidden ? node('p', 'mcp-edit-note', t.memoryTextHidden) : button('btn sm', t.memoryEditContent, 'memory-edit', () => {
-          editingText = memory.id;
-          page.render();
-          document.querySelector?.<HTMLElement>('[data-focus="memory-content"]')?.focus();
-        })],
-      };
-    }
     const box = node('textarea', 'mcp-editor') as HTMLTextAreaElement;
-    box.setAttribute('data-focus', 'memory-content');
-    box.setAttribute('aria-label', t.memoryEditContent);
-    box.value = draft?.text ?? memory.content;
+    box.setAttribute('data-focus', `memory-content${suffix}`);
+    box.setAttribute('aria-label', suffix ? fill(t.memoryUnsaved, { id }) : t.memoryEditContent);
+    box.value = draftOf(id)?.text ?? memory!.content;
+    // What is typed while the save runs would be lost with its answer.
+    box.readOnly = sending;
     /** Nothing to save: the text is the old one, or empty. */
-    const off = (): boolean => sending || !draftOf(memory.id)?.text.trim();
-    const save = button('btn sm primary', t.memorySave, 'memory-save', () => {
-      const typed = draftOf(memory.id);
+    const off = (): boolean => sending || !draftOf(id)?.text.trim();
+    const save = button('btn sm primary', t.memorySave, `memory-save${suffix}`, () => {
+      const typed = draftOf(id);
       if (!typed || off()) return;
-      void write('memory-content', { id: memory.id, version: typed.version, content: typed.text }, memory.id, () => {
-        page.drafts.clear(draftKey(memory.id));
-        editingText = null;
-        done(memory.id, typed.version, { content: typed.text.trim() });
+      void write('memory-content', { id, version: typed.version, content: typed.text }, id, () => {
+        dropDraft(id);
+        if (editingText === id) editingText = null;
+        done(id, typed.version, { content: typed.text.trim() });
       });
     });
     save.setAttribute('aria-disabled', String(off()));
     // The panel is not drawn again while the user types, so the button follows here.
     box.addEventListener('input', () => {
-      if (box.value === memory.content) page.drafts.clear(draftKey(memory.id));
-      else page.drafts.set(draftKey(memory.id), JSON.stringify({ version: draftOf(memory.id)?.version ?? memory.version!, text: box.value }));
+      if (memory && box.value === memory.content) dropDraft(id);
+      else keepDraft(id, { version: draftOf(id)?.version ?? memory!.version!, text: box.value });
       save.setAttribute('aria-disabled', String(off()));
     });
-    const cancel = button('btn sm', t.dialogCancel, 'memory-edit-cancel', () => {
-      page.drafts.clear(draftKey(memory.id));
-      editingText = null;
+    const cancel = button('btn sm', t.dialogCancel, `memory-edit-cancel${suffix}`, () => {
+      if (sending) return;
+      dropDraft(id);
+      if (editingText === id) editingText = null;
       failed = null;
-      page.render();
+      if (memory) focus('memory-edit');
+      else page.render();
     });
+    cancel.setAttribute('aria-disabled', String(sending));
     return { box, below: [append(node('div', 'mcp-edit'), save, cancel), node('p', 'mcp-edit-note', `${t.memorySaveNote} ${t.memorySessionsSmall}`)] };
+  };
+
+  const textParts = (memory: MemoryRecord): PanelEditing['content'] => {
+    if (draftOf(memory.id) || editingText === memory.id) return editor(memory.id, memory);
+    const t = copy[page.locale()];
+    return {
+      box: null,
+      below: [memory.textHidden ? node('p', 'mcp-edit-note', t.memoryTextHidden) : button('btn sm', t.memoryEditContent, 'memory-edit', () => {
+        editingText = memory.id;
+        focus('memory-content');
+      })],
+    };
   };
 
   const remove = async (memory: MemoryRecord): Promise<void> => {
@@ -222,7 +258,7 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
     if (!await confirmDialog(ask)) return;
     await write('memory-delete', entry, memory.id, () => {
       // A text that was not saved has no memory to go to.
-      page.drafts.clear(draftKey(memory.id));
+      dropDraft(memory.id);
       done(memory.id, entry.version);
     });
   };
@@ -274,10 +310,25 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
       return element;
     },
     /** What the panel has to be drawn again for. */
-    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending],
+    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending, dropped],
+    /**
+     * Text that was typed and not saved, for each memory with no card among the `visible` ones, so that
+     * a filter or a closed category does not hide it. `open` is the memory of the panel.
+     */
+    unsaved: (visible: Set<number>, open: number | null, settled: boolean): HTMLElement[] => {
+      if (!page.editing.allowed()) return [];
+      // While a list is read, what was shown stays.
+      if (settled) hidden = [...unsaved].filter((id) => !visible.has(id));
+      const t = copy[page.locale()];
+      return hidden.filter((id) => unsaved.has(id) && id !== open).map((id) => {
+        const { box, below } = editor(id, null, `:${id}`);
+        return append(node('div', 'mcp-draft'), node('p', 'mcp-edit-note', fill(t.memoryUnsaved, { id })), box, ...below);
+      });
+    },
     panel: (memory: MemoryRecord): PanelEditing | undefined => {
       // No version: the memory was just saved and no list holds it anew, so there is nothing to check against.
       if (!page.editing.allowed() || !memory.version) return undefined;
+      shown = memory.id;
       const t = copy[page.locale()];
       const chosen = picked ?? memory.status;
       const offered: string[] = STATUSES.includes(memory.status as Status) ? [...STATUSES] : [memory.status, ...STATUSES];
@@ -309,11 +360,17 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
       picked = pickedCategory = editingText = null;
       if (failed?.id !== null) failed = null;
     },
-    /** A filter changed or the user left: the selection does not carry over. */
+    /** A filter changed: the selection does not carry over. Why a write was not made stays. */
+    filtered: (): void => {
+      selected.clear();
+      picked = pickedCategory = editingText = null;
+    },
+    /** The user left. */
     reset: (): void => {
       selected.clear();
       picked = pickedCategory = editingText = null;
       failed = null;
+      hidden = [];
     },
   };
 };

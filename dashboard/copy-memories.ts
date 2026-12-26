@@ -97,6 +97,7 @@ const en = {
   memoryDelete: 'Delete',
   memoryDeleteTitle: 'Delete memory #{id}',
   memoryDeleteText: 'It cannot be undone here. The old entry is kept in a recovery copy.',
+  memoryUnsaved: 'Memory #{id} is not saved',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -198,6 +199,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Eliminar',
     memoryDeleteTitle: 'Eliminar la memoria #{id}',
     memoryDeleteText: 'No se puede deshacer aquí. La entrada anterior se guarda en una copia de recuperación.',
+    memoryUnsaved: 'La memoria #{id} no está guardada',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -295,6 +297,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Supprimer',
     memoryDeleteTitle: 'Supprimer le souvenir #{id}',
     memoryDeleteText: 'Cette action ne peut pas être annulée ici. L’ancienne entrée est conservée dans une copie de récupération.',
+    memoryUnsaved: 'Le souvenir #{id} n’est pas enregistré',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -392,6 +395,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Löschen',
     memoryDeleteTitle: 'Erinnerung #{id} löschen',
     memoryDeleteText: 'Das lässt sich hier nicht rückgängig machen. Der alte Eintrag bleibt in einer Wiederherstellungskopie.',
+    memoryUnsaved: 'Erinnerung #{id} ist nicht gespeichert',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -489,6 +493,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: '削除',
     memoryDeleteTitle: 'メモリ #{id} を削除',
     memoryDeleteText: 'ここでは取り消せません。以前の内容は復旧用コピーに保存されます。',
+    memoryUnsaved: 'メモリ #{id} は未保存です',
   },
   ko: {
     tabMemories: '메모리',
@@ -586,6 +591,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: '삭제',
     memoryDeleteTitle: '메모리 #{id} 삭제',
     memoryDeleteText: '여기서는 되돌릴 수 없습니다. 이전 항목은 복구 사본에 보관됩니다.',
+    memoryUnsaved: '메모리 #{id}이(가) 저장되지 않았습니다',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -683,6 +689,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Usuń',
     memoryDeleteTitle: 'Usuń wspomnienie #{id}',
     memoryDeleteText: 'Nie można tego tu cofnąć. Stary wpis jest przechowywany w kopii zapasowej do odzyskania.',
+    memoryUnsaved: 'Wspomnienie #{id} nie jest zapisane',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -780,6 +787,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Excluir',
     memoryDeleteTitle: 'Excluir a memória #{id}',
     memoryDeleteText: 'Não é possível desfazer aqui. A entrada antiga é mantida em uma cópia de recuperação.',
+    memoryUnsaved: 'A memória #{id} não foi salva',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -877,6 +885,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Sil',
     memoryDeleteTitle: '#{id} numaralı anıyı sil',
     memoryDeleteText: 'Bu işlem burada geri alınamaz. Eski kayıt bir kurtarma kopyasında saklanır.',
+    memoryUnsaved: '#{id} numaralı anı kaydedilmedi',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -974,6 +983,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: 'Видалити',
     memoryDeleteTitle: 'Видалити спогад #{id}',
     memoryDeleteText: 'Тут це не можна скасувати. Старий запис зберігається в копії для відновлення.',
+    memoryUnsaved: 'Спогад #{id} не збережено',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -1071,6 +1081,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: '删除',
     memoryDeleteTitle: '删除记忆 #{id}',
     memoryDeleteText: '此处无法撤销。旧条目会保存在恢复副本中。',
+    memoryUnsaved: '记忆 #{id} 尚未保存',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1168,5 +1179,6 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDelete: '刪除',
     memoryDeleteTitle: '刪除記憶 #{id}',
     memoryDeleteText: '此處無法復原。舊項目會保存在復原副本中。',
+    memoryUnsaved: '記憶 #{id} 尚未儲存',
   },
 };

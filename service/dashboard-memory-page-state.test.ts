@@ -1,0 +1,262 @@
+// What the Memories tab keeps, shows, and focuses around a write.
+import assert from 'node:assert/strict';
+import { afterEach, describe, mock, test } from 'node:test';
+import { openEditing, settle, type Opened } from './dashboard-memory-editing-harness.js';
+
+afterEach(() => mock.timers.reset());
+
+const refusal = (code: string, status = 409) => ({ status, body: JSON.stringify({ error: code }) });
+const open = async (view: Opened, id = 2) => view.press(`memory:${id}`);
+const box = (view: Opened) => view.byFocus('memory-content') as unknown as { value: string; readOnly?: boolean } | undefined;
+const gone = (view: Opened, id = 2) => { view.stored.memories = view.stored.memories.filter((found) => found.id !== id); };
+const type = async (view: Opened, text: string) => {
+  await view.press('memory-edit');
+  await view.type('memory-content', text);
+};
+/** Makes the next write wait, and returns what answers it. */
+const holdWrite = (view: Opened) => {
+  let answer: (reply: object) => void = () => undefined;
+  view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+  return async (reply: object = { status: 200, body: '{"done":true}' }) => {
+    answer(reply);
+    await settle();
+  };
+};
+
+describe('text typed around a save', () => {
+  test('is in a read-only box while the save runs, and Cancel does nothing then', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Sent text');
+    const answer = holdWrite(view);
+    await view.press('memory-save');
+    assert.equal(box(view)!.readOnly, true);
+    await view.press('memory-edit-cancel');
+    assert.equal(box(view)!.value, 'Sent text');
+    assert.equal(view.dirty(), true);
+    await answer(refusal('database-busy', 503));
+    assert.equal(box(view)!.readOnly, false);
+  });
+
+  test('is read-only also in a panel that is opened again while the save runs', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Sent text');
+    const answer = holdWrite(view);
+    await view.press('memory-save');
+    await view.press('memory-close');
+    await open(view);
+    assert.equal(box(view)!.readOnly, true);
+    await answer();
+  });
+
+  test('is not lost in another editor by the answer of an earlier save', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Sent text');
+    const answer = holdWrite(view);
+    await view.press('memory-save');
+    await view.press('memory-close');
+    await open(view, 3);
+    await view.press('memory-edit');
+    await answer();
+    assert.equal(box(view)?.value, 'Fact 3');
+  });
+});
+
+describe('after the user left', () => {
+  for (const [way, key] of [['the tab', 'project-tab:sessions'], ['the project', 'project-back']] as const) {
+    test(`${way}, no stored text is on the page, also with an editor that was open without a change`, async () => {
+      const view = await openEditing();
+      await open(view);
+      await view.press('memory-edit');
+      assert.equal(view.holds('Fact 2'), true);
+      await view.press(key);
+      assert.equal(view.holds('Fact 2'), false);
+      assert.equal(view.dirty(), false);
+    });
+
+    test(`${way}, a late answer reads no memory`, async () => {
+      const view = await openEditing();
+      await open(view);
+      await type(view, 'Sent text');
+      const answer = holdWrite(view);
+      await view.press('memory-save');
+      await view.press(key);
+      view.asked();
+      await answer();
+      assert.deepEqual(view.reread(), []);
+      assert.equal(view.holds('Fact'), false);
+    });
+  }
+});
+
+describe('a filter', () => {
+  test('leaves the reason of a refusal on the page', async () => {
+    const view = await openEditing();
+    await view.check('memory-select:2');
+    view.writing.reply = refusal('changed');
+    await view.press('memory-bulk-archive');
+    await view.confirm();
+    await view.pick('memory-status', 'any');
+    assert.match(view.messages().join(), /The entry changed after it was read\./);
+    await view.pick('memory-category', 'NAMING');
+    assert.match(view.messages().join(), /The entry changed after it was read\./);
+  });
+
+  /** Types in memory 2, closes its panel, and picks the other category. */
+  const hide = async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Typed, not saved');
+    await view.press('memory-close');
+    assert.equal(view.byFocus('memory-content:2'), undefined, 'its card is there');
+    await view.pick('memory-category', 'NAMING');
+    return view;
+  };
+
+  test('that hides a memory leaves its unsaved text, which can be saved', async () => {
+    const view = await hide();
+    assert.match(view.text(), /Memory #2 is not saved/);
+    assert.equal(view.byFocus('memory-content:2')!.value, 'Typed, not saved');
+    await view.type('memory-content:2', 'Typed, then changed');
+    view.writing.reply = refusal('changed');
+    await view.press('memory-save:2');
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'Typed, then changed' }]]);
+    assert.match(view.messages().join(), /The entry changed after it was read\./);
+    assert.equal(view.byFocus('memory-content:2')!.value, 'Typed, then changed');
+    view.writing.reply = { status: 200, body: '{"done":true}' };
+    await view.press('memory-save:2');
+    assert.equal(view.byFocus('memory-content:2'), undefined);
+    assert.equal(view.dirty(), false);
+  });
+
+  test('that hides a memory leaves its unsaved text, which can be given up', async () => {
+    const view = await hide();
+    await view.press('memory-edit-cancel:2');
+    assert.equal(view.byFocus('memory-content:2'), undefined);
+    assert.equal(view.dirty(), false);
+  });
+
+  test('that shows the card again takes the unsaved text back to it', async () => {
+    const view = await hide();
+    await view.pick('memory-category', '');
+    assert.equal(view.byFocus('memory-content:2'), undefined);
+    await open(view);
+    assert.equal(box(view)!.value, 'Typed, not saved');
+  });
+
+  test('leaves unsaved text on the page also after the project was opened again', async () => {
+    const view = await hide();
+    await view.press('project-back');
+    assert.equal(view.holds('Typed'), false);
+    await view.press('project:git:abc1234');
+    await view.press('project-tab:memories');
+    gone(view);
+    await view.press('memory-collapse-all');
+    assert.equal(view.byFocus('memory-content:2')!.value, 'Typed, not saved');
+  });
+});
+
+describe('a text that was not saved', () => {
+  test('is gone with Cancel, also in a panel that was closed in between', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Draft');
+    await view.press('memory-close');
+    await open(view);
+    await view.press('memory-edit-cancel');
+    assert.equal(box(view), undefined);
+  });
+});
+
+describe('the keyboard focus', () => {
+  test('goes to the box for Edit Content, and back after Cancel', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.press('memory-edit');
+    assert.equal(view.focused(), 'memory-content');
+    await view.press('memory-edit-cancel');
+    assert.equal(view.focused(), 'memory-edit');
+  });
+
+  test('goes to Close after Save, and to Edit Content once the list is read anew', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Better');
+    view.hold();
+    await view.press('memory-save');
+    assert.equal(view.focused(), 'memory-close');
+    view.stored.memories = view.stored.memories.map((found) => found.id === 2 ? { ...found, content: 'Better', version: 'w2' } : found);
+    await view.release();
+    assert.equal(view.focused(), 'memory-edit');
+  });
+
+  test('stays on Save after a refusal', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Better');
+    view.writing.reply = refusal('duplicate');
+    await view.press('memory-save');
+    assert.equal(view.focused(), 'memory-save');
+  });
+
+  test('goes to the category menu after Apply', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.pick('memory-pick-category', 'NAMING');
+    view.stored.memories = view.stored.memories.map((found) => found.id === 2 ? { ...found, category: 'NAMING', version: 'w2' } : found);
+    await view.press('memory-apply-category');
+    assert.equal(view.focused(), 'memory-pick-category');
+  });
+
+  test('goes to the search box when an archived memory leaves the list', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.press('memory-archive');
+    gone(view);
+    await view.press('memory-archive');
+    assert.equal(view.focused(), 'memory-search');
+  });
+
+  test('goes back to Delete after Cancel, and to the search box after the delete', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.press('memory-delete');
+    await view.cancel();
+    assert.equal(view.focused(), 'memory-delete');
+    await view.press('memory-delete');
+    gone(view);
+    await view.confirm();
+    assert.equal(view.focused(), 'memory-search');
+  });
+
+  test('goes to the search box when the bar of the selection goes away', async () => {
+    const view = await openEditing();
+    await view.check('memory-select:2');
+    await view.press('memory-bulk-clear');
+    assert.equal(view.focused(), 'memory-search');
+    await view.check('memory-select:2');
+    await view.press('memory-bulk-archive');
+    await view.confirm();
+    assert.equal(view.focused(), 'memory-search');
+  });
+
+  test('goes to the checkbox of all when the link to select the shown ones goes away', async () => {
+    const view = await openEditing();
+    await view.check('memory-select:2');
+    await view.press('memory-select-visible');
+    assert.equal(view.focused(), 'memory-select-all');
+  });
+
+  test('goes to Close when the controls of the panel go away', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.pick('memory-pick-category', 'NAMING');
+    view.writing.reply = refusal('editing-off', 403);
+    view.stored.editing = false;
+    await view.press('memory-apply-category');
+    assert.equal(view.byFocus('memory-apply-category'), undefined);
+    assert.equal(view.focused(), 'memory-close');
+  });
+});
