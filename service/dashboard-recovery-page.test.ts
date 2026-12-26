@@ -64,4 +64,57 @@ describe('the button that removes the kept copies', () => {
     assert.match(page.text(), /Not all copies could be deleted/);
     assert.ok(page.byFocus('recovery-clear'));
   });
+
+  const deleteAll = async () => {
+    const opened = await open(3);
+    (document as unknown as { body: FakeElement }).body.append(opened.page.view.element as unknown as FakeElement);
+    opened.page.byFocus('recovery-clear')!.focus();
+    await opened.page.click('recovery-clear');
+    opened.service.copies = 0;
+    opened.inDialog('confirm-yes')!.emit('click');
+    await settle();
+    const statuses = () => (opened.page.view.element as unknown as FakeElement)
+      .findAll((element) => element.getAttribute('role') === 'status' && element.getAttribute('data-focus') === 'recovery-done');
+    return { ...opened, statuses };
+  };
+
+  test('says that they were removed, and puts the focus on that line', async () => {
+    const { page, statuses } = await deleteAll();
+    assert.equal(page.byFocus('recovery-clear'), undefined);
+    assert.equal(statuses().length, 1);
+    assert.match(statuses()[0]!.textContent, /recovery copies and settings backups were deleted/);
+    assert.equal(document.activeElement, statuses()[0]);
+    assert.equal(statuses()[0]!.getAttribute('tabindex'), '-1');
+  });
+
+  test('keeps that line while the view is open, also after another read', async () => {
+    const { page, statuses } = await deleteAll();
+    page.view.render();
+    await settle();
+    page.view.render();
+    assert.equal(statuses().length, 1);
+    assert.equal(document.activeElement, statuses()[0]);
+  });
+
+  test('drops that line when the user leaves the view', async () => {
+    const { page, statuses } = await deleteAll();
+    page.view.leave!();
+    page.view.render();
+    await settle();
+    assert.equal(statuses().length, 0);
+    assert.doesNotMatch(page.text(), /recovery copies and settings backups were deleted/);
+  });
+
+  test('says nothing and takes no focus when the view was left while they were removed', async () => {
+    const { page, service, inDialog } = await open(3);
+    (document as unknown as { body: FakeElement }).body.append(page.view.element as unknown as FakeElement);
+    await page.click('recovery-clear');
+    service.copies = 0;
+    inDialog('confirm-yes')!.emit('click');
+    page.view.leave!();
+    await settle();
+    page.view.render();
+    assert.doesNotMatch(page.text(), /recovery copies and settings backups were deleted/);
+    assert.notEqual((document.activeElement as unknown as FakeElement | null)?.getAttribute?.('data-focus'), 'recovery-done');
+  });
 });

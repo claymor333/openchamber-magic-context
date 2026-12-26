@@ -120,7 +120,7 @@ The copies hold stored text as it is, so **they can contain a secret**, and conf
 
 ### Deleting the copies
 
-While something is kept, the **Config** view says how many copies there are and offers **Delete recovery copies**. It asks first, then removes `recovery/` and `config-backups/`. It works while editing is off, and it changes no Magic Context data. It is `POST /dashboard/write/recovery-clear` with `{}`, which removes only those two folders. If something cannot be removed, the page says that not all copies are gone.
+While something is kept, the **Config** view says how many copies there are and offers **Delete recovery copies**. It asks first, then removes `recovery/` and `config-backups/`. It works while editing is off, and it changes no Magic Context data. After the removal, a line says that the copies and backups were deleted; it takes the focus and stays until you leave the view. It is `POST /dashboard/write/recovery-clear` with `{}`, which removes only those two folders. If something cannot be removed, the page says that not all copies are gone.
 
 ## Memory writes
 

@@ -199,7 +199,7 @@ While editing is off, the page also differs from the dashboard in this: lists, p
 
 The settings table is `service/config-settings.ts`. After a Magic Context upgrade, generate it again with `node scripts/generate-config-settings.mjs <magic-context.schema.json> <version>`. Until then, a new setting shows as unknown.
 
-While the extension keeps [recovery copies or config backups](editing.md#recovery-copies), a line at the bottom says how many there are, with **Delete recovery copies**. Without any, the view is as before.
+While the extension keeps [recovery copies or config backups](editing.md#recovery-copies), a line at the bottom says how many there are, with **Delete recovery copies**. After a delete that worked, a line says so until you leave the view. Without any, the view is as before.
 
 ### Changing settings
 

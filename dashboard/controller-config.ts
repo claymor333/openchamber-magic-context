@@ -118,6 +118,7 @@ export const configView: ViewFactory = (page) => {
     },
     leave: () => {
       editing.leave();
+      copies.leave();
       content.replaceChildren();
       drawn = '';
       onScreen = '';
