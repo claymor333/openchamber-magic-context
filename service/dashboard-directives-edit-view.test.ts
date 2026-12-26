@@ -198,6 +198,28 @@ describe('editing a directive', () => {
     assert.deepEqual(view.asked().filter((ask) => ask.path === '/dashboard/directives'), []);
   });
 
+  test('lists an entry with an open text or a message with each filter', async () => {
+    const view = await open();
+    const pick = async (filter: string) => {
+      await view.click('directive-filter');
+      await view.click(`directive-filter-${filter}`);
+    };
+    await view.click('edit:directive:2');
+    view.type('directive:2', 'typed');
+    await pick('active');
+    assert.equal(view.byFocus('text:directive:2')?.value, 'typed');
+    await view.click('cancel:directive:2');
+    assert.equal(view.byFocus('edit:directive:2'), undefined, 'without them the filter applies again');
+
+    // A refusal whose entry is dismissed elsewhere stays in sight under Active.
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    view.state.memories = [memory(1, { status: 'dismissed', version: 'v1b' })];
+    await view.click('dismiss:1');
+    await view.click('dismiss:1');
+    assert.ok(view.byFocus('edit:directive:1'));
+    assert.ok(view.text().includes(copy.en.write_changed));
+  });
+
   test('keeps an open text while the view is left and drawn again, and Cancel writes nothing', async () => {
     const view = await open();
     await view.click('edit:directive:1');

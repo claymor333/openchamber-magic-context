@@ -95,6 +95,8 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
       for (const key of [...state.outcomes.keys()]) if (key.startsWith(prefix) && !state.open.has(key)) state.outcomes.delete(key);
     },
     isOpen: (key: string): boolean => state.open.has(key),
+    /** Whether the entry holds typed text or says why a write did not happen. */
+    holds: (key: string): boolean => state.open.has(key) || state.outcomes.has(key),
     /** Why the last write of an entry did not happen. */
     message: (key: string): HTMLElement | null => alert(messageText(key, '', page.locale())),
     /** The keys with an open text or a message whose entry is not in `listed`. */

@@ -109,7 +109,8 @@ export const renderDirectives = (
   });
 
   const list = node('div', 'list-gap');
-  const shown = data.memories.filter((memory) => filter === 'all' || memory.status === filter);
+  // The picker never hides typed text or a message.
+  const shown = data.memories.filter((memory) => filter === 'all' || memory.status === filter || editing?.writes.holds(`directive:${memory.id}`));
   append(list, append(node('div', 'category-header'), node('span', '', t.stableHeading), node('span', 'category-count', `(${shown.length})`)));
   for (const memory of shown) {
     const [status, color] = memory.status === 'active' ? [t.statusActive, 'green']

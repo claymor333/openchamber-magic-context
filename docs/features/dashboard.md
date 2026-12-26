@@ -199,6 +199,7 @@ Differences from the dashboard:
 - A write is refused when the entry changed after it was read. The typed text stays, the card shows the text that is stored now, and the next **Save** replaces that one.
 - **Promote** also stores which session and compartments the candidate came from, as the plugin does.
 - The counts at the top stay the totals of all directives when the picker filters the list.
+- A memory with an open text field or a message of a write stays listed with each status in the picker.
 - Credentials are hidden in the texts.
 
 ## Logs
