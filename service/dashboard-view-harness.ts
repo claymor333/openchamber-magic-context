@@ -49,7 +49,9 @@ export const observerOptions = (): object | undefined => FakeObserver.options;
  * later, with `release`. `kept` is what OpenChamber keeps for the extension; null is a host that
  * refuses.
  */
-export const openView = async (factory: ViewFactory, answer: (ask: Ask) => object | null, kept: Map<string, unknown> | null = new Map()) => {
+export const openView = async (
+  factory: ViewFactory, answer: (ask: Ask) => object | null, kept: Map<string, unknown> | null = new Map(), extra: Partial<Page> = {},
+) => {
   installFakeDocument();
   observers.length = 0;
   endVisible = false;
@@ -89,6 +91,7 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
     render: draw,
     openUrl: () => undefined,
     load: async (target) => { await Promise.all(target.resources().map((resource) => resource.reload())); },
+    ...extra,
   };
   view = factory(page);
   view.render();

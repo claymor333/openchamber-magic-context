@@ -102,10 +102,11 @@ The history shows **Loading dream history...** and then **No dream runs yet** wh
 
 #### Changing the schedules
 
-While [Allow editing](editing.md) is on, each task card has the dashboard's on/off switch, and the first line has the settings button (**⚙**). Both write the project's `magic-context.jsonc` through the [config writer](config-writing.md), which keeps a backup first.
+While [Allow editing](editing.md) is on, each task card has the dashboard's on/off switch, and the first line has the settings button (**⚙**). The tab has these only for a project that Magic Context keeps task state for; the schedules of another project are set on the [Config page](#config). Both write the project's `magic-context.jsonc` through the [config writer](config-writing.md), which keeps a backup first.
 
 - **The switch** asks for a second click within 3 seconds. Off writes an empty schedule. On writes the task's default schedule, or `0 3 * * *` for a task without one. The answer shows on the card that was clicked.
 - **⚙** opens the schedules in place of the cards: for each task a list (**Nightly (3am)**, **Weekly (Sun 4am)**, **Every 6 hours**, **Hourly**, **Disabled**, **Custom cron…**), the cron expression with its meaning, and for `review-user-memories` and `promote-primers` the **Promotion threshold** (2–20). **Save** sends only what was changed. **Cancel** gives the text up.
+- **Model override** of each task, for the harness chosen with **OpenCode**, **Pi**, or **OMP**: the model as `provider/model`, and the variant (OpenCode) or thinking level (Pi, OMP). An emptied field removes the setting. The hint is the model of the user file. For OpenCode, **Choose…** opens OpenChamber's model picker where the host has one. An entry that the file holds with its own settings (`{ "model": …, "variant": … }`) is shown and not changed.
 - **Revert to inherited** asks in a dialog that names the count. It removes the project's listed Dreamer settings; other keys and comments stay. Where a task entry keeps a key that is not listed, or `verify-broad` would otherwise change, the inherited schedule is written instead of nothing.
 
 The page says beforehand when a change turns the Dreamer on, because the settings have no `dreamer` block yet, and when the Dreamer is off. While either file has Dreamer keys in an old form, nothing under `dreamer.tasks` can be changed and the page says how to convert them. When the file changed after it was read, nothing is written and the typed text stays. A schedule is never removed by **Save**, and the first task entry writes `verify-broad` with the value it had, because Magic Context would otherwise turn it off.
@@ -212,7 +213,15 @@ While Allow editing is on, the general settings that the [config writer](config-
 - The page says beforehand when a change turns the Dreamer on, and keeps the Dreamer tasks read-only while a file has old Dreamer keys. A file that the writer cannot change safely has no controls.
 - While a save runs the fields are read-only, until the file has been read again. When the file changed after it was read, nothing is written and the texts stay; a second **Save** writes them over the new file.
 
-The settings are written to `~/.config/cortexkit/magic-context.jsonc` or the project's `.cortexkit/magic-context.jsonc`; a file that does not exist yet is created, unless only an old legacy file has the settings. Differences from the dashboard: one **Save** for the file without the raw editor or a test of the embedding connection, a model is typed and not chosen from a list in the per-model rows, and only the settings listed in [config-writing](config-writing.md) can be changed.
+The settings are written to `~/.config/cortexkit/magic-context.jsonc` or the project's `.cortexkit/magic-context.jsonc`; a file that does not exist yet is created, unless only an old legacy file has the settings.
+
+#### Model choices
+
+The model settings have the same kind of controls: a model as `provider/model` (with **Choose…** for OpenCode, where the host has a model picker), the variant or thinking level, and the fallback list, where **Remove** takes a model out and **Add** puts one at the end. An emptied list removes the setting. Below the Dreamer schedules, a form sets the model of one task for one harness. The Historian's models are in the user file only, because Magic Context reads them from there only. A choice of a model sends memory and conversation history to that model's provider; the page says this before **Save**.
+
+The page writes a model as its name. An entry that a file holds with its own settings (`{ "model": …, "variant": … }`), and a fallback list with such an entry or with a hidden value, are shown and not changed, so that nothing of them is lost. A model list from the dashboard's own catalogue is not here: OpenCode models come from the host's picker, Pi and OMP models are typed. The variant is typed too.
+
+Differences from the dashboard: one **Save** for the file without the raw editor or a test of the embedding connection, a model is typed and not chosen from a list in the per-model rows, and only the settings listed in [config-writing](config-writing.md) can be changed. The written bytes are those of the dashboard, with three exceptions: a comment inside a Dreamer task stays when a schedule is written, a new block is written over several lines, and **Revert to inherited** keeps a task entry that holds a comment.
 
 ## User directives
 

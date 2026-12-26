@@ -6,7 +6,7 @@ import { envelope, openView, settle, type Ask } from './dashboard-view-harness.j
 
 const row = (key: string, show = 'value', value: string | null = 'x') => ({ key, group: 'general', show, value, about: null });
 const rule = (key: string, type: string, extra: object = {}) =>
-  ({ key, group: 'general', type, min: null, max: null, integer: false, map: null, fallback: null, ...extra });
+  ({ key, group: 'general', type, min: null, max: null, integer: false, values: null, map: null, fallback: null, ...extra });
 const entry = (path: string, value: unknown, hidden = false) => ({ path: path.split(' '), value, hidden });
 
 const PERMITTED = [
@@ -39,6 +39,8 @@ type Over = {
   inherited?: object[];
   blocked?: string | null;
   dreamer?: object;
+  permitted?: object[];
+  picker?: (current: string) => Promise<string | null>;
 };
 
 const open = async (over: Over = {}) => {
@@ -46,7 +48,8 @@ const open = async (over: Over = {}) => {
   const settingsOf = (query: Record<string, string>) => ({
     ...envelope, id: query.scope === 'user' ? null : query.id, token: over.blocked ? null : `token-${tokens++}`,
     blocked: over.blocked ?? null,
-    permitted: query.scope === 'user' ? PERMITTED : PERMITTED.filter((item) => item.key !== 'language'),
+    permitted: (over.permitted ?? PERMITTED).filter((item) => query.scope === 'user'
+      || !['language'].includes((item as { key: string }).key) && !(item as { key: string }).key.startsWith('historian.')),
     values: over.values ?? (query.scope === 'user' ? USER_VALUES : [entry('toast_duration_ms', 9_000)]),
     inherited: over.inherited ?? (query.scope === 'user' ? [] : USER_VALUES),
     dreamer: { block: true, inheritedBlock: false, disabled: false, legacyOff: false, oldKeys: false,
@@ -59,7 +62,7 @@ const open = async (over: Over = {}) => {
       ? { ...envelope, project: query!.id, file: { state: 'ready', path: '/work/one/.cortexkit/magic-context.jsonc', rows: [row('toast_duration_ms', 'value', '9000')], truncated: false } }
       : path === '/dashboard/editing' ? { ...envelope, editing: over.editing ?? true, copies: 0 }
         : path === '/dashboard/settings' ? settingsOf(query!)
-          : null);
+          : null, new Map(), over.picker ? { picker: () => over.picker! } : {});
   await settle();
   const sent = () => view.posted.splice(0).map(({ path, body }) => ({ path, body: JSON.parse(body) as Record<string, any> }));
   const paths = () => view.asked().map((ask) => ask.path);
@@ -351,5 +354,178 @@ describe('config editing: the project form, and leaving', () => {
     view.asked();
     await held.release();
     assert.deepEqual(view.paths().filter((path) => path !== '/dashboard/editing'), []);
+  });
+});
+
+describe('config editing: the model settings', () => {
+  const model = (key: string, type: string, values: string[] | null = null) => ({ ...rule(key, type, { values }), group: 'model' });
+  const LEVELS = ['off', 'low', 'high'];
+  const MODELS = [
+    ...PERMITTED,
+    model('historian.opencode.model', 'model'), model('historian.opencode.fallback_models', 'model_list'),
+    model('historian.opencode.variant', 'variant'),
+    model('dreamer.opencode.model', 'model'), model('dreamer.pi.model', 'model'), model('dreamer.pi.thinking_level', 'choice', LEVELS),
+    model('dreamer.opencode.tasks.verify.model', 'model'), model('dreamer.opencode.tasks.verify.variant', 'variant'),
+    model('dreamer.pi.tasks.verify.model', 'model'), model('dreamer.pi.tasks.verify.thinking_level', 'choice', LEVELS),
+  ];
+  const modelRow = (key: string, value: string | null) =>
+    ({ key, group: 'memory', show: value === null ? 'unset' : 'value', value, about: null });
+  const ROWS = [...USER_ROWS, modelRow('historian.opencode.model', 'a/one'), modelRow('historian.opencode.fallback_models', '["a/two","a/three"]')];
+  const VALUES = [...USER_VALUES, entry('historian opencode model', 'a/one'), entry('historian opencode fallback_models', ['a/two', 'a/three'])];
+  const models = async (over: Over = {}) => {
+    const view = await open({ permitted: MODELS, rows: ROWS, values: VALUES, ...over });
+    await view.go('models');
+    return view;
+  };
+  const project = async (over: Over = {}) => {
+    const view = await models(over);
+    await view.click('config-projects');
+    await view.click('config-project-aaaa');
+    await settle();
+    await view.go('models');
+    return view;
+  };
+
+  test('names the Historian and the Dreamer apart, and each harness', async () => {
+    const view = await models();
+    assert.match(view.text(), /Historian · OpenCode · Model/);
+    assert.match(view.text(), /Dreamer · Pi · Model/);
+    assert.match(view.byFocus('config-list-add:historian.opencode.fallback_models')!.getAttribute('placeholder')!, /provider\/model$/);
+  });
+
+  test('a model is typed, or chosen with the picker of the host', async () => {
+    const asked: string[] = [];
+    const view = await models({ picker: async (current) => { asked.push(current); return 'b/chosen'; } });
+    await view.click('config-pick:historian.opencode.model');
+    await settle();
+    assert.deepEqual(asked, ['a/one']);
+    assert.equal(view.input('historian.opencode.model')!.value, 'b/chosen');
+    assert.match(view.text(), /sends memory and conversation history/);
+    await view.type('config-input:dreamer.pi.model', 'c/typed');
+    assert.equal(view.byFocus('config-pick:dreamer.pi.model'), undefined);
+    assert.deepEqual(await view.changes(), [set('historian opencode model', 'b/chosen'), set('dreamer pi model', 'c/typed')]);
+  });
+
+  test('has no picker button where the host has none', async () => {
+    const view = await models();
+    assert.ok(view.input('historian.opencode.model'));
+    assert.equal(view.anywhere('config-pick:historian.opencode.model'), undefined);
+  });
+
+  test('says that the picker did not open, and keeps the model', async () => {
+    const view = await models({ picker: async () => { throw new Error('UNSUPPORTED'); } });
+    await view.click('config-pick:historian.opencode.model');
+    await settle();
+    assert.match(view.text(), /did not open/);
+    assert.equal(view.input('historian.opencode.model')!.value, 'a/one');
+  });
+
+  test('drops a choice that comes after the user went to another file', async () => {
+    let choose = (_model: string) => undefined as void;
+    const view = await models({ picker: () => new Promise<string>((resolve) => { choose = resolve; }) });
+    await view.click('config-pick:historian.opencode.model');
+    await view.click('config-projects');
+    choose('b/late');
+    await settle();
+    await view.click('config-user');
+    await view.go('models');
+    assert.equal(view.input('historian.opencode.model')!.value, 'a/one');
+    assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+  });
+
+  test('sends nothing for a text that is no provider/model', async () => {
+    const view = await models();
+    for (const text of ['one', '-a/b', 'https://example.invalid/m', 'a/b c']) {
+      await view.type('config-input:historian.opencode.model', text);
+      assert.equal(view.flag('config-input:historian.opencode.model', 'aria-invalid'), 'true', text);
+      assert.equal(view.flag('config-save', 'aria-disabled'), 'true', text);
+    }
+    assert.match(view.text(), /provider\/model/);
+  });
+
+  test('a thinking level is chosen from its list', async () => {
+    const view = await models();
+    const select = view.byFocus('config-input:dreamer.pi.thinking_level')!;
+    assert.equal(select.tagName, 'select');
+    assert.deepEqual(select.children.map((option) => option.value), ['', ...LEVELS]);
+    select.value = 'high';
+    select.emit('change');
+    await settle();
+    assert.deepEqual(await view.changes(), [set('dreamer pi thinking_level', 'high')]);
+  });
+
+  test('the fallback list loses and gains models, and the focus stays in it', async () => {
+    const view = await models();
+    await view.press('config-list-remove:historian.opencode.fallback_models:0');
+    assert.equal(view.focused(), 'config-list-add:historian.opencode.fallback_models');
+    await view.type('config-list-add:historian.opencode.fallback_models', 'nonsense');
+    assert.equal(view.flag('config-list-confirm:historian.opencode.fallback_models', 'aria-disabled'), 'true');
+    await view.type('config-list-add:historian.opencode.fallback_models', 'b/four');
+    await view.press('config-list-confirm:historian.opencode.fallback_models');
+    assert.equal(view.byFocus('config-list-add:historian.opencode.fallback_models')!.value, '');
+    assert.deepEqual(await view.changes(), [set('historian opencode fallback_models', ['a/three', 'b/four'])]);
+  });
+
+  test('an emptied fallback list removes the setting', async () => {
+    const view = await models();
+    await view.press('config-list-remove:historian.opencode.fallback_models:1');
+    await view.press('config-list-remove:historian.opencode.fallback_models:0');
+    assert.deepEqual(await view.changes(), [gone('historian opencode fallback_models')]);
+  });
+
+  test('the picker adds to the fallback list', async () => {
+    const view = await models({ picker: async () => 'b/four' });
+    await view.click('config-pick:historian.opencode.fallback_models');
+    await settle();
+    // A model that is in the list is not added again.
+    await view.type('config-list-add:historian.opencode.fallback_models', 'a/two');
+    await view.press('config-list-confirm:historian.opencode.fallback_models');
+    assert.deepEqual(await view.changes(), [set('historian opencode fallback_models', ['a/two', 'a/three', 'b/four'])]);
+  });
+
+  test('has no controls for a list with a hidden entry', async () => {
+    const view = await models({ values: [...VALUES.slice(0, -1), entry('historian opencode fallback_models', null, true)] });
+    assert.equal(view.anywhere('config-list-add:historian.opencode.fallback_models'), undefined);
+    assert.ok(view.input('historian.opencode.model'));
+  });
+
+  test('leaves an entry with its own settings alone, and says so', async () => {
+    const view = await models({ values: [
+      ...USER_VALUES, entry('historian opencode model', { model: 'a/one', variant: 'high' }),
+      entry('historian opencode fallback_models', ['a/two', { model: 'a/three' }]),
+    ] });
+    assert.equal(view.input('historian.opencode.model'), undefined);
+    assert.equal(view.anywhere('config-list-add:historian.opencode.fallback_models'), undefined);
+    assert.match(view.text(), /own settings/);
+  });
+
+  test('a project has no field for a Historian model, and shows what it inherits', async () => {
+    const view = await project();
+    assert.equal(view.anywhere('config-input:historian.opencode.model'), undefined);
+    assert.equal(view.input('dreamer.opencode.model')!.value, '');
+    await view.type('config-input:dreamer.opencode.model', 'b/mine');
+    assert.deepEqual(await view.changes(), [set('dreamer opencode model', 'b/mine')]);
+  });
+
+  test('sets the model of one task for one harness, with its thinking level', async () => {
+    const view = await models();
+    await view.go('schedule');
+    const harness = view.byFocus('config-task-harness')!;
+    const task = view.byFocus('config-task-task')!;
+    task.value = 'verify';
+    task.emit('change');
+    harness.value = 'pi';
+    harness.emit('change');
+    await view.type('config-task-model', 'b/task');
+    await view.type('config-task-qualifier', 'loud');
+    assert.equal(view.flag('config-task-confirm', 'aria-disabled'), 'true');
+    assert.match(view.text(), /off, low, high/);
+    await view.type('config-task-qualifier', 'high');
+    await view.press('config-task-confirm');
+    assert.equal(view.focused(), 'config-input:dreamer.pi.tasks.verify.model');
+    assert.equal(view.byFocus('config-task-model')!.value, '');
+    assert.deepEqual(await view.changes(), [
+      set('dreamer pi tasks verify model', 'b/task'), set('dreamer pi tasks verify thinking_level', 'high'),
+    ]);
   });
 });

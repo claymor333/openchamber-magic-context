@@ -101,7 +101,7 @@ describe('settings: what the page reads before a change', () => {
     assert.equal(named(user, 'embedding.endpoint'), undefined);
     assert.equal(named(user, 'dreamer.enabled'), undefined);
     assert.deepEqual(named(project, 'toast_duration_ms'),
-      { key: 'toast_duration_ms', group: 'general', type: 'number', min: 0, max: 60_000, integer: false, map: null, fallback: 5000 });
+      { key: 'toast_duration_ms', group: 'general', type: 'number', min: 0, max: 60_000, integer: false, values: null, map: null, fallback: 5000 });
   });
 
   test('says why a file cannot be changed, and gives no token', async () => {
@@ -238,6 +238,21 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     assert.deepEqual(await at.save('project', [change('dreamer.tasks.curate.schedule', '')]), { done: true });
     const [backup] = await fs.readdir(path.join(at.store.data, 'config-backups'));
     assert.equal(await read(path.join(at.store.data, 'config-backups', backup!)), '{ "enabled": true }');
+  });
+
+  test('takes a model, and refuses a Historian model in a project, an address, and a token', async () => {
+    const at = await setup('{}', '{}');
+    for (const changes of [[change('historian.opencode.model', 'a/b')], [change('dreamer.opencode.model', 'https://example.invalid/m')],
+      [change('dreamer.opencode.model', '{env:MODEL}/x')], [change('dreamer.opencode.fallback_models', ['a/b', '{file:/etc/passwd}/x'])],
+      [change('embedding.model', 'a/b')]]) {
+      assert.deepEqual(await at.save('project', changes), { error: 'not-allowed' });
+    }
+    assert.equal(await read(at.projectFile), '{}');
+    assert.deepEqual(await at.save('project', [change('dreamer.pi.tasks.verify.model', 'a/b'), change('dreamer.pi.thinking_level', 'low')]), { done: true });
+    assert.deepEqual(await at.save('user', [change('historian.opencode.model', 'a/b'), change('historian.opencode.fallback_models', ['c/d'])]), { done: true });
+    const list = (await at.projectSettings()).permitted;
+    assert.equal(list.find((item) => item.key === 'historian.opencode.model'), undefined);
+    assert.deepEqual(list.find((item) => item.key === 'dreamer.pi.thinking_level')!.values, ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   });
 
   test('writes nothing while editing is off', async () => {

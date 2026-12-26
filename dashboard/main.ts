@@ -30,7 +30,15 @@ const drafts = createDrafts((dirty) => host.reportPageDirty({ dirty, ...(dirty ?
 
 const status = createResource(() => get('/dashboard/status'), (body) => parseDto(statusSchema, body), () => renderStatus());
 
-const page: Page = { get, storage: host.storage, locale: () => locale, openUrl: (url) => void host.openUrl(url).catch(() => undefined), render: () => renderActive(), load: (view) => loadView(view), editing, drafts };
+/** Whether the host can show its model picker. */
+let hasPicker = false;
+const pick = async (current: string): Promise<string | null> => {
+  const [providerID = '', ...rest] = current.split('/');
+  const modelID = rest.join('/');
+  const model = await host.pickModel(providerID && modelID ? { current: { providerID, modelID } } : {});
+  return model ? `${model.providerID}/${model.modelID}` : null;
+};
+const page: Page = { picker: () => hasPicker ? pick : null, get, storage: host.storage, locale: () => locale, openUrl: (url) => void host.openUrl(url).catch(() => undefined), render: () => renderActive(), load: (view) => loadView(view), editing, drafts };
 const views = viewFactories.map((create) => create(page));
 [sharedStyles, frameStyles, ...views.map((view) => view.styles)].forEach((styles) => useStyles(styles));
 let active = views[0]!;
@@ -173,6 +181,7 @@ const start = (): void => {
 
 let initialized = false;
 host.onReady((context) => {
+  hasPicker = !!context.features?.modelPicker;
   applyHostReady(context, document.documentElement);
   // The Cache view has the dashboard's own dark and light colours.
   document.documentElement.setAttribute('data-theme', context.theme.mode);

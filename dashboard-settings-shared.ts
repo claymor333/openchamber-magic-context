@@ -6,6 +6,8 @@ import { envelope, text } from './dashboard-base-shared.js';
 const permitted = z.object({
   key: z.string(), group: z.string(), type: z.string(),
   min: z.nullable(z.number()), max: z.nullable(z.number()), integer: z.boolean(),
+  /** The values of a setting that takes one of a list. */
+  values: z.nullable(z.array(z.string())),
   /** Whether a model can have its own entry, and whether the setting can also hold one value. */
   map: z.nullable(z.string()),
   /** What Magic Context uses when no file sets it. */

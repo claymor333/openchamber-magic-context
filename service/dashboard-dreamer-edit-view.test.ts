@@ -14,13 +14,15 @@ type Over = {
   dreamer?: object;
   values?: object[];
   blocked?: string | null;
+  inherited?: object[];
+  picker?: (current: string) => Promise<string | null>;
 };
 
 const open = async (over: Over = {}) => {
   const state = { schedules: { ...DEFAULTS, ...over.schedules } as Record<string, string>, token: 1 };
   const settingsOf = () => ({
     ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null, permitted: [],
-    values: over.values ?? [], inherited: [],
+    values: over.values ?? [], inherited: over.inherited ?? [],
     dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: false, oldKeys: false,
       schedules: state.schedules, inheritedSchedules: DEFAULTS, defaults: DEFAULTS, ...over.dreamer },
   });
@@ -32,7 +34,7 @@ const open = async (over: Over = {}) => {
     : path === '/dashboard/dreamer/runs' ? { ...envelope, runs: [], truncated: false }
     : path === '/dashboard/editing' ? { ...envelope, editing: over.editing ?? true, copies: 0 }
     : path === '/dashboard/settings' ? settingsOf()
-    : null);
+    : null, new Map(), over.picker ? { picker: () => over.picker! } : {});
   await view.click(`project:${PROJECT}`);
   view.asked();
   await view.click('project-tab:dreamer');
@@ -257,5 +259,96 @@ describe('dreamer editing: the schedules', () => {
   test('has no Revert when the project file sets no Dreamer key', async () => {
     const view = await edit();
     assert.equal(view.byFocus('dream-revert'), undefined);
+  });
+});
+
+describe('dreamer editing: the model of a task', () => {
+  const entry = (path: string, value: unknown, hidden = false) => ({ path: path.split(' '), value, hidden });
+  const set = (path: string, value: unknown) => ({ path: path.split(' '), value });
+  const VALUES = [entry('dreamer opencode tasks verify model', 'a/own'), entry('dreamer opencode tasks curate model', { model: 'a/entry', variant: 'high' })];
+  const editor = async (over: Over = {}) => {
+    const view = await open({ values: VALUES, inherited: [entry('dreamer pi tasks verify model', 'a/above')], ...over });
+    await view.press('dream-edit');
+    return view;
+  };
+  const changes = async (view: Awaited<ReturnType<typeof editor>>) => {
+    await view.press('dream-save');
+    return view.sent()[0]?.body.changes ?? null;
+  };
+
+  test('is shown for each harness, with the model of the user file as a hint', async () => {
+    const view = await editor();
+    assert.equal(view.byFocus('dream-model:verify')!.value, 'a/own');
+    assert.equal(view.flag('dream-harness:opencode', 'aria-pressed'), 'true');
+    await view.press('dream-harness:pi');
+    assert.equal(view.byFocus('dream-model:verify')!.value, '');
+    assert.match(view.byFocus('dream-model:verify')!.getAttribute('placeholder')!, /a\/above/);
+    // The tab that is on screen now, not the one that was drawn before.
+    assert.equal(document.activeElement as unknown, view.byFocus('dream-harness:pi'));
+  });
+
+  test('saves the models of two harnesses, with their qualifiers, and says where the history goes', async () => {
+    const view = await editor();
+    assert.doesNotMatch(view.text(), /sends memory and conversation history/);
+    await view.type('dream-model:verify', 'b/new');
+    await view.type('dream-qualifier:verify', 'fast');
+    await view.press('dream-harness:pi');
+    await view.type('dream-model:verify', 'c/pi');
+    await view.type('dream-qualifier:verify', 'high', 'change');
+    assert.match(view.text(), /sends memory and conversation history/);
+    assert.deepEqual(await changes(view), [
+      set('dreamer opencode tasks verify model', 'b/new'), set('dreamer opencode tasks verify variant', 'fast'),
+      set('dreamer pi tasks verify model', 'c/pi'), set('dreamer pi tasks verify thinking_level', 'high'),
+    ]);
+  });
+
+  test('removes a model whose field was emptied', async () => {
+    const view = await editor();
+    await view.type('dream-model:verify', '');
+    assert.deepEqual(await changes(view), [{ path: ['dreamer', 'opencode', 'tasks', 'verify', 'model'], remove: true }]);
+  });
+
+  test('sends nothing for a text that is no provider/model', async () => {
+    const view = await editor();
+    await view.type('dream-model:verify', 'https://example.invalid/m');
+    assert.equal(view.flag('dream-model:verify', 'aria-invalid'), 'true');
+    assert.equal(view.flag('dream-save', 'aria-disabled'), 'true');
+    assert.equal(await changes(view), null);
+  });
+
+  test('has no field for an entry with its own settings', async () => {
+    const view = await editor();
+    assert.equal(view.byFocus('dream-model:curate'), undefined);
+    assert.match(view.text(), /own settings/);
+  });
+
+  test('takes a model from the picker, and drops one that comes after Cancel', async () => {
+    let choose = (_model: string) => undefined as void;
+    const view = await editor({ picker: () => new Promise<string>((resolve) => { choose = resolve; }) });
+    await view.click('dream-pick:verify');
+    choose('b/picked');
+    await settle();
+    assert.equal(view.byFocus('dream-model:verify')!.value, 'b/picked');
+    await view.click('dream-pick:verify');
+    await view.press('dream-cancel');
+    choose('b/late');
+    await settle();
+    assert.equal(view.byFocus('dream-save'), undefined);
+    await view.press('dream-edit');
+    assert.equal(view.byFocus('dream-model:verify')!.value, 'a/own');
+  });
+
+  test('keeps the model fields read-only while the write runs', async () => {
+    const view = await editor({ picker: async () => 'b/picked' });
+    await view.type('dream-model:verify', 'b/new');
+    const held = hold();
+    view.writing.wait = held.wait;
+    await view.press('dream-save');
+    assert.equal((view.byFocus('dream-model:verify') as unknown as { readOnly: boolean }).readOnly, true);
+    assert.equal((view.byFocus('dream-qualifier:verify') as unknown as { readOnly: boolean }).readOnly, true);
+    assert.equal(view.flag('dream-pick:verify', 'aria-disabled'), 'true');
+    await view.press('dream-harness:pi');
+    assert.equal(view.flag('dream-harness:opencode', 'aria-pressed'), 'true');
+    await held.release();
   });
 });

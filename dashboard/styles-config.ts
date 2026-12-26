@@ -78,4 +78,9 @@ export const configStyles = `
 .mc-config .config-edit[aria-invalid="true"] { border-color: var(--chart-bad); }
 .mc-config .config-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 14px; border-bottom: 1px solid var(--border); }
 .mc-config .config-add .config-inherited { flex: 1 0 100%; }
+.mc-config .config-list { display: flex; flex-direction: column; gap: 6px; flex: 1 0 100%; }
+.mc-config .config-list:empty { display: none; }
+.mc-config .config-list-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-config .config-list-item code { min-width: 0; overflow-wrap: anywhere; }
+.mc-config .model-pick[hidden] { display: none; }
 `;

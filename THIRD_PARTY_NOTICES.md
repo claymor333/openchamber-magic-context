@@ -20,6 +20,8 @@ The controls that change settings copy behavior, labels, and confirmations of da
 
 `dashboard/config-editing.ts` follows the dashboard's `ConfigEditor.tsx`.
 
+`dashboard/model-field.ts` and `dashboard/copy-models.ts` follow the model fields of `ConfigEditor.tsx` and `DreamerPanel.tsx`.
+
     MIT License
     
     Copyright (c) 2025 Ufuk Altinok

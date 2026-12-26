@@ -102,6 +102,7 @@ const permittedIn = (scope: ConfigScope): PermittedSetting[] => PERMITTED_KEYS
     min: value.type === 'number' ? value.min : null,
     max: value.type === 'number' ? value.max ?? null : null,
     integer: value.type === 'number' && !!value.integer,
+    values: value.type === 'choice' ? [...value.values] : null,
     map: map ?? null,
     fallback: CONFIG_SETTINGS[key]?.fallback ?? null,
   }));

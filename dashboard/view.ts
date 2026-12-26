@@ -31,6 +31,8 @@ export type Page = {
   locale: () => Locale;
   /** Has the host open a web page. */
   openUrl: (url: string) => void;
+  /** OpenChamber's model picker, or null or absent where the host has none. Answers null when closed. */
+  picker?: () => ((current: string) => Promise<string | null>) | null;
   /** Draws the open view again, with its read time. */
   render: () => void;
   /** Reads everything that a view shows now. */

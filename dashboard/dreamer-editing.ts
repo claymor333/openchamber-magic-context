@@ -8,6 +8,7 @@ import { copy, type Copy } from './copy.js';
 import { describeCron, TASKS } from './dreamer-rules.js';
 import { append, button, fill, node } from './dom.js';
 import { writeMessage, type WriteResult } from './editing.js';
+import { HARNESSES, modelName, pickButton, qualifierOf, thinkingLevels, validModel, validVariant, type Harness } from './model-field.js';
 import { createResource, type Resource } from './resource.js';
 import type { Page } from './view.js';
 
@@ -22,13 +23,19 @@ const PRESETS: Array<[cron: string, label: keyof Copy]> = [
 /** The tasks with a promotion threshold, and the threshold that Magic Context uses without one. */
 const THRESHOLDS: Record<string, number> = { 'review-user-memories': 3, 'promote-primers': 2 };
 
-type Field = 'schedule' | 'threshold';
+type ModelField = `model:${Harness}` | `qualifier:${Harness}`;
+type Field = 'schedule' | 'threshold' | ModelField;
 type Change = { path: string[]; value: unknown } | { path: string[]; remove: true };
 type Controls = {
   select: HTMLSelectElement;
   cron: HTMLInputElement;
   words: HTMLElement;
   threshold: HTMLInputElement | null;
+  /** The model of the task for the chosen harness, and its qualifier. Null for a form of its own. */
+  model: HTMLInputElement | null;
+  pick: HTMLElement | null;
+  qualifier: HTMLInputElement | HTMLSelectElement | null;
+  said: HTMLElement;
 };
 type Editor = {
   element: HTMLElement;
@@ -62,6 +69,8 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   /** The task whose switch sent the last write: its card shows the answer. */
   let switched: string | null = null;
   let editor: Editor | null = null;
+  /** The harness whose task models the editor shows. */
+  let harness: Harness = 'opencode';
   /** The tasks for which the user chose a custom schedule in the list. */
   const custom = new Set<string>();
   /** The editor's place in the tab. */
@@ -70,7 +79,9 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   const t = (): Copy => copy[page.locale()];
   const key = (task: string, field: Field): string => `dreamer:${project.identity}:${task}:${field}`;
   const draft = (task: string, field: Field): string | undefined => page.drafts.get(key(task, field));
-  const hasDrafts = (): boolean => Object.keys(TASKS).some((task) => draft(task, 'schedule') !== undefined || draft(task, 'threshold') !== undefined);
+  const MODEL_FIELDS: ModelField[] = HARNESSES.flatMap(([name]) => [`model:${name}`, `qualifier:${name}`] as ModelField[]);
+  const FIELDS: Field[] = ['schedule', 'threshold', ...MODEL_FIELDS];
+  const hasDrafts = (): boolean => Object.keys(TASKS).some((task) => FIELDS.some((field) => draft(task, field) !== undefined));
   const data = (): Settings | null => settings.data;
   /** Whether a change of the tasks can be sent. */
   const writable = (): boolean => page.editing.allowed() && !!data()?.token && !data()!.dreamer.oldKeys;
@@ -79,7 +90,21 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     const found = list.find((entry) => entry.path.join('.') === `dreamer.tasks.${task}.promotion_threshold`);
     return typeof found?.value === 'number' ? found.value : undefined;
   };
+  const modelPath = (task: string, field: ModelField): string[] => {
+    const [kind, name] = field.split(':') as ['model' | 'qualifier', Harness];
+    return ['dreamer', name, 'tasks', task, kind === 'model' ? 'model' : qualifierOf(name)];
+  };
+  const entry = (list: Settings['values'] | undefined, path: string[]) => list?.find((item) => item.path.join('.') === path.join('.'));
+  /** A value that the page cannot show in a field: hidden, or an entry with its own settings. */
+  const fixed = (task: string, field: ModelField): boolean => {
+    const own = entry(data()?.values, modelPath(task, field));
+    return !!own && (own.hidden || typeof own.value !== 'string');
+  };
   const current = (task: string, field: Field): string => {
+    if (field !== 'schedule' && field !== 'threshold') {
+      const own = entry(data()?.values, modelPath(task, field))?.value;
+      return typeof own === 'string' ? own : '';
+    }
     const value = field === 'schedule' ? data()?.dreamer.schedules[task] ?? ''
       : data() ? stored(data()!.values, task) ?? stored(data()!.inherited, task) : undefined;
     return String(value ?? '');
@@ -91,6 +116,13 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     page.render();
   };
   const onSchedule = (task: string): string => data()?.dreamer.defaults[task] || FALLBACK_CRON;
+
+  const invalid = (field: ModelField, text: string): boolean => {
+    if (text.trim() === '') return false;
+    const [kind, name] = field.split(':') as ['model' | 'qualifier', Harness];
+    if (kind === 'model') return !validModel(text.trim());
+    return name === 'opencode' ? !validVariant(text.trim()) : !thinkingLevels(name).includes(text);
+  };
 
   const changesOf = (): Array<{ change: Change; draft: [string, string] }> => Object.keys(TASKS).flatMap((task) => {
     const found: Array<{ change: Change; draft: [string, string] }> = [];
@@ -104,6 +136,14 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       const change: Change | null = threshold !== '' ? { path: at('threshold'), value: Number(threshold) }
         : stored(data()!.values, task) !== undefined ? { path: at('threshold'), remove: true } : null;
       if (change) found.push({ change, draft: [key(task, 'threshold'), threshold] });
+    }
+    for (const field of MODEL_FIELDS) {
+      const text = draft(task, field);
+      if (text === undefined || text.trim() === current(task, field) || fixed(task, field)) continue;
+      const path = modelPath(task, field);
+      const change: Change | null = text.trim() !== '' ? { path, value: text.trim() }
+        : entry(data()!.values, path) ? { path, remove: true } : null;
+      if (change) found.push({ change, draft: [key(task, field), text] });
     }
     return found;
   });
@@ -152,8 +192,13 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     }, t().dreamerSaved, undefined, task);
   };
 
+  const bad = (): boolean => Object.keys(TASKS).some((task) => MODEL_FIELDS.some((field) => {
+    const text = draft(task, field);
+    return text !== undefined && invalid(field, text);
+  }));
+
   const save = (): void => {
-    if (writing || !writable()) return;
+    if (writing || !writable() || bad()) return;
     const changes = changesOf();
     if (!changes.length) return;
     void send('config-save', {
@@ -164,10 +209,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   };
 
   const forgetDrafts = (): void => {
-    for (const task of Object.keys(TASKS)) {
-      page.drafts.clear(key(task, 'schedule'));
-      page.drafts.clear(key(task, 'threshold'));
-    }
+    for (const task of Object.keys(TASKS)) for (const field of FIELDS) page.drafts.clear(key(task, field));
     custom.clear();
   };
   const focus = (name: string): void => find(name)?.focus({ preventScroll: true });
@@ -198,6 +240,64 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     const result = await send('config-revert', { project: project.identity, token }, t().dreamerReverted);
     // The button goes when nothing is left to remove.
     if (result?.kind === 'done') focus('dream-save');
+  };
+
+  const showHarness = (next: Harness): void => {
+    if (writing || next === harness) return;
+    harness = next;
+    editor = null;
+    page.render();
+    focus(`dream-harness:${next}`);
+  };
+
+  /** The model fields of one task, for the chosen harness. */
+  const modelFields = (task: string, label: string, of: () => Editor['tasks']): Pick<Controls, 'model' | 'pick' | 'qualifier' | 'said'> & { row: HTMLElement } => {
+    const words = t();
+    const modelField: ModelField = `model:${harness}`;
+    const qualifierField: ModelField = `qualifier:${harness}`;
+    const said = node('span', 'dreamer-cron-human');
+    const row = append(node('div', 'dreamer-edit-model'), node('span', '', words.modelLabel));
+    if (fixed(task, modelField) || fixed(task, qualifierField)) {
+      const value = entry(data()!.values, modelPath(task, modelField));
+      if (value && !value.hidden) row.append(node('code', '', modelName(value.value)));
+      row.append(node('span', 'dreamer-cron-human', words.modelOwnForm));
+      return { model: null, pick: null, qualifier: null, said, row };
+    }
+    const input = node('input', 'dreamer-input mono') as HTMLInputElement;
+    input.setAttribute('data-focus', `dream-model:${task}`);
+    input.setAttribute('aria-label', `${label}: ${words.modelLabel}`);
+    input.setAttribute('spellcheck', 'false');
+    const inherited = entry(data()?.inherited, modelPath(task, modelField))?.value;
+    input.setAttribute('placeholder', modelName(inherited) ? fill(words.configInheritedValue, { value: modelName(inherited) }) : words.modelUse);
+    input.addEventListener('input', () => edit(task, modelField, input.value));
+    const pick = harness === 'opencode' ? pickButton(page, words.modelChoose, `dream-pick:${task}`, () => input.value.trim(), (model) => {
+      // A choice for a closed editor is dropped.
+      if (!writing && writable() && editor?.tasks === of()) edit(task, modelField, model);
+    }, () => {
+      message = t().modelPickFailed;
+      page.render();
+    }) : null;
+    let qualifier: HTMLInputElement | HTMLSelectElement;
+    if (harness === 'opencode') {
+      const text = node('input', 'dreamer-input') as HTMLInputElement;
+      text.setAttribute('spellcheck', 'false');
+      text.setAttribute('placeholder', words.modelQualifier);
+      text.addEventListener('input', () => edit(task, qualifierField, text.value));
+      qualifier = text;
+    } else {
+      const list = node('select', 'dreamer-input') as HTMLSelectElement;
+      list.append(...['', ...thinkingLevels(harness)].map((value) => {
+        const option = node('option', '', value || words.modelQualifier) as HTMLOptionElement;
+        option.value = value;
+        return option;
+      }));
+      list.addEventListener('change', () => { if (!writing) edit(task, qualifierField, list.value); });
+      qualifier = list;
+    }
+    qualifier.setAttribute('data-focus', `dream-qualifier:${task}`);
+    qualifier.setAttribute('aria-label', `${label}: ${words.modelQualifier}`);
+    row.append(input, ...pick ? [pick] : [], qualifier, said);
+    return { model: input, pick, qualifier, said, row };
   };
 
   const buildEditor = (): Editor => {
@@ -243,20 +343,26 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
         input.addEventListener('input', () => edit(task, 'threshold', input.value));
       }
       const said = node('span', 'dreamer-cron-human');
-      tasks.set(task, { select, cron, words: said, threshold });
+      const { row: models, ...model } = modelFields(task, label, () => tasks);
+      tasks.set(task, { select, cron, words: said, threshold, ...model });
       return append(node('div', 'dreamer-edit-row'),
         append(node('div', 'dreamer-edit-name'), node('span', '', label), node('code', '', task)),
         append(node('div', 'dreamer-edit-fields'), select, cron, said,
-          threshold && append(node('label', 'dreamer-edit-threshold'), node('span', '', words.dreamerThreshold), threshold)));
+          threshold && append(node('label', 'dreamer-edit-threshold'), node('span', '', words.dreamerThreshold), threshold), models));
     });
     const notes = node('div');
     const status = node('p', 'dreamer-save-status');
     status.setAttribute('role', 'status');
-    const saveButton = button('mc-button', words.dreamerSave, 'dream-save', save);
-    const cancelButton = button('mc-button', words.dialogCancel, 'dream-cancel', cancel);
-    const revertButton = button('mc-button', words.dreamerRevert, 'dream-revert', () => void revert());
+    const saveButton = button('btn sm', words.dreamerSave, 'dream-save', save);
+    const cancelButton = button('btn sm', words.dialogCancel, 'dream-cancel', cancel);
+    const revertButton = button('btn sm', words.dreamerRevert, 'dream-revert', () => void revert());
+    const tabs = append(node('div', 'dreamer-harness'), ...HARNESSES.map(([name, text]) => {
+      const tab = button('btn sm', text, `dream-harness:${name}`, () => showHarness(name));
+      tab.setAttribute('aria-pressed', String(name === harness));
+      return tab;
+    }));
     const element = append(node('div', 'dreamer-editor'),
-      node('p', 'mcp-note', words.dreamerEditNote), notes, ...rows, node('p', 'dreamer-hint', words.dreamerCronHint),
+      node('p', 'mcp-note', words.dreamerEditNote), notes, tabs, ...rows, node('p', 'dreamer-hint', words.dreamerCronHint),
       append(node('div', 'dreamer-edit-actions'), saveButton, cancelButton, revertButton), status);
     return { element, notes, tasks, save: saveButton, cancel: cancelButton, revert: revertButton, status };
   };
@@ -302,14 +408,31 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       // Text that is typed while a write runs would be lost.
       controls.select.disabled = writing;
       controls.cron.readOnly = writing;
+      if (controls.model && controls.qualifier) {
+        const modelField: ModelField = `model:${harness}`;
+        const qualifierField: ModelField = `qualifier:${harness}`;
+        const model = draft(task, modelField) ?? current(task, modelField);
+        if (controls.model.value !== model) controls.model.value = model;
+        controls.model.readOnly = writing;
+        const qualifier = draft(task, qualifierField) ?? current(task, qualifierField);
+        if (controls.qualifier.value !== qualifier) controls.qualifier.value = qualifier;
+        if (harness === 'opencode') (controls.qualifier as HTMLInputElement).readOnly = writing;
+        else controls.qualifier.disabled = writing;
+        if (controls.pick) setAttribute(controls.pick, 'aria-disabled', writing || !writable());
+        controls.model.setAttribute('aria-invalid', String(invalid(modelField, model)));
+        controls.said.textContent = invalid(modelField, model) ? words.modelFormat
+          : invalid(qualifierField, qualifier) ? words.variantFormat : '';
+      }
       if (controls.threshold) {
         const threshold = draft(task, 'threshold') ?? current(task, 'threshold');
         if (controls.threshold.value !== threshold) controls.threshold.value = threshold;
         controls.threshold.readOnly = writing;
       }
     }
-    editor.notes.replaceChildren(...notes());
-    setAttribute(editor.save, 'aria-disabled', writing || !writable() || !changesOf().length);
+    const changes = changesOf();
+    const models = changes.some(({ change }) => 'value' in change && change.path[1] !== 'tasks');
+    editor.notes.replaceChildren(...notes(), ...models ? [node('p', 'mcp-note dreamer-note', words.modelNote)] : []);
+    setAttribute(editor.save, 'aria-disabled', writing || !writable() || bad() || !changes.length);
     setAttribute(editor.cancel, 'aria-disabled', writing);
     setAttribute(editor.revert, 'aria-disabled', writing || !writable());
     editor.revert.hidden = !removable();
@@ -376,6 +499,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       // Changed text stays in the drafts. Nothing else that was read stays.
       close();
       custom.clear();
+      harness = 'opencode';
       settings.reset();
     },
   };

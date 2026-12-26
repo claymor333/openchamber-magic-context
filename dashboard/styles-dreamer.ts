@@ -87,4 +87,8 @@ export const dreamerStyles = `
 .mcp .dreamer-edit-threshold input { width: 110px; }
 .mcp .dreamer-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mcp .dreamer-edit-actions [aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mcp .dreamer-harness { display: flex; flex-wrap: wrap; gap: 6px; }
+.mcp .dreamer-harness [aria-pressed="true"] { border-color: var(--accent); }
+.mcp .dreamer-edit-model { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 0 100%; }
+.mcp .dreamer-edit-model .dreamer-input { flex: 1 1 140px; min-width: 0; }
 `;

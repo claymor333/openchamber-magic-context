@@ -3,6 +3,7 @@ import { type ConfigFileState, type ConfigFileView, type ConfigOverview, type Co
 import { CONFIG_FIELDS, CONFIG_HELP, PROTECTED_TOOLS_DETAILS, RESTART_SETTINGS } from './config-fields.js';
 import type { ConfigForm } from './config-editing.js';
 import { sectionsOf, switchState, type Section } from './config-layout.js';
+import { HARNESSES } from './model-field.js';
 import { copy, type Copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
 
@@ -30,8 +31,18 @@ const fieldOf = (key: string): readonly [string, string] | undefined => {
   return model === 'default' ? [label, about] : [`${label} · ${model}`, ''];
 };
 
+/** A model setting of one agent and harness, as `dreamer.pi.tasks.verify.model`. */
+const MODEL_KEY = /^(historian|dreamer)\.(opencode|pi|omp)\.(?:tasks\.)?(.+)$/;
+
 /** The dashboard's name of a setting, or the last two parts of its key. */
-const labelOf = (key: string): string => fieldOf(key)?.[0] ?? key.split('.').slice(-2).map(humanize).join(' · ');
+const labelOf = (key: string): string => {
+  const model = MODEL_KEY.exec(key);
+  if (model) {
+    const harness = HARNESSES.find(([name]) => name === model[2])![1];
+    return [humanize(model[1]!), harness, ...model[3]!.split('.').map(humanize)].join(' · ');
+  }
+  return fieldOf(key)?.[0] ?? key.split('.').slice(-2).map(humanize).join(' · ');
+};
 
 export const emptyState = (icon: string, text: string, ...hints: string[]): HTMLElement =>
   append(node('div', 'empty-state'), node('span', 'empty-state-icon', icon), node('span', '', text), ...hints.map((hint) => node('span', 'config-hint', hint)));
@@ -168,7 +179,7 @@ export const renderConfigFile = (
   const parts = present.map(({ section, rows }, at) => {
     const name = t[`group_${section}`];
     const panel = append(node('section', 'config-section-panel'), node('h2', '', name),
-      ...rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]));
+      ...rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]), form?.extra(section) ?? null);
     panel.setAttribute('aria-label', name);
     const item = button('config-section-item', '', `config-section-${section}`, () => show(section));
     append(item, node('span', 'config-section-number', String(at + 1).padStart(2, '0')), node('span', '', name));
