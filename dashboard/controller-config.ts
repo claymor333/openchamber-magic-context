@@ -2,7 +2,7 @@
 import { createConfigEditing, type ConfigTargetName } from './config-editing.js';
 import { configSchema, parseDto, projectConfigSchema, type ConfigOverview, type ProjectConfig } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, node, replaceKeepingFocus } from './dom.js';
+import { append, button, keepingScroll, node, replaceKeepingFocus } from './dom.js';
 import { createRecoveryCopies } from './recovery-copies.js';
 import { createResource } from './resource.js';
 import { configStyles } from './styles-config.js';
@@ -74,15 +74,20 @@ export const configView: ViewFactory = (page) => {
       editing.signature()]);
     if (signature === drawn) return editing.refresh();
     drawn = signature;
+    const draw = (...children: HTMLElement[]): void => {
+      const scrolled = keepingScroll(content, 'config-section-index');
+      replaceKeepingFocus(content, ...children);
+      scrolled();
+    };
     const pending = (failure: unknown) => failure ? [] : [node('div', 'empty-state', t.loading)];
-    if (!data) return replaceKeepingFocus(content, ...pending(overview.failure));
+    if (!data) return draw(...pending(overview.failure));
     if (target === 'user') {
-      replaceKeepingFocus(content, renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form()));
+      draw(renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form()));
       return editing.refresh();
     }
-    if (!selected) return replaceKeepingFocus(content, renderConfigProjects(data, selected, page.locale(), select));
+    if (!selected) return draw(renderConfigProjects(data, selected, page.locale(), select));
     const back = button('btn sm config-back', t.configBack, 'config-back', () => select(''));
-    replaceKeepingFocus(content, back, ...file
+    draw(back, ...file
       ? [renderConfigFile(file, page.locale(), projectState, 'project', page.openUrl, editing.form())] : pending(project.failure));
     editing.refresh();
   };

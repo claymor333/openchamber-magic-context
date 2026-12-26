@@ -93,6 +93,9 @@ const orphans = (data: DirectiveData, { writes }: DirectiveEditing, t: (typeof c
 export const directivesPending = (locale: Locale): HTMLElement[] =>
   [header(copy[locale].directivesTitle), append(node('div', 'scroll-area'), node('div', 'empty-state', copy[locale].loading))];
 
+/** The lines above and the part that scrolls, of each container. The part that scrolls stays. */
+const frames = new WeakMap<HTMLElement, { top: HTMLElement; body: HTMLElement }>();
+
 export const renderDirectives = (
   container: HTMLElement,
   data: DirectiveData,
@@ -158,11 +161,13 @@ export const renderDirectives = (
   if (!data.candidates) candidates.append(node('p', 'note', t.candidatesUnavailable));
   else if (!data.candidates.length) candidates.append(empty('📝', t.noCandidates));
 
-  const parts = [
+  let frame = frames.get(container);
+  if (!frame) frames.set(container, frame = { top: node('div', 'mc-top'), body: node('div', 'scroll-area') });
+  frame.top.replaceChildren(...[
     header(t.directivesTitle, node('span', 'mc-counts', fill(t.directiveCounts, { active: data.active ?? '—', dismissed: data.dismissed ?? '—' }))),
     append(node('div', 'filter-bar'), picker),
     data.truncated ? node('p', 'note', t.truncated) : null,
-    append(node('div', 'scroll-area'), ...editing ? orphans(data, editing, t) : [], list, candidates),
-  ].filter((element): element is HTMLElement => element !== null);
-  draw(container, ...parts);
+  ].filter((element): element is HTMLElement => element !== null));
+  frame.body.replaceChildren(...editing ? orphans(data, editing, t) : [], list, candidates);
+  draw(container, frame.top, frame.body);
 };

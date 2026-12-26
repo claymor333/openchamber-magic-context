@@ -749,3 +749,14 @@ describe('config editing: the model settings', () => {
     ]);
   });
 });
+
+describe('the position of the section tabs', () => {
+  test('stays after a save, on a page that is too narrow for all of them', async () => {
+    const view = await open();
+    await view.type('config-input:toast_duration_ms', '8000');
+    view.byClass('config-section-index')[0]!.scrollLeft = 200;
+    await view.press('config-save');
+    assert.equal(view.sent().length, 1);
+    assert.equal(view.byClass('config-section-index')[0]!.scrollLeft, 200);
+  });
+});

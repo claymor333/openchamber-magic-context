@@ -280,6 +280,24 @@ describe('editing a directive', () => {
   });
 });
 
+describe('the reading position', () => {
+  const writes: Array<[string, (view: Awaited<ReturnType<typeof open>>) => Promise<void>, (view: Awaited<ReturnType<typeof open>>) => Promise<void>]> = [
+    ['a save', async (view) => { await view.click('edit:directive:1'); view.type('directive:1', 'better'); }, (view) => view.click('save:directive:1')],
+    ['a confirmed delete', (view) => view.click('delete:directive:1'), (view) => view.answer('confirm-yes')],
+    ['a second click', (view) => view.click('status:1'), (view) => view.click('status:1')],
+  ];
+  for (const [name, before, write] of writes) {
+    test(`stays after ${name}`, async () => {
+      const view = await open();
+      await before(view);
+      view.byClass('scroll-area')[0]!.scrollTop = 200;
+      await write(view);
+      assert.equal(view.writes().length, 1);
+      assert.equal(view.byClass('scroll-area')[0]!.scrollTop, 200);
+    });
+  }
+});
+
 describe('the confirmations of a directive', () => {
   test('ask for a second click to dismiss, restore and promote, and say what follows', async () => {
     for (const [key, name, body, effect] of [

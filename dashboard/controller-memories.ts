@@ -4,7 +4,7 @@
 import { memoriesSchema, memoryStatsSchema, type Memories, type MemoryRecord, type MemoryStats } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, node, replaceKeepingFocus } from './dom.js';
+import { append, button, keepingScroll, node, replaceKeepingFocus } from './dom.js';
 import { createPaged, type Paged } from './paged.js';
 import { memoryPanel } from './memory-detail.js';
 import { createMemoryEditing } from './memory-editing.js';
@@ -199,8 +199,10 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     const controls = opened ? editing.panel(opened) : undefined;
     // Controls show the reason of a refusal themselves. Without them, such as after editing was
     // turned off, it stands at the end of the panel.
+    const textScrolled = keepingScroll(overlay, 'mcp-memory-full');
     replaceKeepingFocus(overlay, ...opened ? [memoryPanel(opened, page.locale(), close, controls, controls ? null : editing.message(opened.id))] : []);
-    // A panel that is drawn again stays where the user scrolled it.
+    // A panel that is drawn again, and its text box, stay where the user scrolled them.
+    textScrolled();
     const drawnAgain = sheet();
     if (drawnAgain && scrolled) drawnAgain.scrollTop = scrolled;
   };

@@ -3,7 +3,7 @@
 import { sessionDetailSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, keepingFocus, node, replaceKeepingFocus } from './dom.js';
+import { append, button, keepingFocus, keepingScroll, node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
 import { compartmentList, compartmentsPart } from './session-compartments.js';
 import { factsPart, notesPart } from './session-facts-notes.js';
@@ -61,6 +61,8 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
     tabs.setAttribute('aria-label', t.sessionParts);
     // Read before the part is built: an open note field moves to its new card, and loses the focus there.
     const draw = keepingFocus();
+    // A table of a part scrolls sideways on a narrow page.
+    const scrolled = keepingScroll(element, 'mcp-scroll');
     const summary = append(node('div', 'card mcp-summary'),
       append(node('div', 'mcp-row'), harnessBadge(detail?.harness ?? row.harness), node('span', 'card-title', detail?.projectName ?? row.projectName)),
       node('div', 'id-text selectable', row.id),
@@ -68,6 +70,7 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
       detail ? node('span', 'pill gray mcp-json', t.sessionJson) : null);
     draw(element, ...[top, tabs, summary, active.strip?.() ?? null, append(node('div', 'list-gap mcp-part'), ...active.render())]
       .filter((child): child is HTMLElement => child !== null));
+    scrolled();
   };
 
   return {

@@ -95,8 +95,13 @@ export const logsView: ViewFactory = (page) => {
     const signature = JSON.stringify([page.locale(), data?.path ?? null, Boolean(resource.failure), shown.map((entry) => [logKey(entry), entry.text.length])]);
     if (signature !== drawn) {
       drawn = signature;
+      const read = new Map([...textBoxes()].map(([key, box]) => [key, box.scrollTop]));
       // A first read that failed shows no list; the page says why.
       list.replaceChildren(...data ? renderLogEntries(shown, page.locale(), data.path) : resource.failure ? [] : [node('div', 'empty-state', t.logLoading)]);
+      for (const [key, box] of textBoxes()) {
+        const top = read.get(key);
+        if (top) box.scrollTop = top;
+      }
     }
     if (follow) list.scrollTop = list.scrollHeight;
     else if (place) {
@@ -104,6 +109,12 @@ export const logsView: ViewFactory = (page) => {
       place = readPlace(list) ?? place;
     }
   };
+
+  /** A long entry scrolls in its own box, and a new drawing makes the box anew. */
+  const textBoxes = (): Map<string, HTMLElement> => new Map(Array.from(list.querySelectorAll?.<HTMLElement>('[data-entry]') ?? []).flatMap((entry) => {
+    const box = (Array.from(entry.children) as HTMLElement[]).find((child) => child.className === 'mc-log-text');
+    return box ? [[entry.getAttribute('data-entry')!, box] as const] : [];
+  }));
 
   const view: View = {
     id: 'logs',

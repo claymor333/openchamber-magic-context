@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { detail, openSession, row } from './dashboard-session-harness.js';
+import { settle } from './dashboard-view-harness.js';
 
 const run = (id: number, over: object = {}) => ({
   id, parent: null, subagent: 'historian', task: null, provider: 'anthropic', model: 'haiku', startedAt: '2026-03-02T09:05:00.000',
@@ -18,6 +19,18 @@ const tokens = {
 const withDetail = (over: object) => openSession({ '/dashboard/sessions/detail': () => detail(over) });
 
 describe('dashboard session historian and meta', () => {
+  test('keeps the sideways position of the table when the session is read again', async () => {
+    let runs = [run(1)];
+    const view = await openSession({ '/dashboard/sessions/detail': () => detail({ historian: runs }) });
+    await view.click('part:historian');
+    view.byClass('mcp-scroll')[0]!.scrollLeft = 150;
+    runs = [run(2), run(1)];
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    assert.equal(view.byClass('historian-table').length, 1);
+    assert.equal(view.byClass('mcp-scroll')[0]!.scrollLeft, 150);
+  });
+
   test('shows the parts in the order of the dashboard and reads nothing more for them', async () => {
     const view = await withDetail({ historian: [run(1), run(2)] });
     assert.deepEqual(view.byClass('tab-pill').map((tab) => tab.textContent),

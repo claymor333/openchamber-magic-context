@@ -28,6 +28,14 @@ describe('the status of one memory', () => {
     assert.deepEqual(view.byTag('input').filter((input) => input.getAttribute('type') === 'checkbox'), []);
   });
 
+  test('keeps the position of the text box when the panel is drawn again', async () => {
+    const view = await openEditing();
+    await open(view);
+    view.byClass('mcp-memory-full')[0]!.scrollTop = 120;
+    await view.pick('memory-pick-status', 'permanent');
+    assert.equal(view.byClass('mcp-memory-full')[0]!.scrollTop, 120);
+  });
+
   test('is picked, then applied with a second click, and says what follows', async () => {
     const view = await openEditing();
     await open(view);

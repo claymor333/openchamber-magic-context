@@ -38,6 +38,11 @@ export class FakeElement {
     if (document?.activeElement && this.contains(document.activeElement)) document.activeElement = document.body;
     this.parent.children = this.parent.children.filter((child) => child !== this);
     this.parent = null;
+    // As in a browser: an element that leaves the page is at its start when it comes back.
+    for (const element of [this, ...this.findAll(() => true)] as Array<{ scrollTop?: number; scrollLeft?: number }>) {
+      if (element.scrollTop) element.scrollTop = 0;
+      if (element.scrollLeft) element.scrollLeft = 0;
+    }
   }
 
   setAttribute(name: string, value: string): void {
@@ -60,8 +65,10 @@ export class FakeElement {
     return this.findAll((candidate) => candidate === element).length > 0;
   }
 
-  /** Only a selector of one attribute without a value. */
+  /** Only a selector of one class, or of one attribute without a value. */
   querySelectorAll(selector = ''): FakeElement[] {
+    const [, className] = /^\.([A-Za-z0-9_-]+)$/.exec(selector) ?? [];
+    if (className !== undefined) return this.findAll((element) => element.className.split(' ').includes(className));
     const [, name] = /^\[([a-z-]+)\]$/.exec(selector) ?? [];
     return name === undefined ? [] : this.findAll((element) => element.getAttribute(name) !== null);
   }
