@@ -94,13 +94,25 @@ Memory text is read only while the tab is open. Selecting another tab or leaving
 
 The first line rates the project with a colored dot (red when an enabled task last failed, amber while a broad verification is unfinished or an enabled task never ran, green after a success, else gray), and shows **{count} on**, **{count} failed**, **per-project** or **inherited**, and the project directory, with the identity as its tooltip.
 
-Below it is one card per task of the dashboard's registry: its name, description, a dot for its last run, its schedule in words, and the time to its next run or **overdue**, or **Disabled**. A schedule that the page cannot describe with certainty shows as stored. Schedule times are in the time zone of the host, where Magic Context runs them; **Started** in the run history is in the time zone of the browser. A card shows the failure of the task's newest listed run, or else the stored error, cut after two lines with the full text in its tooltip. An unfinished broad verification shows that it resumes by itself. The dashboard's on/off switch and settings button are not here. The `evaluate-smart-notes` task is left out when the user file sets `smart_notes.enabled` to false.
+Below it is one card per task of the dashboard's registry: its name, description, a dot for its last run, its schedule in words, and the time to its next run or **overdue**, or **Disabled**. A schedule that the page cannot describe with certainty shows as stored. Schedule times are in the time zone of the host, where Magic Context runs them; **Started** in the run history is in the time zone of the browser. A card shows the failure of the task's newest listed run, or else the stored error, cut after two lines with the full text in its tooltip. An unfinished broad verification shows that it resumes by itself. The `evaluate-smart-notes` task is left out when the user file sets `smart_notes.enabled` to false.
 
 **Run History** lists the last 50 runs, newest first: start, task, status, duration, output, tokens in and out (with the cache counts in the tooltip), backlog, changed memories, and detail (the progress, the skip reason, or the failure). The table scrolls sideways on a narrow page. Selecting a run that changed memories shows the written, merged, and archived ones with their categories. They are read once, and **Retry** reads them again after a failure. Older runs recorded only counts; as in the dashboard, the memories listed for them are those that changed while the run ran.
 
 The history shows **Loading dream history...** and then **No dream runs yet** when there is none. **No dreamer activity** appears when the project has no task, no run was found, and no lease or earlier run is recorded. A list, a schedule, or a value that could not be read is shown as unavailable or **—**, never as empty or zero, and a shortened list says so.
 
-Differences from dashboard v0.21.7: there is no editing, and a value that the dashboard would leave blank or cannot show is marked as unavailable.
+#### Changing the schedules
+
+While [Allow editing](editing.md) is on, each task card has the dashboard's on/off switch, and the first line has the settings button (**⚙**). Both write the project's `magic-context.jsonc` through the [config writer](config-writing.md), which keeps a backup first.
+
+- **The switch** asks for a second click within 3 seconds. Off writes an empty schedule. On writes the task's default schedule, or `0 3 * * *` for a task without one. The answer shows on the card that was clicked.
+- **⚙** opens the schedules in place of the cards: for each task a list (**Nightly (3am)**, **Weekly (Sun 4am)**, **Every 6 hours**, **Hourly**, **Disabled**, **Custom cron…**), the cron expression with its meaning, and for `review-user-memories` and `promote-primers` the **Promotion threshold** (2–20). **Save** sends only what was changed. **Cancel** gives the text up.
+- **Revert to inherited** asks in a dialog that names the count. It removes the project's listed Dreamer settings; other keys and comments stay. Where a task entry keeps a key that is not listed, or `verify-broad` would otherwise change, the inherited schedule is written instead of nothing.
+
+The page says beforehand when a change turns the Dreamer on, because the settings have no `dreamer` block yet, and when the Dreamer is off. While either file has Dreamer keys in an old form, nothing under `dreamer.tasks` can be changed and the page says how to convert them. When the file changed after it was read, nothing is written and the typed text stays. A schedule is never removed by **Save**, and the first task entry writes `verify-broad` with the value it had, because Magic Context would otherwise turn it off.
+
+Text that is typed stays when you leave the tab, and nothing else that was read stays. The fields are read-only while a write runs.
+
+Differences from dashboard v0.21.7: the schedules open in the tab, not in a window of their own; a switch asks for a second click; **Revert to inherited** keeps hand-written keys and comments instead of removing the whole `dreamer` block; and a value that the dashboard would leave blank or cannot show is marked as unavailable.
 
 The dashboard has a State, Lease, and Last Run banner only on its view of all projects, which v0.21.7 no longer opens, so this page does not show it.
 

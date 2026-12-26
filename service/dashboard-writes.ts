@@ -1,5 +1,6 @@
 // The write functions of the dashboard. The page calls one as POST /dashboard/write/<name>.
 // Each view with writes has its own dashboard-writes-<view>.ts file. To add one, spread it here.
+import { settingsWrites } from './dashboard-writes-settings.js';
 import type { Write } from './dashboard-write.js';
 import { directiveWrites } from './dashboard-writes-directives.js';
 import { memoryWrites } from './dashboard-writes-memories.js';
@@ -11,4 +12,5 @@ export const dashboardWrites: Record<string, Write> = {
   ...memoryWrites,
   ...noteWrites,
   ...workspaceWrites,
+  ...settingsWrites,
 };

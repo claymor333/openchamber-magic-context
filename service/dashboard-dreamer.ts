@@ -10,6 +10,7 @@ import type { ConfigFileState, ReadState } from '../dashboard-shared.js';
 import type { ServiceConfig } from './config.js';
 import { parseJsonc } from './dashboard-config.js';
 import { hasColumns, readBoth, readFrom } from './dashboard-db.js';
+import { combinedConfig, effectiveSchedule, TASK_DEFAULTS } from './dreamer-schedules.js';
 import {
   identityOf, isProjectId, isRowId, placeholders, readProjectIndex, safeText, shortIdentity, storedPaths, answerBudget,
   type ProjectIndex,
@@ -25,14 +26,6 @@ const MAX_CHANGES = 500;
 const CHANGE_ROWS = MAX_CHANGES * 3;
 const MAX_TEXT = 4_000;
 const MAX_CONFIG_BYTES = 256 * 1024;
-
-// The dashboard's task registry and the default schedule of each task. An empty schedule is off.
-const TASK_DEFAULTS: Record<string, string> = {
-  'map-memories': '0 2 * * *', verify: '0 3 * * *', 'verify-broad': '0 4 * * 0', curate: '0 4 * * 0',
-  'compress-cues': '0 4 * * *', 'classify-memories': '0 6 * * *', retrospective: '0 5 * * *', 'maintain-docs': '',
-  'evaluate-smart-notes': '0 3 * * *', 'review-user-memories': '0 3 * * *', 'promote-primers': '0 3 * * *',
-  'refresh-primers': '0 3 * * *',
-};
 
 /** `smart_notes.enabled: false` in the user file hides the task that evaluates smart notes. */
 const visibleTasks = (userConfig: Record<string, unknown>): string[] => {
@@ -148,7 +141,6 @@ export const readDreamer = async (paths: DreamerPaths, query: { project?: string
   }
 
   const index = await projectIndex(paths);
-  const global = schedules(user.config);
   let complete = value.lease !== null && index !== null && known(user);
   const wanted = [...value.states].filter(([identity]) => !query.project || identity === query.project);
   const projects: NonNullable<Dreamer['projects']> = [];
@@ -160,10 +152,11 @@ export const readDreamer = async (paths: DreamerPaths, query: { project?: string
       : directory ? await loadProjectFile(directory) : { state: 'absent', config: {} };
     complete &&= known(project);
     const own = schedules(project.config);
+    const both = dreamerBlock(combinedConfig(user.config, project.config) as Record<string, unknown>).tasks;
     const tasks = visibleTasks(user.config).map((task) => {
       const row = states.get(task);
       // A file that cannot be read may set any schedule, so none is shown.
-      const schedule = !known(project) ? null : own.get(task) ?? (known(user) ? global.get(task) ?? TASK_DEFAULTS[task]! : null);
+      const schedule = !known(project) ? null : known(user) ? effectiveSchedule(both, task) : own.get(task) ?? null;
       return {
         task,
         schedule: schedule === null ? null : redactSecretText(schedule),

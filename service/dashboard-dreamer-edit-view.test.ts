@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import { describe, mock, test } from 'node:test';
+import { projectsView } from '../dashboard/controller-projects.js';
+import type { FakeElement } from './fake-dom.js';
+import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+
+const PROJECT = 'git:abc1234';
+const card = { identity: PROJECT, name: 'alpha', path: '/work/alpha', harnesses: ['opencode2'], sessions: 1, memories: 2, workspace: null, lastActivity: null };
+const DEFAULTS = { verify: '0 3 * * *', 'verify-broad': '0 4 * * 0', curate: '0 4 * * 0', 'maintain-docs': '', 'promote-primers': '0 3 * * *' };
+
+type Over = {
+  editing?: boolean;
+  schedules?: Record<string, string>;
+  dreamer?: object;
+  values?: object[];
+  blocked?: string | null;
+};
+
+const open = async (over: Over = {}) => {
+  const state = { schedules: { ...DEFAULTS, ...over.schedules } as Record<string, string>, token: 1 };
+  const settingsOf = () => ({
+    ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null,
+    values: over.values ?? [], inherited: [],
+    dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: false, oldKeys: false,
+      schedules: state.schedules, inheritedSchedules: DEFAULTS, defaults: DEFAULTS, ...over.dreamer },
+  });
+  const tasks = () => Object.entries(state.schedules).map(([task, schedule]) => ({ task, schedule, lastRunAt: null, nextDueAt: null, lastStatus: null, lastError: null, retryCount: 0 }));
+  const view = await openView(projectsView, ({ path }: Ask) => path === '/dashboard/projects' ? { ...envelope, cards: [card], truncated: false }
+    : path === '/dashboard/sessions' ? { ...envelope, sessions: [], total: 0, offset: 0, hasMore: false, projects: [], truncated: false }
+    : path === '/dashboard/dreamer' ? { ...envelope, lease: { holder: null, lastRunAt: null }, userConfig: 'ready', truncated: false,
+      projects: [{ identity: PROJECT, name: 'alpha', configState: 'ready', hasProjectConfig: true, tasks: tasks() }] }
+    : path === '/dashboard/dreamer/runs' ? { ...envelope, runs: [], truncated: false }
+    : path === '/dashboard/editing' ? { ...envelope, editing: over.editing ?? true, copies: 0 }
+    : path === '/dashboard/settings' ? settingsOf()
+    : null);
+  await view.click(`project:${PROJECT}`);
+  view.asked();
+  await view.click('project-tab:dreamer');
+  await settle();
+  const sent = () => view.posted.splice(0).map(({ path, body }) => ({ path, body: JSON.parse(body) as Record<string, unknown> }));
+  const paths = () => view.asked().map((ask) => ask.path);
+  const type = async (key: string, value: string, event = 'input') => {
+    const element = view.byFocus(key)!;
+    element.value = value;
+    element.emit(event);
+    await settle();
+  };
+  const flag = (key: string, name: string) => view.byFocus(key)?.getAttribute(name) ?? null;
+  const focused = () => (document.activeElement as unknown as FakeElement | null)?.getAttribute('data-focus') ?? null;
+  /** As a browser does it: the control takes the focus, then it is clicked. */
+  const press = async (key: string) => {
+    view.byFocus(key)?.focus();
+    await view.click(key);
+  };
+  return { ...view, sent, paths, type, flag, focused, press, state };
+};
+
+const dialog = (key: string) => (document.body as unknown as FakeElement).find((element) => element.getAttribute('data-focus') === key);
+const hold = () => {
+  let release = () => undefined as void;
+  const wait = new Promise<void>((resolve) => { release = () => resolve(); });
+  return { wait, release: async () => { release(); await settle(); } };
+};
+const schedule = (task: string, value: string) => ({ path: ['dreamer', 'tasks', task, 'schedule'], value });
+
+describe('dreamer editing: the switch of a task', () => {
+  test('is not there while editing is off, and the settings are not read', async () => {
+    const view = await open({ editing: false });
+    assert.equal(view.byFocus('dream-switch:verify'), undefined);
+    assert.equal(view.byFocus('dream-edit'), undefined);
+    assert.equal(view.paths().includes('/dashboard/settings'), false);
+  });
+
+  test('goes away when editing is switched off after the settings were read', async () => {
+    let editing = true;
+    const view = await open({ get editing() { return editing; } });
+    assert.ok(view.byFocus('dream-switch:verify'));
+    editing = false;
+    view.writing.reply = { status: 403, body: '{"error":"editing-off"}' };
+    await view.press('dream-switch:verify');
+    await view.press('dream-switch:verify');
+    await settle();
+    assert.equal(view.byFocus('dream-switch:verify'), undefined);
+    assert.equal(view.byFocus('dream-edit'), undefined);
+  });
+
+  test('asks first, and saves on a second click with the token that was read', async () => {
+    const view = await open();
+    assert.equal(view.flag('dream-switch:verify', 'aria-checked'), 'true');
+    assert.equal(view.flag('dream-switch:maintain-docs', 'aria-checked'), 'false');
+    view.asked();
+    await view.press('dream-switch:verify');
+    assert.deepEqual(view.sent(), []);
+    assert.match(view.text(), /Click again to disable/);
+    await view.press('dream-switch:verify');
+    assert.deepEqual(view.sent(), [{ path: '/dashboard/write/config-save',
+      body: { scope: 'project', project: PROJECT, token: 'token-1', changes: [schedule('verify', '')] } }]);
+    const read = view.paths();
+    assert.ok(read.includes('/dashboard/settings') && read.includes('/dashboard/dreamer'));
+    assert.match(view.text(), /Saved/);
+    assert.equal(view.focused(), 'dream-switch:verify');
+  });
+
+  test('shows a refusal on the card that was clicked', async () => {
+    const view = await open();
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await view.press('dream-switch:curate');
+    await view.press('dream-switch:curate');
+    const holding = view.byClass('dreamer-task-card').filter((element) => /changed after it was read/.test(element.text));
+    assert.equal(holding.length, 1);
+    assert.ok(holding[0]!.findAll((element) => element.getAttribute('data-focus') === 'dream-switch:curate').length);
+    assert.equal(view.text().match(/changed after it was read/g)!.length, 1);
+  });
+
+  test('gives a task without a default the schedule of the dashboard', async () => {
+    const view = await open();
+    await view.click('dream-switch:maintain-docs');
+    await view.click('dream-switch:maintain-docs');
+    assert.deepEqual(view.sent()[0]!.body.changes, [schedule('maintain-docs', '0 3 * * *')]);
+  });
+
+  test('forgets the first click after 3 seconds', async (t) => {
+    const view = await open();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    view.byFocus('dream-switch:verify')!.emit('click');
+    t.mock.timers.tick(3_001);
+    assert.doesNotMatch(view.text(), /Click again/);
+    view.byFocus('dream-switch:verify')!.emit('click');
+    assert.deepEqual(view.sent(), []);
+    mock.timers.reset();
+  });
+
+  test('says before the second click that the change turns the Dreamer on', async () => {
+    const view = await open({ dreamer: { block: false } });
+    assert.match(view.text(), /There are no Dreamer settings yet/);
+    await view.press('dream-switch:verify');
+    assert.match(view.text(), /This turns the Dreamer on/);
+  });
+
+  test('sends nothing while a file has old Dreamer keys, and says why', async () => {
+    const view = await open({ dreamer: { oldKeys: true } });
+    assert.match(view.text(), /old form/);
+    assert.equal(view.flag('dream-switch:verify', 'aria-disabled'), 'true');
+    await view.press('dream-switch:verify');
+    await view.press('dream-switch:verify');
+    assert.deepEqual(view.sent(), []);
+  });
+});
+
+describe('dreamer editing: the schedules', () => {
+  const edit = async (over: Over = {}) => {
+    const view = await open(over);
+    await view.click('dream-edit');
+    return view;
+  };
+
+  test('takes the place of the cards, and Save sends only what was changed', async () => {
+    const view = await edit();
+    assert.equal(view.byClass('dreamer-task-card').length, 0);
+    assert.equal(view.flag('dream-save', 'aria-disabled'), 'true');
+    await view.type('dream-preset:verify', '0 * * * *', 'change');
+    assert.equal(view.byFocus('dream-cron:verify')!.value, '0 * * * *');
+    await view.type('dream-threshold:promote-primers', '5');
+    await view.press('dream-save');
+    assert.deepEqual(view.sent()[0]!.body.changes, [schedule('verify', '0 * * * *'),
+      { path: ['dreamer', 'tasks', 'promote-primers', 'promotion_threshold'], value: 5 }]);
+    assert.equal(view.focused(), 'dream-save');
+  });
+
+  test('keeps the fields read-only while the write runs', async () => {
+    const view = await edit();
+    await view.type('dream-cron:curate', '0 5 * * *');
+    const held = hold();
+    view.writing.wait = held.wait;
+    await view.press('dream-save');
+    const cron = view.byFocus('dream-cron:curate') as unknown as { readOnly: boolean };
+    const preset = view.byFocus('dream-preset:curate') as unknown as { disabled: boolean };
+    const threshold = view.byFocus('dream-threshold:promote-primers') as unknown as { readOnly: boolean };
+    assert.deepEqual([cron.readOnly, threshold.readOnly, preset.disabled, view.flag('dream-cancel', 'aria-disabled')], [true, true, true, 'true']);
+    await view.press('dream-cancel');
+    assert.equal(view.byFocus('dream-cron:curate')!.value, '0 5 * * *');
+    await held.release();
+    assert.equal(cron.readOnly, false);
+  });
+
+  test('keeps the typed text and shows the refusal when the file changed', async () => {
+    const view = await edit();
+    await view.type('dream-cron:curate', '0 5 * * *');
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    view.asked();
+    await view.press('dream-save');
+    assert.match(view.text(), /changed after it was read/);
+    assert.equal(view.byFocus('dream-cron:curate')!.value, '0 5 * * *');
+    assert.ok(view.paths().includes('/dashboard/settings'));
+  });
+
+  test('Cancel gives up the text and moves the focus to the button of the schedules', async () => {
+    const view = await edit();
+    await view.type('dream-cron:curate', '0 5 * * *');
+    await view.press('dream-cancel');
+    assert.equal(view.byFocus('dream-cron:curate'), undefined);
+    assert.equal(view.focused(), 'dream-edit');
+    await view.click('dream-edit');
+    assert.equal(view.byFocus('dream-cron:curate')!.value, '0 4 * * 0');
+  });
+
+  test('keeps no stored text after the user leaves, and keeps changed text', async () => {
+    const view = await edit();
+    const tab = view.byClass('mcp-dreamer')[0]!;
+    await view.click('project-tab:sessions');
+    assert.equal(tab.findAll((element) => element.value !== '').length, 0);
+    await view.click('project-tab:dreamer');
+    assert.equal(view.byFocus('dream-cron:curate'), undefined);
+    await view.click('dream-edit');
+    await view.type('dream-cron:curate', '0 5 * * *');
+    await view.click('project-back');
+    await view.click(`project:${PROJECT}`);
+    await view.click('project-tab:dreamer');
+    await settle();
+    assert.equal(view.byFocus('dream-cron:curate')!.value, '0 5 * * *');
+    assert.equal(view.byFocus('dream-cron:verify')!.value, '0 3 * * *');
+  });
+
+  test('reads nothing for a tab that was left when the answer of a write comes late', async () => {
+    const view = await edit();
+    await view.type('dream-cron:curate', '0 5 * * *');
+    const held = hold();
+    view.writing.wait = held.wait;
+    await view.press('dream-save');
+    await view.click('project-tab:sessions');
+    view.asked();
+    await held.release();
+    assert.deepEqual(view.paths().filter((path) => path !== '/dashboard/editing'), []);
+  });
+
+  test('Revert to inherited asks in a dialog that names the count', async () => {
+    const view = await edit({ values: [{ path: ['dreamer', 'tasks', 'verify', 'schedule'], value: '', hidden: false }] });
+    await view.press('dream-revert');
+    assert.match((document.body as unknown as FakeElement).text, /1 Dreamer settings are removed/);
+    assert.deepEqual(view.sent(), []);
+    dialog('confirm-yes')!.emit('click');
+    await settle();
+    assert.deepEqual(view.sent(), [{ path: '/dashboard/write/config-revert', body: { project: PROJECT, token: 'token-1' } }]);
+    assert.match(view.text(), /Reverted/);
+    assert.equal(view.focused(), 'dream-save');
+  });
+
+  test('Cancel in the Revert dialog sends nothing and keeps the focus on Revert', async () => {
+    const view = await edit({ values: [{ path: ['dreamer', 'tasks', 'verify', 'schedule'], value: '', hidden: false }] });
+    await view.press('dream-revert');
+    dialog('confirm-no')!.emit('click');
+    await settle();
+    assert.deepEqual(view.sent(), []);
+    assert.equal(view.focused(), 'dream-revert');
+  });
+
+  test('has no Revert when the project file sets no Dreamer key', async () => {
+    const view = await edit();
+    assert.equal(view.byFocus('dream-revert'), undefined);
+  });
+});

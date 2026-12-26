@@ -46,7 +46,9 @@ What a write needs from outside the database, such as the folder of a project, i
 
 ## The config write
 
-A write of a config file passes the same setting, route and body checks, and none of the database ones. The [config writer](config-writing.md) checks the file, keeps its backup in `config-backups/` in the service data folder, and replaces it. Writes and clears run one at a time, so a clear cannot remove a backup before its write is done. Without a data folder the write is refused. When the writer breaks, the answer says nothing about the file, and the page says that the result is unknown. No route uses this yet.
+A write of a config file passes the same setting, route and body checks, and none of the database ones. The [config writer](config-writing.md) checks the file, keeps its backup in `config-backups/` in the service data folder, and replaces it. Writes and clears run one at a time, so a clear cannot remove a backup before its write is done. Without a data folder the write is refused. When the writer breaks, the answer says nothing about the file, and the page says that the result is unknown.
+
+`GET /dashboard/settings?scope=user` or `scope=project&id=…` gives what a control needs before a change: the file's version token, or why the file cannot be changed, the listed settings that the file and, for a project, the user file set (a value that holds a secret is not sent), and what the Dreamer makes of them. A project is named by `id` or `project`, never by a path. `config-save` takes the scope, the token and at most 100 changes of listed settings, and adds what Magic Context needs: a schedule with a threshold, `verify-broad` with a first task entry, and the removal of `dreamer.enabled` together with `dreamer.disable`. It refuses the removal of a schedule, and each task change while a file has old Dreamer keys. `config-revert` takes a project and the token and removes its listed Dreamer settings.
 
 ## Answers
 
@@ -198,13 +200,14 @@ The insert is refused when a memory with the same text is in that project and ca
 
 ## Who owns which files
 
-The writes of the database are built in three lines, each in its own clone:
+The writes are built in lines, each in its own clone:
 
 | Line | Its files |
 |---|---|
 | Directives | `service/dashboard-writes-directives.ts`, `service/dashboard-directives.ts`, `dashboard-directives-shared.ts`, and in `dashboard/` the `*-directives.ts` files |
 | Notes | `service/dashboard-writes-notes.ts`, `service/dashboard-session-detail.ts`, and in `dashboard/` `session-facts-notes.ts`, `controller-session.ts`, `copy-sessions.ts`, `styles-sessions.ts` |
 | Memories | `service/dashboard-writes-memories.ts`, `service/dashboard-memories.ts`, and in `dashboard/` `memory-editing.ts`, `controller-memories.ts`, `view-memories.ts`, `memory-detail.ts`, `copy-memories.ts`, `styles-memories.ts` |
+| Settings | `service/dashboard-writes-settings.ts`, `service/dashboard-settings.ts`, `service/dashboard-routes-settings.ts`, `service/dreamer-schedules.ts`, `dashboard-settings-shared.ts`, and in `dashboard/` `dreamer-editing.ts` |
 | Workspaces and project cards | `service/dashboard-writes-workspaces.ts`, `service/dashboard-workspaces.ts`, `service/dashboard-projects.ts`, `dashboard-projects-shared.ts`, and in `dashboard/` the `*-workspaces.ts` and `*-projects.ts` files |
 
 Shared by all of them:

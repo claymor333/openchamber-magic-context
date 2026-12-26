@@ -12,6 +12,7 @@ import { memoriesRoutes } from './dashboard-routes-memories.js';
 import { primersRoutes } from './dashboard-routes-primers.js';
 import { projectsRoutes } from './dashboard-routes-projects.js';
 import { sessionsRoutes } from './dashboard-routes-sessions.js';
+import { settingsRoutes } from './dashboard-routes-settings.js';
 import { statusRoutes } from './dashboard-routes-status.js';
 import { toolsRoutes } from './dashboard-routes-tools.js';
 import { workspacesRoutes } from './dashboard-routes-workspaces.js';
@@ -37,6 +38,7 @@ export type Route = {
 const routes: Record<string, Route> = {
   ...statusRoutes, ...projectsRoutes, ...cacheRoutes, ...directivesRoutes, ...configRoutes, ...logsRoutes,
   ...sessionsRoutes, ...memoriesRoutes, ...dreamerRoutes, ...primersRoutes, ...workspacesRoutes, ...toolsRoutes,
+  ...settingsRoutes,
 };
 
 /** Every read on the calling thread. */

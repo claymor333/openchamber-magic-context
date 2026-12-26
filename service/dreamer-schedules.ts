@@ -2,8 +2,15 @@
 // See "For the route and the page" in docs/features/config-writing.md.
 import type { ConfigChange } from './config-writer.js';
 
+/** `DEFAULT_TASK_SCHEDULES` of Magic Context, which the dashboard has too. An empty schedule is off. */
+export const TASK_DEFAULTS: Record<string, string> = {
+  'map-memories': '0 2 * * *', verify: '0 3 * * *', 'verify-broad': '0 4 * * 0', curate: '0 4 * * 0',
+  'compress-cues': '0 4 * * *', 'classify-memories': '0 6 * * *', retrospective: '0 5 * * *', 'maintain-docs': '',
+  'evaluate-smart-notes': '0 3 * * *', 'review-user-memories': '0 3 * * *', 'promote-primers': '0 3 * * *',
+  'refresh-primers': '0 3 * * *',
+};
 /** `DEFAULT_VERIFY_BROAD_CRON` of Magic Context. */
-export const DEFAULT_VERIFY_BROAD = '0 4 * * 0';
+export const DEFAULT_VERIFY_BROAD = TASK_DEFAULTS['verify-broad']!;
 export const BROAD_PATH = ['dreamer', 'tasks', 'verify-broad', 'schedule'];
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -33,4 +40,53 @@ export const withVerifyBroad = (tasks: unknown, changes: ConfigChange[]): Config
   if (!ofTask.length || Object.hasOwn(record(tasks) ?? {}, 'verify-broad')
     || ofTask.some((change) => change.path.join('.') === BROAD_PATH.join('.'))) return changes;
   return [...changes, { path: BROAD_PATH, value: verifyBroadSchedule(tasks) }];
+};
+
+/**
+ * The schedule that Magic Context uses for a task with this combined `dreamer.tasks`. Without
+ * `dreamer.tasks` each task has its default; an entry without a schedule is off.
+ */
+export const effectiveSchedule = (tasks: unknown, task: string): string => {
+  if (task === 'verify-broad') return verifyBroadSchedule(tasks);
+  const all = record(tasks);
+  return all && Object.hasOwn(all, task) ? schedule(all[task]) : TASK_DEFAULTS[task] ?? '';
+};
+
+/**
+ * Adds the schedule in effect to a change of another value of a task that has none. An entry without
+ * a schedule would turn the task off.
+ */
+export const withSchedulePairs = (tasks: unknown, changes: ConfigChange[]): ConfigChange[] => {
+  const added = new Map<string, ConfigChange>();
+  for (const change of changes) {
+    const [dreamer, list, task, field] = change.path;
+    if (dreamer !== 'dreamer' || list !== 'tasks' || !task || field === 'schedule' || !('value' in change)) continue;
+    if (typeof record(record(tasks)?.[task])?.schedule === 'string'
+      || changes.some((other) => other.path.join('.') === `dreamer.tasks.${task}.schedule`)) continue;
+    added.set(task, { path: ['dreamer', 'tasks', task, 'schedule'], value: effectiveSchedule(tasks, task) });
+  }
+  return [...changes, ...added.values()];
+};
+
+const OLD_KEYS = ['schedule', 'user_memories', 'pin_key_files', 'task_timeout_minutes', 'max_runtime_minutes'];
+const OLD_TASKS = ['maintain-memory', 'consolidate', 'archive-stale', 'improve'];
+
+/** Whether a config file has a Dreamer setting of the old form, which Magic Context converts on load. */
+export const oldDreamerKeys = (config: unknown): boolean => {
+  const dreamer = record(record(config)?.dreamer);
+  const experimental = record(record(config)?.experimental);
+  if (experimental && ['user_memories', 'pin_key_files'].some((key) => Object.hasOwn(experimental, key))) return true;
+  if (!dreamer) return false;
+  if (OLD_KEYS.some((key) => Object.hasOwn(dreamer, key)) || Array.isArray(dreamer.tasks)) return true;
+  return OLD_TASKS.some((task) => Object.hasOwn(record(dreamer.tasks) ?? {}, task));
+};
+
+/** The two config files merged key by key, as Magic Context merges them. */
+export const combinedConfig = (base: unknown, over: unknown): unknown => {
+  const [below, above] = [record(base), record(over)];
+  if (over === undefined) return base;
+  if (!below || !above) return over;
+  const own = (object: Record<string, unknown>, key: string) => Object.hasOwn(object, key) ? object[key] : undefined;
+  return Object.fromEntries([...new Set([...Object.keys(below), ...Object.keys(above)])]
+    .map((key) => [key, combinedConfig(own(below, key), own(above, key))]));
 };

@@ -13,7 +13,7 @@ import { sessionStyles } from '../dashboard/styles-sessions.js';
 const TABS: Record<string, { styles: string; files: RegExp }> = {
   sessions: { styles: sessionStyles, files: /^(controller-sessions?|view-sessions|session-.*)\.ts$/ },
   memories: { styles: memoryStyles, files: /^(controller-memories|view-memories|memory-.*)\.ts$/ },
-  dreamer: { styles: dreamerStyles, files: /^(controller-dreamer|view-dreamer|dreamer-rules)\.ts$/ },
+  dreamer: { styles: dreamerStyles, files: /^(controller-dreamer|view-dreamer|dreamer-rules|dreamer-editing)\.ts$/ },
   primers: { styles: primerStyles, files: /^(controller-primers|view-primers)\.ts$/ },
 };
 /** Files whose elements any tab can have on screen. */

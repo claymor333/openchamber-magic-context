@@ -12,7 +12,7 @@ import { readSessions } from './dashboard-sessions.js';
 import { stringValue, tableColumns, type DataPaths } from './diagnostics.js';
 import { isSecretKey, redactSecretText } from './redaction.js';
 
-type ConfigPaths = Pick<DataPaths, 'magicContextDatabase' | 'openCodeDatabase' | 'magicContextUserConfig'>;
+export type ConfigPaths = Pick<DataPaths, 'magicContextDatabase' | 'openCodeDatabase' | 'magicContextUserConfig'>;
 
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_PROJECTS = 200;
@@ -184,7 +184,7 @@ const errorState = (error: unknown): ConfigFileState => {
   return code === 'ELOOP' ? 'refused' : 'unreadable';
 };
 
-const loadFile = async (filePath: string, flags: number): Promise<{ state: ConfigFileState; config: Record<string, unknown> | null }> => {
+export const loadFile = async (filePath: string, flags: number): Promise<{ state: ConfigFileState; config: Record<string, unknown> | null }> => {
   let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
   try {
     // Non-blocking, so that a pipe in place of the file cannot hold the service.
@@ -206,7 +206,7 @@ const loadFile = async (filePath: string, flags: number): Promise<{ state: Confi
 type LoadedFile = { state: ConfigFileState; config: Record<string, unknown> | null; path: string };
 
 /** Magic Context reads `magic-context.json` when there is no `magic-context.jsonc`. */
-const loadEitherName = async (jsonc: string, load: (filePath: string) => Promise<Omit<LoadedFile, 'path'>>): Promise<LoadedFile> => {
+export const loadEitherName = async (jsonc: string, load: (filePath: string) => Promise<Omit<LoadedFile, 'path'>>): Promise<LoadedFile> => {
   const first = await load(jsonc);
   if (first.state === 'absent' && jsonc.endsWith('.jsonc')) {
     const json = jsonc.slice(0, -1);
@@ -220,7 +220,7 @@ const view = ({ state, config, path: filePath }: LoadedFile, defaults: boolean):
   ({ state, path: redactSecretText(filePath), ...config ? rowsOf(config, defaults) : { rows: [], truncated: false } });
 
 /** A repository must not be able to point its config file at another file through a link. */
-const loadProjectFile = (directory: string): Promise<LoadedFile> => loadEitherName(
+export const loadProjectFile = (directory: string): Promise<LoadedFile> => loadEitherName(
   path.join(directory, '.cortexkit', 'magic-context.jsonc'),
   async (file) => {
     try {
@@ -234,7 +234,7 @@ const loadProjectFile = (directory: string): Promise<LoadedFile> => loadEitherNa
 );
 
 /** The directories of the known projects that still exist. */
-const projectDirectories = async (paths: ConfigPaths): Promise<string[] | null> => {
+export const projectDirectories = async (paths: ConfigPaths): Promise<string[] | null> => {
   const { value } = await readBoth(paths, (magicContext, openCode) => {
     const found = new Set<string>();
     if (tableColumns(openCode, 'project').has('worktree')) {
@@ -255,7 +255,7 @@ const projectDirectories = async (paths: ConfigPaths): Promise<string[] | null> 
   return existing.filter((directory): directory is string => directory !== null);
 };
 
-const projectId = (directory: string): string => createHash('sha256').update(directory).digest('hex').slice(0, 16);
+export const projectId = (directory: string): string => createHash('sha256').update(directory).digest('hex').slice(0, 16);
 
 const envelope = (state: 'ready' | 'partial', now: () => Date) => ({ schemaVersion: 1 as const, observedAt: now().toISOString(), state });
 

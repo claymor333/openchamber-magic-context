@@ -16,6 +16,8 @@ The ranges of the permitted settings in `service/config-keys.ts` come from the M
 
 `service/dreamer-schedules.ts` holds the default Dreamer schedules of the plugin (`packages/plugin/src`) and its rules for a task without a schedule.
 
+The controls that change settings copy behavior, labels, and confirmations of dashboard v0.21.7: `dashboard/dreamer-editing.ts` follows `DreamerPanel.tsx` and `DreamerProjectConfigPanel.tsx`.
+
     MIT License
     
     Copyright (c) 2025 Ufuk Altinok

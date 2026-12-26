@@ -60,11 +60,11 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   let view: View;
   /** The writes that the page sent, and what the service answers to the next ones. */
   const posted: Array<{ path: string; body: string }> = [];
-  const writing = { reply: { status: 200, body: '{"done":true}' } };
+  const writing = { reply: { status: 200, body: '{"done":true}' }, wait: null as Promise<void> | null };
   const page: Page = {
     editing: createEditing({
       get: (path) => page.get(path),
-      post: async (path, body) => { posted.push({ path, body }); return writing.reply; },
+      post: async (path, body) => { posted.push({ path, body }); await writing.wait; return writing.reply; },
       onChange: () => view?.render(),
     }),
     drafts: createDrafts(() => undefined),

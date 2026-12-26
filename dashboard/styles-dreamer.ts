@@ -64,4 +64,27 @@ export const dreamerStyles = `
   .mcp .mcp-dreamer { padding-left: 10px; padding-right: 10px; }
   .mcp .dream-run-memory-item { flex-direction: column; gap: 2px; }
 }
+.mcp .dreamer-toggle { position: relative; flex-shrink: 0; width: 34px; height: 20px; margin-left: auto; padding: 0; border: 1px solid var(--border-light); border-radius: 999px; background: var(--bg-subtle, transparent); cursor: pointer; }
+.mcp .dreamer-toggle.on { background: var(--chart-good); border-color: var(--chart-good); }
+.mcp .dreamer-toggle-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-secondary); }
+.mcp .dreamer-toggle.on .dreamer-toggle-knob { left: 16px; background: var(--bg-panel); }
+.mcp .dreamer-toggle[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mcp .dreamer-arm-note { font-size: 11px; color: var(--chart-warn, var(--text-primary)); }
+.mcp .dreamer-gear { flex-shrink: 0; min-width: 28px; min-height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-md, 6px); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.mcp .dreamer-save-status { margin: 4px 0; font-size: 12px; color: var(--text-secondary); }
+.mcp .dreamer-save-status:empty { display: none; }
+.mcp .dreamer-editor { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 12px; }
+.mcp .dreamer-editor p { margin: 0; }
+.mcp .dreamer-edit-row { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.mcp .dreamer-edit-name { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; font-size: 12px; }
+.mcp .dreamer-edit-name code { color: var(--text-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.mcp .dreamer-edit-fields { display: flex; flex: 3 1 260px; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.mcp .dreamer-input { min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 8px; border: 1px solid var(--border-light); border-radius: var(--radius-md, 6px); background: var(--bg-panel); color: var(--text-primary); font: inherit; }
+.mcp .dreamer-input[readonly], .mcp .dreamer-input:disabled { opacity: 0.6; }
+.mcp .dreamer-cron-human { color: var(--text-secondary); }
+.mcp .dreamer-cron-human.invalid { color: var(--chart-bad); }
+.mcp .dreamer-edit-threshold { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mcp .dreamer-edit-threshold input { width: 110px; }
+.mcp .dreamer-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcp .dreamer-edit-actions [aria-disabled="true"] { opacity: 0.5; cursor: default; }
 `;

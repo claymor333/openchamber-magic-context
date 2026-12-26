@@ -1,6 +1,6 @@
 // The head, the task cards, and the run history of the Dreamer tab, as in the dashboard's
-// DreamerPanel.tsx and DreamerTaskCard.tsx. The dashboard's on/off switch and settings button are not
-// here, because this page does not edit.
+// DreamerPanel.tsx and DreamerTaskCard.tsx. The on/off switch and the settings button show only while
+// editing is allowed; `dreamer-editing.ts` gives them.
 import { age } from './age.js';
 import type { Locale } from '../command-view.js';
 import type { DreamRunChanges, DreamRunTaskRecord } from '../dashboard-records-shared.js';
@@ -10,6 +10,7 @@ import {
   dateTime, describeCron, duration, enabled, failed, latestFailure, projectLight, resumable, taskDetail, taskLight, TASKS,
   type DreamProject, type DreamRun, type DreamTask, type Light,
 } from './dreamer-rules.js';
+import type { DreamerEditing } from './dreamer-editing.js';
 import { append, button, fill, node } from './dom.js';
 import type { Resource } from './resource.js';
 
@@ -62,7 +63,8 @@ const box = (className: string, mark: Element | string, text: string): HTMLEleme
   return element;
 };
 
-const taskCard = (task: DreamTask, runs: DreamRun[], locale: Locale): HTMLElement => {
+const taskCard = (task: DreamTask, runs: DreamRun[], locale: Locale, editing: DreamerEditing): HTMLElement => {
+  const control = editing.control(task.task);
   const t = copy[locale];
   const [labelKey, aboutKey] = TASKS[task.task]!;
   const unknown = task.schedule === null;
@@ -92,15 +94,19 @@ const taskCard = (task: DreamTask, runs: DreamRun[], locale: Locale): HTMLElemen
     append(node('div', 'dreamer-task-card-top'), mark,
       append(node('div', 'dreamer-task-card-titles'),
         append(node('div', 'dreamer-task-card-label'), node('span', '', t[labelKey]), lamp),
-        node('div', 'dreamer-task-card-name', task.task))),
+        node('div', 'dreamer-task-card-name', task.task)),
+      control?.toggle ?? null),
     node('div', 'dreamer-task-card-desc', t[aboutKey]),
     foot,
+    control?.ask ?? null,
     resumable(task) ? box('resumable', '↻', t.dreamerResumable) : null,
     failure);
 };
 
 /** The one line about the project, and a card per task. */
-export const renderProject = (project: DreamProject, card: ProjectCard, runs: DreamRun[], locale: Locale): HTMLElement[] => {
+export const renderProject = (
+  project: DreamProject, card: ProjectCard, runs: DreamRun[], locale: Locale, editing: DreamerEditing,
+): HTMLElement[] => {
   const t = copy[locale];
   // As in the dashboard, only the tasks of its registry.
   const tasks = project.tasks.filter((task) => task.task in TASKS);
@@ -115,10 +121,13 @@ export const renderProject = (project: DreamProject, card: ProjectCard, runs: Dr
     known && pill('blue', fill(t.dreamerOn, { count: tasks.filter(enabled).length })),
     failures > 0 && pill('red', fill(t.dreamerFailed, { count: failures })),
     read && (project.hasProjectConfig ? pill('indigo', t.dreamerPerProject, t.dreamerPerProjectTitle) : pill('gray', t.dreamerInherited, t.dreamerInheritedTitle)),
-    directory);
+    directory,
+    editing.gear());
   const grid = node('div', 'dreamer-task-card-grid');
-  grid.append(...tasks.map((task) => taskCard(task, runs, locale)));
-  return [append(node('div', 'dreamer-embedded'), head, !(known && read) && node('p', 'mcp-note dreamer-unread', t.dreamerConfigUnread), grid)];
+  grid.append(...tasks.map((task) => taskCard(task, runs, locale, editing)));
+  // The editor takes the place of the cards.
+  return [append(node('div', 'dreamer-embedded'), head, !(known && read) && node('p', 'mcp-note dreamer-unread', t.dreamerConfigUnread),
+    ...editing.notes(), editing.editing() ? null : grid)];
 };
 
 // ── Run history ─────────────────────────────────────────────

@@ -4,6 +4,7 @@ import { dreamerSchema, dreamRunChangesSchema, dreamRunsSchema, type Dreamer, ty
 import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, node, replaceKeepingFocus } from './dom.js';
+import { createDreamerEditing } from './dreamer-editing.js';
 import type { ProjectTabFactory } from './project-tab.js';
 import { createResource, type Resource } from './resource.js';
 import { dreamerStyles } from './styles-dreamer.js';
@@ -18,6 +19,12 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
     return page.get('/dashboard/dreamer', query);
   }, (body) => parseDto(dreamerSchema, body), render);
   const runs = createResource<DreamRuns>(() => page.get('/dashboard/dreamer/runs', query), (body) => parseDto(dreamRunsSchema, body), render);
+
+  const element = node('div', 'mcp-tab mcp-dreamer');
+  const editing = createDreamerEditing({
+    page, project, changed: () => void state.reloadFresh(),
+    find: (name) => element.querySelector?.<HTMLElement>(`[data-focus="${name}"]`) ?? null,
+  });
 
   /** The run whose memory changes are open, and what was read of each run. */
   let opened: number | null = null;
@@ -45,14 +52,13 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
     page.render();
   };
 
-  const element = node('div', 'mcp-tab mcp-dreamer');
   // These stay in place, so that the run table keeps its sideways scroll position.
   const top = node('div');
   const notice = node('div');
   const history = node('div', 'category-header');
   const scroll = node('div', 'mcp-scroll');
   const idle = node('div');
-  element.append(top, notice, history, scroll, idle);
+  element.append(top, editing.element, notice, history, scroll, idle);
 
   const retry = (): void => {
     // The Retry button goes while the changes are read, so the focus moves to the button of the run.
@@ -82,7 +88,7 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
     }
     replaceKeepingFocus(top,
       ...state.data!.truncated ? [node('p', 'mcp-note dreamer-note', t.dreamerCut)] : [],
-      ...list.flatMap((entry) => renderProject(entry, project, runs.data?.runs ?? [], page.locale())));
+      ...list.flatMap((entry) => renderProject(entry, project, runs.data?.runs ?? [], page.locale(), editing)));
   };
 
   const renderRuns = (): void => {
@@ -117,12 +123,16 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
     element,
     styles: dreamerStyles,
     // The read time line of the page takes the first one, so the data that was read longest ago goes first.
-    resources: () => [state, runs, ...opened === null ? [] : [detailOf(opened)]]
-      .sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
+    resources: () => [
+      ...[state, runs, ...opened === null ? [] : [detailOf(opened)], ...editing.resources()]
+        .sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
+      page.editing.state,
+    ],
     render: () => {
       renderState();
       renderRuns();
       renderIdle();
+      editing.render();
     },
     leave: () => {
       opened = null;
@@ -130,6 +140,7 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
       details.clear();
       state.reset();
       runs.reset();
+      editing.leave();
       for (const part of [top, notice, history, scroll, idle]) part.replaceChildren();
     },
   };

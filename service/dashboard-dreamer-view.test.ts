@@ -27,14 +27,20 @@ const runs = (list: object[] | null, over: object = {}) => ({ ...envelope, runs:
 const change = (id: number, content: string, over: object = {}) => ({ id, category: 'CONSTRAINTS', content, status: 'active', ...over });
 const changes = (over: object = {}) => ({ ...envelope, changes: { written: [], archived: [], merged: [] }, approximate: false, truncated: false, ...over });
 
-type Answers = { dreamer?: () => object | null; runs?: () => object | null; changes?: (query: Record<string, string>) => object | null };
+type Answers = {
+  dreamer?: () => object | null; runs?: () => object | null; changes?: (query: Record<string, string>) => object | null;
+  /** The setting could not be read before the project was opened. */
+  unread?: boolean;
+};
 
 const open = async (answers: Answers = {}) => {
+  let failures = answers.unread ? 1 : 0;
   const view = await openView(projectsView, ({ path, query }: Ask) => path === '/dashboard/projects' ? { ...envelope, cards: [card], truncated: false }
     : path === '/dashboard/sessions' ? { ...envelope, sessions: [], total: 0, offset: 0, hasMore: false, projects: [], truncated: false }
     : path === '/dashboard/dreamer' ? (answers.dreamer ?? (() => dreamer([project([task('verify')])])))()
     : path === '/dashboard/dreamer/runs' ? (answers.runs ?? (() => runs([])))()
     : path === '/dashboard/dreamer/changes' ? (answers.changes ?? (() => changes()))(query)
+    : path === '/dashboard/editing' ? failures-- > 0 ? null : { ...envelope, editing: false, copies: 0 }
     : null);
   await view.click(`project:${PROJECT}`);
   view.asked();
@@ -56,12 +62,14 @@ const press = async (element: FakeElement) => { element.emit('click'); await set
 
 describe('dashboard Dreamer tab', () => {
   test('comes after Sessions, and reads the project only when it is opened', async () => {
-    const view = await open();
+    const view = await open({ unread: true });
     assert.deepEqual(view.byClass('project-tab').map((tab) => tab.textContent).slice(0, 3), ['Sessions', 'Memories', 'Dreamer']);
     await view.click('project-tab:dreamer');
     assert.deepEqual(view.asked(), [
       { path: '/dashboard/dreamer', query: { project: PROJECT } },
       { path: '/dashboard/dreamer/runs', query: { project: PROJECT } },
+      // Whether editing is allowed. The settings are read only when it is.
+      { path: '/dashboard/editing', query: {} },
     ]);
   });
 
