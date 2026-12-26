@@ -832,6 +832,56 @@ describe('config editing: the values for single models', () => {
     assert.deepEqual(await view.changes(), [{ path: ['execute_threshold_tokens', 'default'], value: 100_000 }]);
   });
 
+  /** A file with no value yet for the settings that take one for each model. */
+  const unset = () => ({
+    permitted: [...PERMITTED,
+      rule('execute_threshold_percentage', 'number', { min: 20, max: 90, map: 'value_or_map_with_default', fallback: 65 }),
+      rule('output_reserve', 'number', { min: 0, map: 'value_or_map_with_default' }),
+      rule('keep_reasoning_tokens', 'number', { min: 0, max: 1_000_000, map: 'value_or_map' })],
+    rows: USER_ROWS.filter((item) => !item.key.startsWith('cache_ttl')),
+    values: USER_VALUES.filter((item) => item.path[0] !== 'cache_ttl'),
+  });
+  const addModel = async (view: Awaited<ReturnType<typeof context>>, key: string, value: string) => {
+    await view.type(`config-add-model:${key}`, 'openai/gpt-5.5');
+    await view.type(`config-add-value:${key}`, value);
+    await view.press(`config-add:${key}`);
+  };
+  const BOTH_VALUES = [
+    { key: 'cache_ttl', all: '2h', one: '1h', sent: { default: '2h', 'openai/gpt-5.5': '1h' } },
+    { key: 'execute_threshold_percentage', all: '70', one: '50', sent: { default: 70, 'openai/gpt-5.5': 50 } },
+    { key: 'output_reserve', all: '70', one: '50', sent: { default: 70, 'openai/gpt-5.5': 50 } },
+    { key: 'keep_reasoning_tokens', all: '70', one: '50', sent: { default: 70, 'openai/gpt-5.5': 50 } },
+  ];
+
+  test('take a typed value for all models as the default when a model is added before a save', async () => {
+    for (const { key, all, one, sent } of BOTH_VALUES) {
+      const view = await context(unset());
+      await view.type(`config-input:${key}`, all);
+      await addModel(view, key, one);
+      assert.equal(view.byFocus(`config-input:${key}`), undefined, key);
+      assert.equal(view.input(`${key}.default`)!.value, all, key);
+      assert.deepEqual(await view.changes(), [{ path: [key], value: sent }], key);
+    }
+  });
+
+  test('send one change also when the model is added first and the value for all models after it', async () => {
+    for (const { key, all, one, sent } of BOTH_VALUES) {
+      const view = await context(unset());
+      await addModel(view, key, one);
+      assert.equal(view.byFocus(`config-input:${key}`), undefined, key);
+      await view.type(`config-input:${key}.default`, all);
+      assert.deepEqual(await view.changes(), [{ path: [key], value: sent }], key);
+    }
+  });
+
+  test('do not lose a removed value for all models when a model is added: the default is asked for', async () => {
+    const view = await context({ ...unset(), rows: [...unset().rows, row('cache_ttl', 'value', '1h')], values: [...unset().values, entry('cache_ttl', '1h')] });
+    await view.type('config-input:cache_ttl', '');
+    await addModel(view, 'cache_ttl', '2h');
+    assert.equal(view.input('cache_ttl.default')!.value, '');
+    assert.equal(await view.changes(), null);
+  });
+
   test('show what an empty value means, as the dashboard does', async () => {
     const permitted = [...PERMITTED,
       rule('keep_reasoning_tokens', 'number', { min: 0, max: 1_000_000, map: 'value_or_map' }),

@@ -239,9 +239,10 @@ export const createConfigEditing = ({ page, changed, find }: {
    * What Save sends. A file that holds no map of a setting takes the default and the first values for
    * single models as one change of the whole setting.
    */
-  const changes = (): Planned[] => (data()?.permitted ?? []).filter(withDefault).reduce((list, rule) => {
+  const changes = (): Planned[] => (data()?.permitted ?? []).filter((rule) => rule.map && rule.map !== 'map').reduce((list, rule) => {
     const entries = hasMap(rule) ? [] : list.filter((item) => entryOf(rule, item.change.path));
-    if (!entries.length) return list;
+    // Without a default, the values for single models can go one by one.
+    if (!entries.length || !withDefault(rule) && !entries.some((item) => item.change.path.at(-1) === 'default')) return list;
     const rest = list.filter((item) => !entries.includes(item));
     const from = entries.flatMap((item) => item.from);
     const bad = entries.some((item) => item.bad);
@@ -282,10 +283,25 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (added) page.render();
   };
 
-  /** Adds the default that a value for one model needs, where the file has none. */
+  /**
+   * With a value for one model, a typed value for all models becomes the default, as one setting
+   * cannot have both. Else this adds the default that a value for one model needs, where the file
+   * has none.
+   */
   const suggest = ({ path, rule, map }: Field, text: string): boolean => {
     const at = defaultPath(rule);
-    if (!map || !withDefault(rule) || path.at(-1) === 'default' || text === '' || own(at) || draft(at) !== undefined) return false;
+    if (!map || path.at(-1) === 'default' || text === '') return false;
+    const base = rule.key.split('.');
+    const whole = draft(base);
+    if (whole !== undefined) {
+      page.drafts.clear(draftKey(base));
+      paths().delete(JSON.stringify(base));
+      paths().set(JSON.stringify(at), at);
+      page.drafts.set(draftKey(at), whole);
+      suggested.delete(draftKey(at));
+      return true;
+    }
+    if (!withDefault(rule) || own(at) || draft(at) !== undefined) return false;
     paths().set(JSON.stringify(at), at);
     page.drafts.set(draftKey(at), defaultOf(rule));
     suggested.add(draftKey(at));
