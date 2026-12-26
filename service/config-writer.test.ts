@@ -401,6 +401,29 @@ describe('config writer: backups', () => {
     assert.ok(kept.includes('{"toast_duration_ms": 9000}\n'));
   });
 
+  test('refuses a backup folder whose real path is in the project, and leaves the project as it was', async () => {
+    for (const kind of ['through a link', 'named like a parent', 'project opened through a link'] as const) {
+      const at = await stage('project', '{"enabled": true}\n');
+      await fs.chmod(at.project, 0o755);
+      let { target, backupDir } = at;
+      if (kind === 'through a link') {
+        await fs.symlink(at.project, path.join(at.root, 'linked'));
+        backupDir = path.join(at.root, 'linked', 'data', 'config-backups');
+      }
+      if (kind === 'named like a parent') backupDir = path.join(at.project, '..data');
+      if (kind === 'project opened through a link') {
+        await fs.symlink(at.project, path.join(at.root, 'alias'));
+        target = { scope: 'project', directory: path.join(at.root, 'alias') };
+        backupDir = path.join(at.project, 'data', 'config-backups');
+      }
+      const result = await writeConfig({ target, token: await token(target), changes: [set('enabled', false)], backupDir });
+      assert.equal(result.code, 'backup_failed', kind);
+      assert.equal(await read(at.file), '{"enabled": true}\n');
+      assert.deepEqual(await fs.readdir(at.project), ['.cortexkit'], kind);
+      assert.equal(await mode(at.project), 0o755, kind);
+    }
+  });
+
   test('writes nothing when the backup cannot be made', async () => {
     for (const kind of ['file', 'link', 'in the project'] as const) {
       const at = await stage('project', '{"enabled": true}\n');

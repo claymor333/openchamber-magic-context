@@ -207,13 +207,23 @@ const create = async (file: string, content: Buffer | string, mode: number): Pro
 let sequence = 0;
 const backupPrefix = (file: string): string => `${createHash('sha256').update(file).digest('hex').slice(0, 16)}-`;
 
+/** Whether a folder is the other one or inside it. Both are real paths. */
+const within = (directory: string, folder: string): boolean => {
+  const relative = path.relative(directory, folder);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+};
+
 /** Copies the bytes as they were. Returns the path of the copy. */
 const backUp = async (source: Source, target: ConfigTarget, folder: string): Promise<string> => {
   try {
-    // Never in the project: a repository could publish it.
-    if (target.scope === 'project' && !path.relative(target.directory, folder).startsWith('..')) throw new Error('inside the project');
-    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    const made = await fs.mkdir(folder, { recursive: true, mode: 0o700 });
     if (!(await fs.lstat(folder)).isDirectory()) throw new Error('not a folder');
+    // Never in the project: a repository could publish it. Real paths, because a link can lead there.
+    if (target.scope === 'project' && within(await fs.realpath(target.directory), await fs.realpath(folder))) {
+      // Take back the folders that were just made. `rmdir` removes empty ones only.
+      for (let at = path.resolve(folder); made && at.length >= made.length; at = path.dirname(at)) await fs.rmdir(at);
+      throw new Error('inside the project');
+    }
     await fs.chmod(folder, 0o700);
     sequence += 1;
     const name = `${backupPrefix(source.file)}${String(Date.now()).padStart(15, '0')}-${String(sequence).padStart(9, '0')}-${randomBytes(4).toString('hex')}.bak`;

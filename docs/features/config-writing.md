@@ -22,7 +22,7 @@ In order: the request is checked, the file is read, the token is compared, only 
 
 Comments, order, spaces, line ends, and settings that are not changed keep their bytes. A comment next to a removed setting stays. Comments inside a value that is replaced, such as a list, go with it. A map of models is changed one entry at a time; it can be replaced by one value for all models. When a removal empties an object without a comment, the object is removed too. The `dreamer` object of the user's file stays, also when it is empty, because Magic Context runs the Dreamer only when this block exists. In a project file it is removed.
 
-A user file ends readable by its owner only (0600). A project file keeps its mode, and a new one gets 0600. Backups are in the folder that the caller gives, never in the project: folder 0700, files 0600, the last five of each config file. A backup holds the whole file, which can contain a key.
+A user file ends readable by its owner only (0600). A project file keeps its mode, and a new one gets 0600. Backups are in the folder that the caller gives: folder 0700, files 0600, the last five of each config file. They are never in the project. The writer compares the real paths of the project and the folder, so a project that contains the data folder, such as a home directory, gets `backup_failed` for each change of an existing file. A backup holds the whole file, which can contain a key.
 
 A file over 256 KiB, before or after the change, is refused, as is one that is not UTF-8 or cannot be parsed, or that has a changed setting twice.
 
