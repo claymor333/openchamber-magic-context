@@ -219,6 +219,18 @@ describe('config editing: while the settings are not read', () => {
     assert.deepEqual(said(view).filter((text) => !/cannot be changed safely/.test(text)), reading);
   });
 
+  test('keeps the answer to a save when the file cannot be changed any more', async () => {
+    const over: Over = {};
+    const view = await open(over);
+    await view.type('config-input:toast_duration_ms', '4500');
+    view.writing.reply = { status: 409, body: '{"error":"link_refused"}' };
+    over.blocked = 'link_refused';
+    await view.press('config-save');
+    readingOnly(view);
+    assert.match(view.text(), /cannot be changed safely/);
+    assert.ok(view.byClass('config-form-status')[0]?.textContent);
+  });
+
   test('says nothing about the settings while editing is off', async () => {
     const view = await open({ editing: false, settingsFail: true });
     assert.doesNotMatch(view.text(), /could not be read|cannot be changed safely/);

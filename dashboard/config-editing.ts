@@ -808,12 +808,20 @@ export const createConfigEditing = ({ page, changed, find }: {
       return target && open() ? form : null;
     },
     /** Why a page that only shows values has no controls, while editing is on. */
-    notices: (): HTMLElement[] => !target || open() || !page.editing.allowed() ? [] : [
-      settings.failure ? t().dreamerSettingsFailed : null,
-      data()?.blocked ? t().dreamerBlocked : null,
-    ].filter((text): text is string => text !== null).map((text) => node('p', 'note', text)),
+    notices: (): HTMLElement[] => {
+      if (!target || open() || !page.editing.allowed()) return [];
+      const why = [settings.failure ? t().dreamerSettingsFailed : null, data()?.blocked ? t().dreamerBlocked : null]
+        .filter((text): text is string => text !== null).map((text) => node('p', 'note', text));
+      // What a save answered stays, also when the controls that sent it are gone.
+      const said = messages.get(fileName());
+      if (!said) return why;
+      const status = node('p', 'config-form-status', said);
+      status.setAttribute('role', 'status');
+      return [status, ...why];
+    },
     /** Changes when the controls must be drawn again. */
     signature: (): unknown => [page.editing.allowed(), settings.failure, data() && { ...data()!, observedAt: '' }, added(),
+      !open() && messages.get(fileName()),
       // A turned switch shows or hides the settings below it.
       [...paths().values()].map((path) => fieldOf(path.join('.'))?.rule.type === 'boolean' ? draft(path) : null)],
     render: (): void => {
