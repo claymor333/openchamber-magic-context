@@ -133,6 +133,12 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
       for (const key of [...state.outcomes.keys()]) if (key.startsWith(prefix) && !state.open.has(key)) state.outcomes.delete(key);
     },
     isOpen: (key: string): boolean => state.open.has(key),
+    /** Whether a text of this kind was typed and not saved. */
+    unsaved: (prefix: string): boolean => [...state.open].some(([key, open]) => key.startsWith(prefix) && open.text !== open.original),
+    /** Gives up the open texts of this kind, except one whose write runs. */
+    discard: (prefix: string): void => {
+      for (const key of [...state.open.keys()]) if (key.startsWith(prefix) && !state.busy.has(key)) close(key);
+    },
     /** Whether the entry holds typed text or says why a write did not happen. */
     holds: (key: string): boolean => state.open.has(key) || state.outcomes.has(key),
     /** Why the last write of an entry did not happen. */

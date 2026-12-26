@@ -14,13 +14,13 @@ const memory = (id: number, over: object = {}) => ({
 const candidate = { id: 21, content: 'candidate 21', sessionId: 'ses_a', compartmentStart: 1, compartmentEnd: 2, createdAt: null, version: 'c21' };
 
 const open = async ({ editing = true, memories = [memory(1), memory(2, { status: 'dismissed' }), memory(3, { editable: false })] as object[] } = {}) => {
-  const state = { memories, candidates: [candidate] as object[], editing };
+  const state = { memories, candidates: [candidate] as object[], editing, fail: false };
   let page!: Page;
   const view = await openView((created) => {
     page = created;
     return directivesView(created);
   }, ({ path }: Ask) => path === '/dashboard/editing' ? { ...envelope, editing: state.editing, copies: 0 }
-    : { ...envelope, active: 2, dismissed: 1, candidateTotal: state.candidates.length, truncated: false, memories: state.memories, candidates: state.candidates });
+    : state.fail ? null : { ...envelope, active: 2, dismissed: 1, candidateTotal: state.candidates.length, truncated: false, memories: state.memories, candidates: state.candidates });
   const inDialog = (key: string): FakeElement | undefined => (document.body as unknown as FakeElement).find((element) => element.getAttribute('data-focus') === key);
   const answer = async (key: 'confirm-yes' | 'confirm-no') => {
     inDialog(key)!.emit('click');
@@ -369,5 +369,68 @@ describe('the confirmations of a directive', () => {
       const t = copy[locale];
       for (const text of [t.directiveDismiss, t.statusDismissed, t.filterDismissed, t.directiveCounts]) assert.ok(text.includes(stem), `${locale}: ${text}`);
     }
+  });
+});
+
+describe('unsaved directive text where the view cannot be read', () => {
+  const kept = /changes here that you did not save/i;
+  type Opened = Awaited<ReturnType<typeof open>>;
+  const comeBack = async (view: Opened) => {
+    view.view.leave!();
+    view.view.render();
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+  const menu = () => {
+    const entry = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('button');
+    entry.setAttribute('data-focus', 'nav-directives');
+    (document as unknown as { body: FakeElement }).body.append(entry);
+    return entry;
+  };
+
+  test('is said, with Discard changes, and is there again once the view is read', async () => {
+    const view = await open();
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'better text');
+    view.state.fail = true;
+    await comeBack(view);
+    assert.equal(view.unsaved(), true);
+    assert.equal(view.byTag('textarea').length, 0);
+    assert.match(view.text(), kept);
+    const discard = view.byFocus('unsaved-discard')!;
+    discard.focus();
+    view.view.render();
+    assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'unsaved-discard');
+    view.state.fail = false;
+    await comeBack(view);
+    assert.equal(view.byFocus('text:directive:1')!.value, 'better text');
+    assert.doesNotMatch(view.text(), kept);
+  });
+
+  test('is given up with Discard changes, and the focus moves to the view in the menu', async () => {
+    const view = await open();
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'better text');
+    view.state.fail = true;
+    await comeBack(view);
+    const entry = menu();
+    view.byFocus('unsaved-discard')!.focus();
+    await view.click('unsaved-discard');
+    assert.equal(view.unsaved(), false);
+    assert.doesNotMatch(view.text(), kept);
+    assert.equal(document.activeElement, entry);
+    view.state.fail = false;
+    await comeBack(view);
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('says nothing without unsaved text', async () => {
+    const view = await open();
+    await view.click('edit:directive:1');
+    view.state.fail = true;
+    await comeBack(view);
+    assert.equal(view.unsaved(), false);
+    assert.doesNotMatch(view.text(), kept);
+    assert.equal(view.byFocus('unsaved-discard'), undefined);
   });
 });

@@ -65,6 +65,7 @@ When no answer comes, or one that says nothing, the page says that the result is
 - After **Save** and **Cancel**, the focus that was in the text field or on its buttons goes to **Edit**. **Dismiss** and **Restore** keep the focus on the same button. When a delete, a promotion, or the dismissal of a smart note takes the entry off the list, the focus goes to the next control, or to the one before at the end of the list.
 - Leaving the view closes a text field that you did not change. A changed text stays open. The directives are forgotten and read again on return.
 - While a text is not saved, the page tells OpenChamber, which asks before it closes the page. This works while the page stays open: a reload drops the text.
+- When the fields of unsaved text cannot be shown because a read failed, the view says that there are unsaved changes and offers **Discard changes**. This holds for User Directives.
 - A write goes ahead of the reads that wait, and it is not dropped when the user leaves the view.
 - After a write, `reloadFresh` of a resource reads once more when a read that may be older is still open. A list in pages reads its first pages again. If the user left the view meanwhile, the read is dropped and the list is forgotten. With no read open, only a resource that still has data is read again, so that no text comes back into a view that was emptied.
 - A failed read of the setting shows no edit controls and marks no view as old.

@@ -4,6 +4,7 @@ import type { Locale } from '../command-view.js';
 import { editingSchema, writeCodeSchema, type EditingDto, type WriteCode } from '../dashboard-editing-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
+import { append, button, node } from './dom.js';
 import { createResource, type Resource } from './resource.js';
 
 export type WriteResult =
@@ -92,3 +93,13 @@ export const writeMessage = (result: WriteResult, locale: Locale): string | null
   if (result.kind === 'done') return null;
   return copy[locale][result.kind === 'refused' ? `write_${result.code}` as const : 'write_unknown'];
 };
+
+/**
+ * Stands where unsaved changes cannot be shown where they are edited, with a way to give them up.
+ * The button goes with them, so the focus moves to the control `next`, which stays.
+ */
+export const unsavedNotice = (locale: Locale, next: string, discard: () => void): HTMLElement =>
+  append(node('div', 'mc-unsaved'), node('p', 'note', copy[locale].unsavedKept), append(node('div'), button('btn sm', copy[locale].configDiscard, 'unsaved-discard', () => {
+    discard();
+    document.body.querySelector<HTMLElement>(`[data-focus="${next}"]`)?.focus({ preventScroll: true });
+  })));
