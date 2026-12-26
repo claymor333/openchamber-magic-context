@@ -30,7 +30,7 @@ describe('dashboard tabs of a narrow page', () => {
     const byMenu = await openProject();
     await byMenu.click('nav-projects');
     const expected = { shows: shows(byMenu), asked: byMenu.asked() };
-    assert.deepEqual(expected, { shows: { cards: true, project: false }, asked: ['/dashboard/projects'] });
+    assert.deepEqual(expected, { shows: { cards: true, project: false }, asked: ['/dashboard/projects', '/dashboard/editing'] });
     mock.timers.reset();
 
     const page = await openProject();
@@ -57,7 +57,7 @@ describe('dashboard tabs of a narrow page', () => {
     await page.tapTab('logs');
     assert.deepEqual(page.asked(), ['/dashboard/logs']);
     await page.tapTab('projects');
-    assert.deepEqual(page.asked(), ['/dashboard/projects']);
+    assert.deepEqual(page.asked(), ['/dashboard/projects', '/dashboard/editing']);
     assert.deepEqual(shows(page), { cards: true, project: false });
   });
 });

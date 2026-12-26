@@ -11,7 +11,10 @@ const HARNESS: Record<string, string> = { opencode: 'OC', opencode2: 'OC2' };
 const matches = (card: ProjectCard, query: string): boolean => !query
   || [card.name, card.path, card.identity, card.workspace ?? ''].some((value) => value.toLowerCase().includes(query));
 
-export const renderProjects = (container: HTMLElement, data: ProjectData, query: string, locale: Locale, onOpen?: (card: ProjectCard) => void): void => {
+export const renderProjects = (
+  container: HTMLElement, data: ProjectData, query: string, locale: Locale,
+  onOpen?: (card: ProjectCard) => void, onCard?: (card: ProjectCard, item: HTMLElement) => void,
+): void => {
   const t = copy[locale];
   const number = (value: number | null) => value === null ? '—' : new Intl.NumberFormat(locale).format(value);
   const shown = data.cards.filter((card) => matches(card, query.trim().toLowerCase()));
@@ -34,6 +37,7 @@ export const renderProjects = (container: HTMLElement, data: ProjectData, query:
       item.className = 'mc-item mc-card';
       item.append(open);
     }
+    onCard?.(card, item);
     grid.append(item);
   }
   const empty = data.cards.length ? t.noProjectMatch : t.noProjects;

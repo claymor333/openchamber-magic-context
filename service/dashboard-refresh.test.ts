@@ -57,7 +57,8 @@ describe('a paused view', () => {
   };
 
   for (const { view, pause, first } of VIEWS) {
-    const ofView = () => page.asked().filter((path) => path !== '/dashboard/projects');
+    // What the Projects view reads, which the test opens to leave the other one.
+    const ofView = () => page.asked().filter((path) => path !== '/dashboard/projects' && path !== '/dashboard/editing');
 
     test(`is not read again when the user returns to it (${view})`, async () => {
       page = await openPage();

@@ -364,7 +364,7 @@ describe('the Cache view’s reads of the other tools’ session folders', () =>
     await page.open('logs');
     assert.deepEqual(page.asked(), ['/dashboard/logs']);
     await page.open('projects');
-    assert.deepEqual(page.asked(), ['/dashboard/projects']);
+    assert.deepEqual(page.asked(), ['/dashboard/projects', '/dashboard/editing']);
     assert.ok(page.mostOpen() <= 4, `most open requests: ${page.mostOpen()}`);
   });
 

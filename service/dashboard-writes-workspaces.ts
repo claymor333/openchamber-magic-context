@@ -256,7 +256,68 @@ const save: DataWrite<Save, Projects | null> = {
   },
 };
 
+// ── P1 ──────────────────────────────────────────────────────
+
+const side = z.strictObject(chosen);
+const moveBody = z.strictObject({ identity: z.string(), to: side, from: z.optional(side) });
+type Move = z.infer<typeof moveBody>;
+
+/** Every row of one project: the one that the page saw decides which workspace it leaves. */
+const memberOf = (database: WriteDatabase, identity: string) =>
+  (database.all('SELECT workspace_id, project_path, display_name, display_path FROM workspace_members') as unknown as
+    Array<Member & { workspace_id: number }>).find((row) => identityOf(row.project_path) === identity);
+
+/**
+ * The move of a project card, as the dashboard's two writes make it, in one transaction: it leaves
+ * its workspace and joins the other with the same display name, or neither.
+ */
+const movePlan = (database: WriteDatabase, input: Move, projects: Projects) => {
+  const identity = identityOf(input.identity);
+  const project = projects.get(identity);
+  if (!project?.card || project.home) throw notAllowed();
+  const current = memberOf(database, identity);
+  if (current?.workspace_id !== input.from?.id) throw new WriteRefused('changed');
+  if (current?.workspace_id === input.to.id) throw notAllowed();
+  const joined = members(database, input.to.id);
+  const added: Member = {
+    project_path: identity,
+    display_name: current?.display_name ?? project.card.name,
+    display_path: project.card.folder || current?.display_path || project.path,
+  };
+  if (joined.some((member) => member.display_name === added.display_name)) throw new WriteRefused('name-taken');
+  if (joined.length >= MAX_MEMBERS) throw notAllowed();
+  const left = current ? members(database, current.workspace_id) : [];
+  return { current, added, epochs: [...paths(left), ...paths(joined), identity] };
+};
+
+const move: DataWrite<Move, Projects> = {
+  body: moveBody,
+  tables: TABLES,
+  prepare: async (_input, context) => readProjectList(context.paths),
+  entries: (database, { to, from }) => [to, ...from ? [from] : []].map(({ id, version }) => entry(database, id, version)),
+  touches: (database, { identity, to, from }) => ({
+    projects: [...[to, ...from ? [from] : []].flatMap(({ id }) => paths(members(database, id))), identity],
+  }),
+  text: () => [],
+  // Only a move takes rows away.
+  recovery: (database, input, { prepared }) => {
+    const { current } = movePlan(database, input, prepared);
+    return current ? stored(database, current.workspace_id) : [];
+  },
+  apply: (database, input, { now, prepared }) => {
+    const { current, added, epochs } = movePlan(database, input, prepared);
+    if (current) {
+      removeMember(database, current.workspace_id, current.project_path);
+      touch(database, current.workspace_id, now);
+    }
+    insertMember(database, input.to.id, added, now);
+    touch(database, input.to.id, now);
+    bumpEpochs(database, epochs, now);
+  },
+};
+
 export const workspaceWrites: Record<string, Write> = {
+  'workspace-move': move,
   'workspace-create': create,
   'workspace-delete': remove,
   'workspace-save': save,

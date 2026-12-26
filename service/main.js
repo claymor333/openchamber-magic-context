@@ -4868,6 +4868,7 @@ var cardsFrom = (magicContext, openCode) => {
   const workspaces = workspaceNames(magicContext);
   const groups = groupsOf(sessions);
   const directories = foldersOf(sessions);
+  const isHome = homeProject();
   const cards = [];
   for (const [identity, group] of [...groups].sort((a, b) => b[1].lastActivity - a[1].lastActivity)) {
     const directory = representative(directories.get(identity) ?? new Set);
@@ -4884,7 +4885,8 @@ var cardsFrom = (magicContext, openCode) => {
       sessions: group.sessions,
       memories: memoryCount,
       workspace: workspace ? redactSecretText(workspace) : null,
-      lastActivity: group.lastActivity > 0 ? new Date(group.lastActivity).toISOString() : null
+      lastActivity: group.lastActivity > 0 ? new Date(group.lastActivity).toISOString() : null,
+      ...isHome(identity, directory) ? { home: true } : {}
     });
   }
   return { cards: cards.slice(0, MAX_CARDS), truncated: cards.length > MAX_CARDS };
@@ -8273,7 +8275,58 @@ var save = {
       bumpEpochs(database, [...paths(old), ...added.keys()], now);
   }
 };
+var side = strictObject(chosen);
+var moveBody = strictObject({ identity: string2(), to: side, from: optional(side) });
+var memberOf = (database, identity) => database.all("SELECT workspace_id, project_path, display_name, display_path FROM workspace_members").find((row) => identityOf(row.project_path) === identity);
+var movePlan = (database, input, projects) => {
+  const identity = identityOf(input.identity);
+  const project = projects.get(identity);
+  if (!project?.card || project.home)
+    throw notAllowed();
+  const current = memberOf(database, identity);
+  if (current?.workspace_id !== input.from?.id)
+    throw new WriteRefused("changed");
+  if (current?.workspace_id === input.to.id)
+    throw notAllowed();
+  const joined = members2(database, input.to.id);
+  const added = {
+    project_path: identity,
+    display_name: current?.display_name ?? project.card.name,
+    display_path: project.card.folder || current?.display_path || project.path
+  };
+  if (joined.some((member) => member.display_name === added.display_name))
+    throw new WriteRefused("name-taken");
+  if (joined.length >= MAX_MEMBERS)
+    throw notAllowed();
+  const left = current ? members2(database, current.workspace_id) : [];
+  return { current, added, epochs: [...paths(left), ...paths(joined), identity] };
+};
+var move = {
+  body: moveBody,
+  tables: TABLES,
+  prepare: async (_input, context) => readProjectList(context.paths),
+  entries: (database, { to, from }) => [to, ...from ? [from] : []].map(({ id, version }) => entry(database, id, version)),
+  touches: (database, { identity, to, from }) => ({
+    projects: [...[to, ...from ? [from] : []].flatMap(({ id }) => paths(members2(database, id))), identity]
+  }),
+  text: () => [],
+  recovery: (database, input, { prepared }) => {
+    const { current } = movePlan(database, input, prepared);
+    return current ? stored(database, current.workspace_id) : [];
+  },
+  apply: (database, input, { now, prepared }) => {
+    const { current, added, epochs } = movePlan(database, input, prepared);
+    if (current) {
+      removeMember(database, current.workspace_id, current.project_path);
+      touch(database, current.workspace_id, now);
+    }
+    insertMember(database, input.to.id, added, now);
+    touch(database, input.to.id, now);
+    bumpEpochs(database, epochs, now);
+  }
+};
 var workspaceWrites = {
+  "workspace-move": move,
   "workspace-create": create,
   "workspace-delete": remove2,
   "workspace-save": save

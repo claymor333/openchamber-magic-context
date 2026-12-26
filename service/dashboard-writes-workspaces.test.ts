@@ -2,11 +2,13 @@
 // delete_workspace, and apply_workspace_changes of dashboard v0.21.7 (workspaces.rs) make.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import path from 'node:path';
 import { after, afterEach, describe, test } from 'node:test';
 import { directoryIdentity, insert, removeRoots } from './dashboard-fixtures.js';
 import { closeServices } from './dashboard-write-fixtures.js';
+import { readProjects } from './dashboard-projects.js';
 import {
-  ALPHA, BETA, createWorkspaceStore, DELTA, GAMMA, LINKED, SECRET, type WorkspaceStore,
+  ALPHA, BETA, createWorkspaceStore, DELTA, GAMMA, LINKED, LOOSE, SECRET, type WorkspaceStore,
 } from './dashboard-writes-workspaces-fixtures.js';
 
 const realHome = process.env.HOME;
@@ -240,5 +242,109 @@ describe('workspace-save (W3)', () => {
     await refused(store, 409, 'text-not-editable', () => save(1, { add: [{ identity: DELTA, name: 'x <GITHUB_TOKEN_REDACTED>' }] }));
     // Removing it saves over nothing; the copy keeps it.
     assert.deepEqual(await save(1, { remove: [ALPHA] }), DONE);
+  });
+});
+
+describe('workspace-move (P1, the menu on a project card)', () => {
+  test('the cards say which one is the home folder, also through a link to it', async () => {
+    const { store } = await setup();
+    const { cards } = await readProjects({ magicContextDatabase: store.file, openCodeDatabase: path.join(store.root, '.local', 'share', 'opencode', 'opencode.db') });
+    assert.deepEqual(cards.filter((card) => card.home).map((card) => card.identity).sort(), [LINKED, store.HOME_PROJECT].sort());
+    assert.equal(cards.some((card) => card.identity === ALPHA && card.home === undefined), true);
+  });
+
+  const move = async (store: WorkspaceStore, identity: string, to: number, from?: number) => ({
+    identity, to: { id: to, version: await store.version(to) },
+    ...from === undefined ? {} : { from: { id: from, version: await store.version(from) } },
+  });
+
+  test('adds a project that is in no workspace, with the name and folder of the service', async () => {
+    const { store, write } = await setup();
+    store.change((database) => database.prepare('DELETE FROM workspace_members WHERE project_path = ?').run(ALPHA));
+    assert.deepEqual(await write('workspace-move', await move(store, ALPHA, 2)), DONE);
+    const rows = store.rows();
+    const added = member(rows, ALPHA)!;
+    // The folder has a part that every page hides; the stored one is whole.
+    assert.deepEqual([added.workspace_id, added.display_name, added.display_path, added.added_at > 7], [2, 'alpha', store.folders.alpha, true]);
+    assert.deepEqual(rows.epochs, { [ALPHA]: 1, [GAMMA]: 1 });
+    assert.equal(workspaceRow(rows, 2).updated_at > 100, true);
+    assert.equal(workspaceRow(rows, 1).updated_at, 100);
+    // Nothing is lost.
+    assert.deepEqual(await store.copies(), []);
+  });
+
+  test('moves a project in one write, with its display name, and moves the epoch of both workspaces', async () => {
+    const { store, write } = await setup();
+    assert.deepEqual(await write('workspace-move', await move(store, ALPHA, 2, 1)), DONE);
+    const rows = store.rows();
+    assert.deepEqual(rows.members.filter((row) => row.project_path === ALPHA).map((row) => [row.workspace_id, row.display_name, row.display_path]),
+      [[2, 'first', store.folders.alpha]]);
+    assert.deepEqual(rows.epochs, { [ALPHA]: 1, [BETA]: 1, [GAMMA]: 1 });
+    assert.deepEqual([workspaceRow(rows, 1).updated_at > 100, workspaceRow(rows, 2).updated_at > 100], [true, true]);
+    const [copy] = await store.copies();
+    assert.deepEqual(copy!.kept.find((entry) => entry.table === 'workspace_members')!.rows.map((row) => row.project_path), [ALPHA, BETA]);
+  });
+
+  test('leaves the project where it was when joining the target fails', async () => {
+    const { store, write } = await setup();
+    store.change((database) => database.exec(`CREATE TRIGGER no_join BEFORE INSERT ON workspace_members BEGIN SELECT RAISE(ABORT, 'synthetic'); END`));
+    const body = await move(store, ALPHA, 2, 1);
+    await refused(store, 500, 'write-failed', () => write('workspace-move', body));
+  });
+
+  test('refuses a display name that the target already has', async () => {
+    const { store, write } = await setup();
+    store.change((database) => database.prepare("UPDATE workspace_members SET display_name = 'first' WHERE project_path = ?").run(GAMMA));
+    const body = await move(store, ALPHA, 2, 1);
+    await refused(store, 409, 'name-taken', () => write('workspace-move', body));
+  });
+
+  test('refuses the home folder, a project without a card, and a project that the service does not know', async () => {
+    const { store, write } = await setup();
+    for (const identity of [store.HOME_PROJECT, LINKED, DELTA, `git:${'9'.repeat(40)}`]) {
+      const body = await move(store, identity, 2);
+      await refused(store, 409, 'not-allowed', () => write('workspace-move', body));
+    }
+  });
+
+  test('refuses the workspace that the project is already in', async () => {
+    const { store, write } = await setup();
+    const body = await move(store, ALPHA, 1, 1);
+    await refused(store, 409, 'not-allowed', () => write('workspace-move', body));
+  });
+
+  test('refuses when the project is not where the page saw it', async () => {
+    const { store, write } = await setup();
+    // The page saw it in no workspace.
+    const unseen = await move(store, ALPHA, 2);
+    await refused(store, 409, 'changed', () => write('workspace-move', unseen));
+    // The page saw it in another one.
+    const wrong = await move(store, LOOSE, 1, 2);
+    await refused(store, 409, 'changed', () => write('workspace-move', wrong));
+  });
+
+  test('refuses an old token of the target or the source, and a second click', async () => {
+    const { store, write } = await setup();
+    const body = await move(store, ALPHA, 2, 1);
+    store.change((database) => database.prepare("UPDATE workspaces SET name = 'renamed' WHERE id = 2").run());
+    await refused(store, 409, 'changed', () => write('workspace-move', body));
+    const next = await move(store, ALPHA, 2, 1);
+    store.change((database) => database.prepare("UPDATE workspace_members SET display_name = 'new' WHERE project_path = ?").run(BETA));
+    await refused(store, 409, 'changed', () => write('workspace-move', next));
+    const fresh = await move(store, ALPHA, 2, 1);
+    assert.deepEqual(await write('workspace-move', fresh), DONE);
+    await refused(store, 409, 'changed', () => write('workspace-move', fresh));
+  });
+
+  test('refuses when either workspace, or the project, is managed', async () => {
+    const { store, write } = await setup();
+    const body = await move(store, ALPHA, 2, 1);
+    for (const project of [BETA, GAMMA, ALPHA]) {
+      store.change((database) => { database.prepare('DELETE FROM authority_managed').run(); insert(database, 'authority_managed', { project_path: project, context_store_uuid: 'u', marked_at: 1 }); });
+      await refused(store, 409, 'managed-project', () => write('workspace-move', body));
+    }
+    store.change((database) => database.prepare('DELETE FROM workspace_members WHERE project_path = ?').run(ALPHA));
+    const join = await move(store, ALPHA, 2);
+    await refused(store, 409, 'managed-project', () => write('workspace-move', join));
   });
 });

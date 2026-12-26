@@ -18,6 +18,7 @@ const open = () => {
     locale: () => 'en',
     render: () => view.render(),
     load: async () => undefined,
+    editing: { allowed: () => false } as Page['editing'],
   };
   const view = projectsView(page);
   const read = () => view.resources()[0]!.reload();

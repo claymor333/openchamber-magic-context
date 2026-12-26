@@ -11,14 +11,16 @@ const note = (id: number, over: object = {}) => ({
   updatedAt: null, lastCheckedAt: null, readyAt: null, readyReason: null, cut: false, version: `v${id}`, editable: true, ...over,
 });
 
-const open = async ({ editing = true } = {}) => {
+/** `unread` is for a setting that the project cards could not read before the session was opened. */
+const open = async ({ editing = true, unread = false } = {}) => {
+  let failures = unread ? 1 : 0;
   const state = {
     editing,
     notes: [note(5), note(6, { cut: true, editable: false })] as object[],
     smart: [note(7, { type: 'smart', status: 'ready', content: 'Watch it', surfaceCondition: 'the release is out' })] as object[],
   };
   const answers: Answers = {
-    '/dashboard/editing': () => ({ ...envelope, editing: state.editing, copies: 0 }),
+    '/dashboard/editing': () => failures-- > 0 ? null : { ...envelope, editing: state.editing, copies: 0 },
     '/dashboard/sessions/detail': () => detail({ noteCount: state.notes.length, smartNoteCount: state.smart.length }),
     '/dashboard/sessions/notes': (query) => ({ ...envelope, offset: 0, hasMore: false, truncated: false, notes: query.smart === '1' ? state.smart : state.notes }),
   };
@@ -45,9 +47,11 @@ const paths = (asked: Array<{ path: string; query: Record<string, string> }>) =>
 
 describe('note controls', () => {
   test('are not there while editing is off, and the setting is read with the notes', async () => {
-    const view = await open({ editing: false });
+    const view = await open({ editing: false, unread: true });
     assert.ok(paths(view.asked()).includes('editing'));
     assert.deepEqual(view.buttons(), []);
+    const allowed = await open({ unread: true });
+    assert.ok(allowed.buttons().length > 0, 'the read of the notes gives the controls');
   });
 
   test('stand on each card as in the dashboard', async () => {

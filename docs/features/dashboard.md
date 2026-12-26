@@ -22,7 +22,11 @@ All stored text is inserted as text, so markup in it stays visible and does noth
 
 One card per project identity that has a session, newest activity first, with a search over name, directory, identity, and workspace name. A card shows the project name, its OpenCode store badges (`OC`, `OC2`), its Magic Context workspace, the number of sessions and memories, and the time of the last activity. The directory is the card's tooltip. The first read shows **Loading projects…**; a later read keeps the cards on screen until the new ones arrive.
 
-Selecting a card opens the project. The dashboard's menu that moves a project into a workspace is not here, because this page does not edit.
+Selecting a card opens the project.
+
+With [editing](editing.md) on, each card also has the dashboard's workspace menu: the **⋯** button, a right click, or the Menu key or **Shift+F10** on the card. It reads the workspaces when it opens and lists them: **Add to workspace** for a project that is in none, else **Move to workspace** with the current one marked. A workspace that already has a member with the same display name cannot be picked, and the home folder has no targets. Adding happens at once; a move first asks in a dialog. A move leaves the old workspace and joins the new one in one write, with the same display name, or changes nothing. Both move the memory epoch of the projects of the workspaces concerned, so each running session of them has one prompt-cache miss on its next turn. A move keeps the old rows in a [recovery copy](editing.md#recovery-copies). A project that Magic Context manages, or a workspace with one, cannot be changed. Why a change was refused stays above the cards until you dismiss it or leave the page.
+
+Unlike the dashboard, the workspaces are listed in the menu itself, not in a submenu, and there is a button because a touch screen has no right click.
 
 The counting rules are those of the Magic Context dashboard v0.21.7:
 

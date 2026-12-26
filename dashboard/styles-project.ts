@@ -6,6 +6,22 @@ export const projectStyles = `
 .mc-item.mc-card { position: relative; }
 .mc-card:hover { background: var(--surface-subtle, var(--oc-subtle)); }
 .mc-open { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+/* The workspace menu of a card, with editing on. Its button and list are above the button that opens the project. */
+.mc-card.has-menu .mc-item-head { padding-right: 30px; }
+.mc-menu-button { position: absolute; top: 5px; right: 5px; z-index: 1; min-width: 28px; height: 26px; padding: 0 4px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); font: inherit; font-size: 15px; cursor: pointer; }
+.mc-menu-button:hover, .mc-menu-button[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.mc-menu { position: absolute; top: 34px; right: 5px; z-index: 20; display: flex; flex-direction: column; min-width: 180px; max-width: calc(100% - 10px); padding: 4px; border: 1px solid var(--border-light); border-radius: var(--radius-lg); background: var(--bg-panel); color: var(--text-primary); box-shadow: var(--shadow-popover); font-size: 12px; text-align: left; }
+.mc-menu-title { padding: 4px 8px; color: var(--text-secondary); font-weight: 600; }
+.mc-menu-item { display: flex; gap: 6px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.mc-menu-item:hover { background: var(--bg-hover); }
+.mc-menu-item[aria-disabled="true"] { cursor: default; color: var(--text-quiet); }
+.mc-menu-item[aria-disabled="true"]:hover { background: transparent; }
+.mc-menu-check { width: 12px; flex-shrink: 0; }
+.mc-menu-text { display: flex; flex-direction: column; min-width: 0; }
+.mc-menu-hint { font-size: 11px; }
+.mc-menu-note { padding: 6px 8px; color: var(--text-secondary); font-size: 11px; max-width: 260px; }
+.mc-menu-button:focus-visible, .mc-menu-item:focus-visible, .mc-menu-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mc-project-error { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); }
 .mcp {
   --checkbox-border: var(--border-light);
   --on-accent: #fff;

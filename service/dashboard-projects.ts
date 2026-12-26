@@ -132,6 +132,7 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
   const workspaces = workspaceNames(magicContext);
   const groups = groupsOf(sessions);
   const directories = foldersOf(sessions);
+  const isHome = homeProject();
 
   const cards: ProjectCard[] = [];
   for (const [identity, group] of [...groups].sort((a, b) => b[1].lastActivity - a[1].lastActivity)) {
@@ -151,6 +152,7 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
       workspace: workspace ? redactSecretText(workspace) : null,
       // OpenCode stores milliseconds.
       lastActivity: group.lastActivity > 0 ? new Date(group.lastActivity).toISOString() : null,
+      ...isHome(identity, directory) ? { home: true } : {},
     });
   }
   return { cards: cards.slice(0, MAX_CARDS), truncated: cards.length > MAX_CARDS };

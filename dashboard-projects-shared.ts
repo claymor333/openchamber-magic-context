@@ -11,6 +11,8 @@ const projectCardSchema = z.object({
   memories: count,
   workspace: text,
   lastActivity: text,
+  // The home folder, which is kept out of workspaces.
+  home: z.optional(z.boolean()),
 });
 export type ProjectCard = z.infer<typeof projectCardSchema>;
 

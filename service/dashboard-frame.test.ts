@@ -49,6 +49,6 @@ describe('dashboard page frame', () => {
     assert.equal(page.root.findAll((element) => element.getAttribute('data-focus') === 'refresh').length, 1);
     page.asked();
     await page.click('refresh');
-    assert.deepEqual(page.asked(), ['/dashboard/projects']);
+    assert.deepEqual(page.asked(), ['/dashboard/projects', '/dashboard/editing']);
   });
 });
