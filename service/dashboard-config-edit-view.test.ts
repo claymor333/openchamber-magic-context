@@ -653,6 +653,13 @@ describe('config editing: the Dreamer schedule table of dashboard v0.21.7', () =
     assert.ok(view.byFocus('config-input:dreamer.disable'));
   });
 
+  test('says what the tabs and the table change, in the words of the dashboard', async () => {
+    const text = (await table()).text();
+    assert.match(text, /Tabs change task model overrides only\. Blank model = this harness's Dreamer model\./);
+    assert.match(text, /Task schedules and model overrides/);
+    assert.match(text, /Schedules apply once for every harness\. Click a task to edit cron, task qualifiers, and promotion thresholds\. Off means an empty schedule, not a separate enable flag\./);
+  });
+
   test('opens the detail of a task: a list of schedules, the cron text, and the thresholds', async () => {
     const view = await table();
     await view.press('config-task:promote-primers');

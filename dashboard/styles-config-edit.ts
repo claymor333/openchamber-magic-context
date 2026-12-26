@@ -31,6 +31,8 @@ export const configEditStyles = `
 .mc-config .config-editing .config-switched > .config-inherited { padding-left: 40px; font-size: 10px; color: var(--text-secondary); }
 .mc-config .config-editing .config-edit { font-family: var(--mono-font); }
 .mc-config .config-editing .config-edit::placeholder { font-size: 11px; color: var(--text-secondary); }
+.mc-config .config-editing .config-tasks > :is(.config-field-label, .config-field-desc) { display: block; margin-top: 4px; }
+.mc-config .config-editing .config-task-note { margin: 8px 0; font-size: 11px; color: var(--text-secondary); }
 .mc-config .config-editing .config-task-table { width: 100%; margin-top: 12px; border-collapse: collapse; text-align: left; table-layout: fixed; }
 .mc-config .config-editing .config-task-table th { padding: 8px; border-bottom: 1px solid var(--border-light); font-size: 10px; font-weight: 500; text-align: left; color: var(--text-secondary); }
 .mc-config .config-editing .config-task-table th:first-child { width: 34%; }

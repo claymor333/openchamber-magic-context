@@ -185,7 +185,9 @@ export const taskTable = (form: TaskForm, ui: TaskTableState): { element: HTMLEl
       return th;
     })));
   return {
-    element: append(node('div', 'config-tasks'), tabs, append(node('table', 'config-task-table'), head, body)),
+    element: append(node('div', 'config-tasks'), tabs, node('p', 'config-task-note', words.configTaskTabs),
+      node('span', 'config-field-label', words.configTaskTable), node('span', 'config-field-desc', words.configTaskTableAbout),
+      append(node('table', 'config-task-table'), head, body)),
     used,
   };
 };
