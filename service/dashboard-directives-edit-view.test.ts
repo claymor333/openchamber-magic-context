@@ -253,6 +253,9 @@ describe('editing a directive', () => {
     await view.click('edit:directive:1');
     view.type('directive:1', 'typed');
     assert.equal(view.page.drafts.get('directive:1'), 'typed');
+    view.view.leave!();
+    await view.page.load(view.view);
+    await settle();
     view.view.render();
     assert.equal(view.byFocus('text:directive:1')!.value, 'typed');
     await view.click('cancel:directive:1');

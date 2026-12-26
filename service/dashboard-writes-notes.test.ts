@@ -182,6 +182,8 @@ describe('a write of a note in a managed project', () => {
   test('is refused for the project of the note and for the project of its session', async () => {
     for (const [table, project] of [['authority_managed', GIT], ['authority_repair_pending', GIT]] as const) {
       const store = await noteStore();
+      // The smart note was written by no session, so only its own project can refuse it.
+      store.change((database) => database.exec('UPDATE notes SET session_id = NULL WHERE id = 5'));
       const session = await store.note(1);
       const smart = await store.note(5);
       store.change((database) => insert(database, table, { project_path: project }));
