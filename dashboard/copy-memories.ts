@@ -94,6 +94,9 @@ const en = {
   memorySave: 'Save',
   memorySaveNote: 'Saving makes the memory private and drops its classification and file links until Dreamer works on it again.',
   memoryTextHidden: 'A part of this text is hidden, so it cannot be edited here.',
+  memoryDelete: 'Delete',
+  memoryDeleteTitle: 'Delete memory #{id}',
+  memoryDeleteText: 'It cannot be undone here. The old entry is kept in a recovery copy.',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -192,6 +195,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Guardar',
     memorySaveNote: 'Al guardar, la memoria pasa a ser privada y pierde su clasificación y sus enlaces a archivos hasta que Dreamer vuelva a trabajar en ella.',
     memoryTextHidden: 'Una parte de este texto está oculta, así que no se puede editar aquí.',
+    memoryDelete: 'Eliminar',
+    memoryDeleteTitle: 'Eliminar la memoria #{id}',
+    memoryDeleteText: 'No se puede deshacer aquí. La entrada anterior se guarda en una copia de recuperación.',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -286,6 +292,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Enregistrer',
     memorySaveNote: 'L’enregistrement rend le souvenir privé et supprime sa classification et ses liens vers des fichiers jusqu’à ce que Dreamer le retraite.',
     memoryTextHidden: 'Une partie de ce texte est masquée, il ne peut donc pas être modifié ici.',
+    memoryDelete: 'Supprimer',
+    memoryDeleteTitle: 'Supprimer le souvenir #{id}',
+    memoryDeleteText: 'Cette action ne peut pas être annulée ici. L’ancienne entrée est conservée dans une copie de récupération.',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -380,6 +389,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Speichern',
     memorySaveNote: 'Beim Speichern wird die Erinnerung privat und verliert Einstufung und Dateiverknüpfungen, bis Dreamer sie erneut bearbeitet.',
     memoryTextHidden: 'Ein Teil dieses Texts ist ausgeblendet, daher kann er hier nicht bearbeitet werden.',
+    memoryDelete: 'Löschen',
+    memoryDeleteTitle: 'Erinnerung #{id} löschen',
+    memoryDeleteText: 'Das lässt sich hier nicht rückgängig machen. Der alte Eintrag bleibt in einer Wiederherstellungskopie.',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -474,6 +486,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: '保存',
     memorySaveNote: '保存するとメモリは非公開になり、Dreamer が再び処理するまで分類とファイルの関連付けが削除されます。',
     memoryTextHidden: 'このテキストは一部が非表示のため、ここでは編集できません。',
+    memoryDelete: '削除',
+    memoryDeleteTitle: 'メモリ #{id} を削除',
+    memoryDeleteText: 'ここでは取り消せません。以前の内容は復旧用コピーに保存されます。',
   },
   ko: {
     tabMemories: '메모리',
@@ -568,6 +583,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: '저장',
     memorySaveNote: '저장하면 메모리가 비공개가 되며 Dreamer가 다시 처리할 때까지 분류와 파일 연결이 삭제됩니다.',
     memoryTextHidden: '이 텍스트는 일부가 숨겨져 있어 여기서 편집할 수 없습니다.',
+    memoryDelete: '삭제',
+    memoryDeleteTitle: '메모리 #{id} 삭제',
+    memoryDeleteText: '여기서는 되돌릴 수 없습니다. 이전 항목은 복구 사본에 보관됩니다.',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -662,6 +680,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Zapisz',
     memorySaveNote: 'Zapisanie czyni wspomnienie prywatnym i usuwa jego klasyfikację oraz powiązania z plikami, dopóki Dreamer nie zajmie się nim ponownie.',
     memoryTextHidden: 'Część tego tekstu jest ukryta, więc nie można go tu edytować.',
+    memoryDelete: 'Usuń',
+    memoryDeleteTitle: 'Usuń wspomnienie #{id}',
+    memoryDeleteText: 'Nie można tego tu cofnąć. Stary wpis jest przechowywany w kopii zapasowej do odzyskania.',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -756,6 +777,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Salvar',
     memorySaveNote: 'Ao salvar, a memória fica privada e perde a classificação e os vínculos com arquivos até o Dreamer trabalhar nela de novo.',
     memoryTextHidden: 'Uma parte deste texto está oculta, por isso não pode ser editado aqui.',
+    memoryDelete: 'Excluir',
+    memoryDeleteTitle: 'Excluir a memória #{id}',
+    memoryDeleteText: 'Não é possível desfazer aqui. A entrada antiga é mantida em uma cópia de recuperação.',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -850,6 +874,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Kaydet',
     memorySaveNote: 'Kaydedince anı özel olur; sınıflandırması ve dosya bağlantıları Dreamer yeniden işleyene kadar silinir.',
     memoryTextHidden: 'Bu metnin bir bölümü gizli olduğundan burada düzenlenemez.',
+    memoryDelete: 'Sil',
+    memoryDeleteTitle: '#{id} numaralı anıyı sil',
+    memoryDeleteText: 'Bu işlem burada geri alınamaz. Eski kayıt bir kurtarma kopyasında saklanır.',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -944,6 +971,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: 'Зберегти',
     memorySaveNote: 'Після збереження спогад стає приватним і втрачає класифікацію та зв’язки з файлами, доки Dreamer не опрацює його знову.',
     memoryTextHidden: 'Частину цього тексту приховано, тому його не можна редагувати тут.',
+    memoryDelete: 'Видалити',
+    memoryDeleteTitle: 'Видалити спогад #{id}',
+    memoryDeleteText: 'Тут це не можна скасувати. Старий запис зберігається в копії для відновлення.',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -1038,6 +1068,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: '保存',
     memorySaveNote: '保存后，该记忆会变为私有，分类和文件关联会被清除，直到 Dreamer 再次处理。',
     memoryTextHidden: '此文本有一部分被隐藏，因此无法在此编辑。',
+    memoryDelete: '删除',
+    memoryDeleteTitle: '删除记忆 #{id}',
+    memoryDeleteText: '此处无法撤销。旧条目会保存在恢复副本中。',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1132,5 +1165,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memorySave: '儲存',
     memorySaveNote: '儲存後，該記憶會變為私有，分類和檔案關聯會被清除，直到 Dreamer 再次處理。',
     memoryTextHidden: '此文字有一部分被隱藏，因此無法在此編輯。',
+    memoryDelete: '刪除',
+    memoryDeleteTitle: '刪除記憶 #{id}',
+    memoryDeleteText: '此處無法復原。舊項目會保存在復原副本中。',
   },
 };

@@ -214,6 +214,19 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
     return { box, below: [append(node('div', 'mcp-edit'), save, cancel), node('p', 'mcp-edit-note', `${t.memorySaveNote} ${t.memorySessionsSmall}`)] };
   };
 
+  const remove = async (memory: MemoryRecord): Promise<void> => {
+    const t = copy[page.locale()];
+    // As the user saw it when the button was pressed: a later change is refused.
+    const entry = named(memory);
+    const ask = { title: fill(t.memoryDeleteTitle, { id: memory.id }), lines: [t.memoryDeleteText, t.memorySessionsSmall], confirm: t.memoryDelete, cancel: t.dialogCancel };
+    if (!await confirmDialog(ask)) return;
+    await write('memory-delete', entry, memory.id, () => {
+      // A text that was not saved has no memory to go to.
+      page.drafts.clear(draftKey(memory.id));
+      done(memory.id, entry.version);
+    });
+  };
+
   return {
     /** Null while editing is not allowed: the list then has no checkboxes. */
     selecting: (): Selecting | null => page.editing.allowed() ? selecting : null,
@@ -276,16 +289,18 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
           run: () => setStatus(memory, chosen),
         }), ...NOTES[chosen as Status].map((key) => node('p', 'mcp-edit-note', t[key])));
       }
+      const archive = memory.status === 'archived' ? null : secondClickButton({
+        className: 'btn sm', label: t.memoryArchive, again: t.confirmAgain, focusKey: 'memory-archive',
+        run: () => setStatus(memory, 'archived'),
+      });
       return {
         category: categoryCell(memory),
         status,
         content: textParts(memory),
-        actions: memory.status === 'archived' ? [] : [
-          secondClickButton({
-            className: 'btn sm', label: t.memoryArchive, again: t.confirmAgain, focusKey: 'memory-archive',
-            run: () => setStatus(memory, 'archived'),
-          }),
-          node('p', 'mcp-edit-note', t.memoryArchiveNote),
+        actions: [
+          ...archive ? [archive] : [],
+          button('btn sm danger', t.memoryDelete, 'memory-delete', () => void remove(memory)),
+          ...archive ? [node('p', 'mcp-edit-note', t.memoryArchiveNote)] : [],
         ],
       };
     },

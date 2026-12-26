@@ -147,6 +147,10 @@ The category is one of the five of Magic Context. After a pick, **Apply** saves 
 
 Both are refused with a message when another memory of the category has the same text, however it is written in upper and lower case and spaces.
 
+### Delete
+
+**Delete** in the panel opens a dialog. It removes the memory, its file links, and its embedding, and adds a `delete` entry to the log. The old row and file links are kept in a recovery copy; the embedding is not, because Magic Context makes it from the text again. A text of that memory that was not saved is given up. There is no delete for several memories at once.
+
 ## For a new write
 
 1. In `service/dashboard-writes-<view>.ts`, make a `DataWrite` (see `service/dashboard-write.ts`):

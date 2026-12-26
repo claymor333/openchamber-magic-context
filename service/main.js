@@ -8192,10 +8192,29 @@ var category = {
     bumpEpochs(database, sharing(database, rows), now);
   }
 };
+var deleteBody = strictObject({ id: int(), version: string2() });
+var remove2 = {
+  body: deleteBody,
+  tables: { ...TABLES, memory_verifications: ["memory_id"], memory_embeddings: ["memory_id"] },
+  entries: (database, input) => sent2(database, [input]),
+  touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id))] }),
+  text: () => [],
+  recovery: (database, input) => [
+    { table: "memories", rows: [rowOf(database, input.id)] },
+    { table: "memory_verifications", rows: linksOf(database, input.id) }
+  ],
+  apply: (database, input, { now }) => {
+    log(database, "delete", rowOf(database, input.id), null, now);
+    database.run("DELETE FROM memory_verifications WHERE memory_id = ?", input.id);
+    database.run("DELETE FROM memory_embeddings WHERE memory_id = ?", input.id);
+    database.run("DELETE FROM memories WHERE id = ?", input.id);
+  }
+};
 var memoryWrites = {
   "memory-status": status2,
   "memory-content": content,
-  "memory-category": category
+  "memory-category": category,
+  "memory-delete": remove2
 };
 
 // service/dashboard-writes-notes.ts
@@ -8320,7 +8339,7 @@ var create = {
   }
 };
 var chosen = { id: int(), version: string2() };
-var remove2 = {
+var remove3 = {
   body: strictObject(chosen),
   tables: TABLES2,
   entries: (database, { id, version }) => [entry2(database, id, version)],
@@ -8493,7 +8512,7 @@ var move = {
 var workspaceWrites = {
   "workspace-move": move,
   "workspace-create": create,
-  "workspace-delete": remove2,
+  "workspace-delete": remove3,
   "workspace-save": save
 };
 
@@ -8531,7 +8550,7 @@ var sync = (file) => {
     closeSync(handle);
   }
 };
-var remove3 = (file) => {
+var remove4 = (file) => {
   try {
     unlinkSync(file);
   } catch {}
@@ -8549,18 +8568,18 @@ var createRecoveryStore = (dataDirectory) => ({
       fsyncSync(handle);
       sync(folder);
     } catch (error) {
-      remove3(file);
+      remove4(file);
       throw error;
     } finally {
       closeSync(handle);
     }
     return {
-      discard: () => remove3(file),
+      discard: () => remove4(file),
       done: () => {
         try {
           const copies = readdirSync(folder).filter((name) => COPY_NAME.test(name)).sort();
           for (const name of copies.slice(0, -KEPT_ACTIONS))
-            remove3(path10.join(folder, name));
+            remove4(path10.join(folder, name));
         } catch {}
       }
     };

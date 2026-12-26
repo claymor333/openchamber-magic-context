@@ -168,8 +168,33 @@ const category: DataWrite<CategoryInput> = {
   },
 };
 
+const deleteBody = z.strictObject({ id: z.int(), version: z.string() });
+
+/**
+ * One memory and what belongs to it, as the dashboard deletes it. The embedding is not kept: Magic
+ * Context makes it from the text again.
+ */
+const remove: DataWrite<z.infer<typeof deleteBody>> = {
+  body: deleteBody,
+  tables: { ...TABLES, memory_verifications: ['memory_id'], memory_embeddings: ['memory_id'] },
+  entries: (database, input) => sent(database, [input]),
+  touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id)!)] }),
+  text: () => [],
+  recovery: (database, input) => [
+    { table: 'memories', rows: [rowOf(database, input.id)!] },
+    { table: 'memory_verifications', rows: linksOf(database, input.id) },
+  ],
+  apply: (database, input, { now }) => {
+    log(database, 'delete', rowOf(database, input.id)!, null, now);
+    database.run('DELETE FROM memory_verifications WHERE memory_id = ?', input.id);
+    database.run('DELETE FROM memory_embeddings WHERE memory_id = ?', input.id);
+    database.run('DELETE FROM memories WHERE id = ?', input.id);
+  },
+};
+
 export const memoryWrites: Record<string, DataWrite> = {
   'memory-status': status,
   'memory-content': content,
   'memory-category': category,
+  'memory-delete': remove,
 };

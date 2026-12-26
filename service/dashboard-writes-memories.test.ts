@@ -362,3 +362,60 @@ describe('the category of a memory', () => {
     await refused(store, 400, 'invalid-request', () => service.write('memory-category', { ...entry, category: 'OTHER' }));
   });
 });
+
+describe('a deleted memory', () => {
+  const remove = async (service: Awaited<ReturnType<typeof startMemoryService>>, id: number) =>
+    service.write('memory-delete', (await service.seen(id))[0]!);
+
+  test('is gone with what belongs to it, and running sessions get a log entry', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ content: 'Delete me', category: 'NAMING' });
+    const other = store.memory();
+    const service = await startMemoryService(store);
+    const kept = store.row(other);
+    assert.deepEqual(await remove(service, id), done);
+    assert.equal(store.row(id), undefined);
+    assert.deepEqual(store.row(other), kept);
+    for (const table of ['memory_verifications', 'memory_embeddings']) {
+      assert.deepEqual(store.rows(table).map((row) => row.memory_id), [other], table);
+    }
+    assert.deepEqual(store.change((database) => database.prepare("SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'delete'").all()), []);
+    assert.deepEqual(store.log(), [[PROJECT, 'delete', id, null, 'NAMING', null]]);
+    assert.deepEqual(store.epochs(), {});
+  });
+
+  test('is kept with its file links in a recovery copy', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store);
+    const row = store.row(id)!;
+    const links = store.rows('memory_verifications');
+    assert.deepEqual(await remove(service, id), done);
+    assert.deepEqual((await store.copies()).map(({ action, kept }) => [action, kept]),
+      [['memory-delete', [{ table: 'memories', rows: [row] }, { table: 'memory_verifications', rows: links }]]]);
+  });
+
+  test('logs under the identity of a stored path', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ project_path: RAW_PATH });
+    const service = await startMemoryService(store);
+    assert.deepEqual(await remove(service, id), done);
+    assert.deepEqual(store.log().map((entry) => entry[0]), [RAW_IDENTITY]);
+  });
+
+  test('is refused when it changed or is gone, for a managed project, and while editing is off', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const managed = store.memory({ project_path: 'git:managed1' });
+    store.manage('git:managed1');
+    const service = await startMemoryService(store);
+    const entry = (await service.seen(id))[0]!;
+    const theirs = (await service.seen(managed))[0]!;
+    await refused(store, 409, 'managed-project', () => service.write('memory-delete', theirs));
+    store.change((database) => database.exec(`UPDATE memories SET status = 'archived' WHERE id = ${id}`));
+    await refused(store, 409, 'changed', () => service.write('memory-delete', entry));
+    await refused(store, 409, 'changed', () => service.write('memory-delete', { id: 999, version: entry.version }));
+    const off = await startMemoryService(store, { readSettings: async () => ({ 'allow-editing': 'false' }) });
+    await refused(store, 403, 'editing-off', () => off.write('memory-delete', entry));
+  });
+});

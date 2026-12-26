@@ -43,6 +43,7 @@ export const memoryStyles = `
 .mcp .mcp-memories .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .mcp .mcp-memories .mcp-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .mcp .mcp-memories .mcp-panel-actions > p { flex-basis: 100%; margin: 0; }
+.mcp .mcp-memories .btn.danger { color: var(--danger); border-color: var(--danger); }
 @media (max-width: 600px) { .mcp .mcp-memories .bulk-action-bar { padding-left: 10px; padding-right: 10px; } }
 .mcp .slide-panel-overlay { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; }
 .mcp button.slide-panel-backdrop { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; }
