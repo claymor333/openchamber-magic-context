@@ -251,7 +251,7 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
         focusOn(`ws-edit:${key}`);
       };
       append(row,
-        field(`ws-member:${key}`, renaming.value, t.wsEditName, (value) => { if (renaming) renaming.value = value; }),
+        field(`ws-member:${key}`, renaming.value, t.wsEditName, (value) => { if (renaming) renaming.value = value; mark(); }),
         control('btn sm', t.wsNameSave, `ws-member-ok:${key}`, commit),
         control('btn sm', t.wsCancel, `ws-member-cancel:${key}`, () => {
           renaming = null;

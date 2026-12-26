@@ -552,3 +552,15 @@ describe('the name field after a second drawing', () => {
     await comparesWithStored(opened);
   });
 });
+
+describe('a member name that is being typed', () => {
+  test('is reported as unsaved while it differs', async () => {
+    const opened = await open();
+    await press(opened, 'ws-edit:1:git:aaaa');
+    assert.notEqual(opened.reports.at(-1), true);
+    await opened.type('ws-member:1:git:aaaa', 'zz');
+    assert.equal(opened.reports.at(-1), true);
+    await opened.type('ws-member:1:git:aaaa', 'alpha');
+    assert.equal(opened.reports.at(-1), false);
+  });
+});
