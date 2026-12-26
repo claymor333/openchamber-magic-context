@@ -15,11 +15,18 @@ The protection for every change that the [dashboard pages](dashboard.md) make. I
 
 A write is `POST /dashboard/write/<name>` with a JSON body. Each name is a function that the service has registered; no route takes SQL, a path, or a table name. All other routes stay `GET`.
 
-The service refuses a request without its token, a content type other than `application/json`, a body over 64 KiB, a query string, text that is not UTF-8 JSON, a field that is unknown or has the wrong type, and a name that is not registered. A page cannot send a body over 64,000 characters.
+The service refuses a request without its token, a content type other than `application/json`, a body over 64 KiB, a query string, text that is not UTF-8 JSON, a field that is unknown or has the wrong type, and a name that is not registered. The page sends no request that would not arrive: a body over 64,000 characters or 64 KiB of UTF-8, or over 80 KB as OpenChamber carries it, in a JSON string. It answers that the text is too long.
 
 OpenChamber refuses a write from another website or origin before it reaches the service, and the service is reached only with a token that pages never see. This was checked in an isolated OpenChamber 2.11.1 on both routes that reach an extension service, `service/request` and `service/transfer`, and on the settings route.
 
-OpenChamber without a UI password trusts two callers, so with editing on they can write: a program on the same computer that sends no origin (also one of another user), and a page served from `http://localhost` or `https://localhost` (port 80 or 443). Another extension's frame is refused, but another extension's service is such a local program; it runs with your full access and can change the files directly.
+**Who else can write.** The extension cannot tell its own page from another caller that OpenChamber lets through: the service gets the same request with the same token. Without a UI password, OpenChamber 2.11.1 lets these through, so with editing on they can change the data:
+
+- every program on the same computer, also one of another user, because a request without an `Origin` header passes;
+- a page served from exactly `http://localhost` or `https://localhost` (port 80 or 443), which OpenChamber trusts as one of its own apps;
+- when OpenChamber runs with `OPENCHAMBER_ALLOW_DEV_ORIGINS=1` or `OPENCHAMBER_ELECTRON_DEV=1`, a page from `localhost` or `127.0.0.1` on any port;
+- when OpenChamber is told to listen on the network without a password, every computer that reaches it, the same way. It refuses to start so unless this is also allowed explicitly.
+
+Turn **Allow editing** on only where you accept this, or set a UI password, which asks each caller to sign in. The callers without a password are read from the OpenChamber source; the refusals of other origins were tested, a UI password was not. Another extension's frame is refused, but another extension's service is such a local program; it runs with your full access and can change the files directly.
 
 ## The database write
 
@@ -27,17 +34,23 @@ A write runs in one transaction. It opens its own connection, closes it at once,
 
 1. The schema version is one that was tested. This version of the extension knows **95**. A newer or older one is read only.
 2. Every table and column that the statements use exists.
-3. The entry that the write changes is the one the page read. A read gives each entry a version token: a keyed hash over the stored fields that the page showed and the write changes. It has no time field, so an agent that only reads a memory does not cause a conflict. A restart of the service makes every token old.
+3. The entry that the write changes is the one the page read, and each text that it saves over was sent to the page whole. A read gives each entry a version token: a keyed hash over the stored fields that the page showed and the write changes. It has no time field, so an agent that only reads a memory does not cause a conflict. A restart of the service makes every token old.
 4. Magic Context's Rust module does not manage the project (`authority_managed`, `authority_repair_pending`), also when an old row names it by its folder.
 5. The old values that the write would lose are kept on disk. See [Recovery copies](#recovery-copies).
 
 A failed check, a failed statement, and a failed commit all roll back. The service also refuses every write when its SQLite is older than 3.51.3, which can lose a part of a commit of a database in WAL mode.
 
-A write refuses to save over a text that the service had hidden on its way to the page, and a new text that holds a redaction mark.
+A write refuses to save over a text that the service had hidden on its way to the page or that its reader had cut, such as a note over 16,000 characters. It also refuses a new text that holds a redaction mark. Each write names the texts that it saves over, and the gate checks them.
+
+What a write needs from outside the database, such as the folder of a project, it reads before the database is opened.
+
+## The config write
+
+A write of a config file passes the same setting, route and body checks, and none of the database ones. The [config writer](config-writing.md) checks the file, keeps its backup in `config-backups/` in the service data folder, and replaces it. Writes and clears run one at a time, so a clear cannot remove a backup before its write is done. Without a data folder the write is refused. When the writer breaks, the answer says nothing about the file, and the page says that the result is unknown. No route uses this yet.
 
 ## Answers
 
-A write answers `{ "done": true }`, or `{ "error": "<code>" }` when nothing was changed. The page has a text for each code in all 12 languages: editing is off, the setting cannot be read, the request was not accepted, the text is too long, editing is unavailable, this SQLite cannot write safely, the database is missing, the schema is not supported, Magic Context manages the project, the entry changed, the text is not whole, the name is in use, the change is not allowed, the database is busy, the recovery copy failed, the change failed, or the service is busy. Clearing the copies has one more: not all copies could be deleted.
+A write answers `{ "done": true }`, or `{ "error": "<code>" }` when nothing was changed. The page has a text for each code in all 12 languages: editing is off, the setting cannot be read, the request was not accepted, the text is too long, editing is unavailable, this SQLite cannot write safely, the database is missing, the schema is not supported, Magic Context manages the project, the entry changed, the text is not whole, the name is in use, the same content is already there, the change is not allowed, the database is busy, the settings file cannot be changed safely, the copy of the old values failed, the change failed, or the service is busy. Clearing the copies has one more: not all copies could be deleted.
 
 When no answer comes, or one that says nothing, the page says that the result is unknown. It never sends a write a second time.
 
@@ -47,6 +60,8 @@ When no answer comes, or one that says nothing, the page says that the result is
 - A small change asks for a second click within 3 seconds.
 - While a text is not saved, the page tells OpenChamber, which asks before it closes the page. This works while the page stays open: a reload drops the text.
 - A write goes ahead of the reads that wait, and it is not dropped when the user leaves the view.
+- After a write, `reloadFresh` of a resource reads once more when a read that may be older is still open. A list in pages reads its first pages again. If the user left the view meanwhile, the read is dropped and the list is forgotten.
+- A failed read of the setting shows no edit controls and marks no view as old.
 
 ## Recovery copies
 
@@ -66,10 +81,38 @@ While something is kept, the **Config** view says how many copies there are and 
 
 ## For a new write
 
-1. In `service/dashboard-writes-<view>.ts`, make a `DataWrite` (see `service/dashboard-write.ts`): the strict body, the columns it uses, the entries with their version tokens, the projects and sessions it touches, the old rows to keep, and the statements. Each part is synchronous and gets a database object that cannot start or end a transaction. A statement that fails ends the write.
-2. Spread it into `dashboardWrites` in `service/dashboard-writes.ts`.
+1. In `service/dashboard-writes-<view>.ts`, make a `DataWrite` (see `service/dashboard-write.ts`):
+   - `body`: a strict object;
+   - `tables`: the columns that the statements use;
+   - `prepare`, if needed: what is read outside the database. It gets the data paths and the time of the write, may wait, and may throw `WriteRefused`. `readProjectFolders` of `service/dashboard-projects.ts` gives the folder of each project as it is on disk; the folder on a card can be hidden in part, so never send it back;
+   - `entries`: the changed rows with their version tokens;
+   - `touches`: the projects and sessions;
+   - `text`: each stored text that is saved over, with the new one and the most characters that its reader sends. Empty when the write saves no text;
+   - `recovery`: the old rows to keep;
+   - `apply`: the statements.
+
+   The parts after `prepare` are synchronous, get `{ now, prepared }` after their input, and get a database object that cannot start or end a transaction. A statement that fails ends the write. A broken unique or primary key answers `duplicate`; a write that finds one itself throws `WriteRefused('duplicate')`.
+2. Spread it into `dashboardWrites` in `service/dashboard-writes.ts`. A write of a config file is a `ConfigWrite` there instead: its `run` gets the body, then the paths, the time and `backupDir`, and returns what `writeConfig` returned.
 3. Give the entry a `version` in the reader's answer with `entryVersion(kind, columns)` from `service/write-version.ts`, and use the same object in the write.
-4. In the page, add `page.editing.state` last to the view's `resources()`, show controls only when `page.editing.allowed()`, confirm with `confirmDialog` or `secondClickButton`, send with `page.editing.write(name, body)`, and show `writeMessage(result, locale)`.
+4. In the page, add `page.editing.state` last to the view's `resources()`, show controls only when `page.editing.allowed()`, confirm with `confirmDialog` or `secondClickButton`, send with `page.editing.write(name, body)`, and show `writeMessage(result, locale)`. When the write is done, call `reloadFresh` of what it changed.
+
+## Who owns which files
+
+The writes of the database are built in three lines, each in its own clone:
+
+| Line | Its files |
+|---|---|
+| Directives | `service/dashboard-writes-directives.ts`, `service/dashboard-directives.ts`, `dashboard-directives-shared.ts`, and in `dashboard/` the `*-directives.ts` files |
+| Notes | `service/dashboard-writes-notes.ts`, `service/dashboard-session-detail.ts`, and in `dashboard/` `session-facts-notes.ts`, `controller-session.ts`, `copy-sessions.ts`, `styles-sessions.ts` |
+| Memories | `service/dashboard-writes-memories.ts`, `service/dashboard-memories.ts`, and in `dashboard/` `controller-memories.ts`, `view-memories.ts`, `memory-detail.ts`, `copy-memories.ts`, `styles-memories.ts` |
+| Workspaces and project cards | `service/dashboard-writes-workspaces.ts`, `service/dashboard-workspaces.ts`, `service/dashboard-projects.ts`, `dashboard-projects-shared.ts`, and in `dashboard/` the `*-workspaces.ts` and `*-projects.ts` files |
+
+Shared by all of them:
+
+- `service/dashboard-writes.ts`: each line adds one spread, nothing else.
+- `dashboard-records-shared.ts`: the answer shapes of notes, memories and workspaces. Change only your own schema.
+- The gate and its page parts (`service/dashboard-write.ts`, `service/dashboard-editing.ts`, `service/write-version.ts`, `service/recovery.ts`, `dashboard-editing-shared.ts`, and in `dashboard/` `editing.ts`, `confirm.ts`, `drafts.ts`, `copy-editing.ts`, `resource.ts`, `paged.ts`, `request-queue.ts`): do not change them in a line. Ask the lead, so that the lines stay mergeable.
+- The bundles `dashboard/main.js` and `service/main.js`: build them in each clone, and build them again after the lines are put together. Never merge them by hand.
 
 ## Limits
 

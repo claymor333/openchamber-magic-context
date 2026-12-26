@@ -1,6 +1,6 @@
 # Magic Context for OpenChamber
 
-A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with views of Magic Context data. Changing data from that page is off unless you turn on [Allow editing](docs/features/editing.md).
+A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with views of Magic Context data. Changing data from that page is off unless you turn on [Allow editing](docs/features/editing.md). Without a UI password on OpenChamber, other programs on the computer and some local pages can then change it too; [who can write](docs/features/editing.md#write-routes) says which.
 
 This repository is independent of the OpenChamber application monorepo. It builds only against the published `@openchamber/sdk` contract and includes the generated panel and service bundles OpenChamber installs. It has no built-in registry entry, monorepo-relative imports, or SDK changes.
 
