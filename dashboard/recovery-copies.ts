@@ -57,7 +57,7 @@ export const createRecoveryCopies = (page: Page) => {
       const alert = message ? node('span', 'mc-copies-failed', message) : null;
       alert?.setAttribute('role', 'alert');
       replaceKeepingFocus(element, append(node('div', 'mc-copies-row'), note,
-        button('mc-button', t.clearCopies, 'recovery-clear', () => { void clear(); }), alert));
+        button('btn sm', t.clearCopies, 'recovery-clear', () => { void clear(); }), alert));
     },
   };
 };

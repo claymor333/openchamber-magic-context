@@ -32,7 +32,8 @@ describe('the button that removes the kept copies', () => {
   test('is there when something is kept, also while editing is off', async () => {
     const { page } = await open(3);
     assert.ok(page.byFocus('recovery-clear'));
-    assert.match(page.text(), /3/);
+    assert.match(page.text(), /kept: 3/);
+    assert.match(page.byFocus('recovery-clear')!.className, /\bbtn\b/);
   });
 
   test('asks first, and sends nothing on Cancel', async () => {
