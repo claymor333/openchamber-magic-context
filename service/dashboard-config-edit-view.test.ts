@@ -55,7 +55,7 @@ const open = async (over: Over = {}) => {
     values: over.values ?? (query.scope === 'user' ? USER_VALUES : [entry('toast_duration_ms', 9_000)]),
     inherited: over.inherited ?? (query.scope === 'user' ? [] : USER_VALUES),
     profile: over.profile ?? null,
-    dreamer: { block: true, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false,
+    dreamer: { block: true, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, oldKeysFile: null,
       schedules: { verify: '0 3 * * *' }, inheritedSchedules: {}, defaults: { verify: '0 3 * * *' }, ...over.dreamer },
   });
   const view = await openView(configView, ({ path, query }: Ask) => path === '/dashboard/config'
@@ -564,8 +564,9 @@ describe('config editing: what the user is told and shown', () => {
   });
 
   test('that old Dreamer keys keep the tasks read-only', async () => {
-    const view = await open({ dreamer: { oldKeys: true } });
+    const view = await open({ dreamer: { oldKeys: true, oldKeysFile: '/work/one/.cortexkit/magic-context.jsonc' } });
     assert.match(view.text(), /old form/);
+    assert.match(view.text(), /The file with them: \/work\/one\/\.cortexkit\/magic-context\.jsonc/);
     assert.equal(view.input('dreamer.tasks.verify.schedule')!.readOnly, true);
     assert.equal(view.input('toast_duration_ms')!.readOnly, false);
   });

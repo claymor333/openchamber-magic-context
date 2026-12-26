@@ -228,7 +228,9 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     ];
     for (const [user, project] of cases) {
       const at = await setup(user, project);
-      assert.equal((await at.projectSettings()).dreamer.oldKeys, true, user + project);
+      const { dreamer } = await at.projectSettings();
+      assert.equal(dreamer.oldKeys, true, user + project);
+      assert.equal(dreamer.oldKeysFile, user === '{}' ? at.projectFile : at.userFile, user + project);
       assert.deepEqual(await at.save('project', [change('dreamer.tasks.curate.schedule', '')]), { error: 'not-allowed' }, user + project);
       assert.equal(await read(at.projectFile), project);
     }
@@ -236,6 +238,8 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
 
   test('refuses the first task entry of the user file while a project has old keys', async () => {
     const at = await setup('{}', '{ "dreamer": { "task_timeout_minutes": 5 } }');
+    // The notice of the user page names the project file that keeps its tasks read-only.
+    assert.equal((await at.settings('scope=user')).dreamer.oldKeysFile, at.projectFile);
     assert.deepEqual(await at.save('user', [change('dreamer.tasks.curate.schedule', '')]), { error: 'not-allowed' });
     assert.equal(await read(at.userFile), '{}');
   });

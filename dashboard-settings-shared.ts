@@ -45,6 +45,8 @@ export const settingsSchema = z.object({
     legacyOff: z.nullable(z.enum(['own', 'user'])),
     /** A setting of the old form is in a file: the tasks cannot be changed here. */
     oldKeys: z.boolean(),
+    /** The path of that file, for the notice. */
+    oldKeysFile: z.nullable(z.string()),
     schedules,
     inheritedSchedules: schedules,
     /** The schedule of a task that no file names. */

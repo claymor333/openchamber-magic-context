@@ -51,17 +51,19 @@ const directoryOf = async (paths: ConfigPaths, at: { id?: string; project?: stri
 };
 
 /**
- * Whether a change of a task would change more than it says, because a file has a setting of the old
- * form. For the user file, a project matters only while the user file has no tasks of its own.
+ * The file with a setting of the old form, because of which a change of a task would change more
+ * than it says, or null. For the user file, a project matters only while the user file has no tasks
+ * of its own.
  */
-const oldForm = async (paths: ConfigPaths, user: Config, project: Config | null): Promise<boolean> => {
-  if (oldDreamerKeys(user)) return true;
-  if (project) return oldDreamerKeys(project);
-  if (record(tasksOf(user))) return false;
+const oldForm = async (paths: ConfigPaths, user: Side, project: Side | null): Promise<string | null> => {
+  if (oldDreamerKeys(user.config)) return user.path;
+  if (project) return oldDreamerKeys(project.config) ? project.path : null;
+  if (record(tasksOf(user.config))) return null;
   for (const directory of await projectDirectories(paths) ?? []) {
-    if (oldDreamerKeys((await loadProject(directory)).config)) return true;
+    const other = await loadProject(directory);
+    if (oldDreamerKeys(other.config)) return other.path;
   }
-  return false;
+  return null;
 };
 
 /** The permitted settings that a file sets, in its order. */
@@ -116,7 +118,7 @@ const permittedIn = (scope: ConfigScope): PermittedSetting[] => PERMITTED_KEYS
 
 const nothing = (state: 'missing' | 'error', observedAt: string): Settings => ({
   schemaVersion: 1, observedAt, state, id: null, token: null, blocked: null, permitted: [], values: [], inherited: [], profile: null,
-  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} },
+  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, oldKeysFile: null, schedules: {}, inheritedSchedules: {}, defaults: {} },
 });
 
 export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => new Date()): Promise<Settings> => {
@@ -138,6 +140,7 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
   const legacyOff = dreamerOf(both)?.enabled !== false ? null
     : directory && dreamerOf(user.config)?.enabled === false ? 'user' as const : 'own' as const;
 
+  const oldKeysFile = await oldForm(paths, user, project);
   return {
     schemaVersion: 1,
     observedAt,
@@ -154,7 +157,8 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
       inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,
       disabled: legacyOff !== null || dreamerOf(both)?.disable === true,
       legacyOff,
-      oldKeys: await oldForm(paths, user.config, project?.config ?? null),
+      oldKeys: oldKeysFile !== null,
+      oldKeysFile: oldKeysFile === null ? null : redactSecretText(oldKeysFile),
       schedules: schedulesOf(tasksOf(both)),
       inheritedSchedules: schedulesOf(directory ? tasksOf(user.config) : undefined),
       defaults: TASK_DEFAULTS,
@@ -187,7 +191,7 @@ export const saveSettings = async (
   if (input.changes.some((change) => ofTasks(change) && change.path.at(-1) === 'schedule' && !('value' in change))) {
     throw new WriteRefused('not-allowed');
   }
-  if (input.changes.some(ofTasks) && await oldForm(paths, user.config, project?.config ?? null)) throw new WriteRefused('not-allowed');
+  if (input.changes.some(ofTasks) && await oldForm(paths, user, project)) throw new WriteRefused('not-allowed');
 
   const tasks = tasksOf(combined(user.config, project?.config ?? {}));
   const changes = withVerifyBroad(tasks, withSchedulePairs(tasks, input.changes));
@@ -228,7 +232,7 @@ export const revertProject = async (
   if (changes.some((change) => named(change) === 'dreamer.enabled') && !changes.some((change) => named(change) === 'dreamer.disable')) {
     changes.push({ path: ['dreamer', 'disable'], remove: true });
   }
-  if (changes.some(ofTasks) && await oldForm(paths, user.config, project!.config)) throw new WriteRefused('not-allowed');
+  if (changes.some(ofTasks) && await oldForm(paths, user, project)) throw new WriteRefused('not-allowed');
 
   const text = (await fs.readFile(project!.path, 'utf8')).replace(/^\uFEFF/, '');
   const inherited = tasksOf(user.config);

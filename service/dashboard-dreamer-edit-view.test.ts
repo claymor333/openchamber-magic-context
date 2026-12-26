@@ -24,7 +24,7 @@ const open = async (over: Over = {}) => {
     ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null, permitted: [],
     values: over.values ?? [], inherited: over.inherited ?? [],
     profile: null,
-    dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: null, oldKeys: false,
+    dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: null, oldKeys: false, oldKeysFile: null,
       schedules: state.schedules, inheritedSchedules: DEFAULTS, defaults: DEFAULTS, ...over.dreamer },
   });
   const tasks = () => Object.entries(state.schedules).map(([task, schedule]) => ({ task, schedule, lastRunAt: null, nextDueAt: null, lastStatus: null, lastError: null, retryCount: 0 }));
@@ -151,8 +151,9 @@ describe('dreamer editing: the switch of a task', () => {
   });
 
   test('sends nothing while a file has old Dreamer keys, and says why', async () => {
-    const view = await open({ dreamer: { oldKeys: true } });
+    const view = await open({ dreamer: { oldKeys: true, oldKeysFile: '/home/x/magic-context.jsonc' } });
     assert.match(view.text(), /old form/);
+    assert.match(view.text(), /The file with them: \/home\/x\/magic-context\.jsonc/);
     assert.equal(view.flag('dream-switch:verify', 'aria-disabled'), 'true');
     await view.press('dream-switch:verify');
     await view.press('dream-switch:verify');

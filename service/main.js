@@ -8939,17 +8939,18 @@ var directoryOf = async (paths, at) => {
   return await fs7.stat(candidate).then((info) => info.isDirectory(), () => false) ? candidate : null;
 };
 var oldForm = async (paths, user, project) => {
-  if (oldDreamerKeys(user))
-    return true;
+  if (oldDreamerKeys(user.config))
+    return user.path;
   if (project)
-    return oldDreamerKeys(project);
-  if (record2(tasksOf(user)))
-    return false;
+    return oldDreamerKeys(project.config) ? project.path : null;
+  if (record2(tasksOf(user.config)))
+    return null;
   for (const directory of await projectDirectories(paths) ?? []) {
-    if (oldDreamerKeys((await loadProject(directory)).config))
-      return true;
+    const other = await loadProject(directory);
+    if (oldDreamerKeys(other.config))
+      return other.path;
   }
-  return false;
+  return null;
 };
 var settingsOf = (scope, config, above = []) => Object.entries(config).flatMap(([name, value]) => {
   const at = [...above, name];
@@ -8995,7 +8996,7 @@ var nothing = (state, observedAt) => ({
   values: [],
   inherited: [],
   profile: null,
-  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} }
+  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, oldKeysFile: null, schedules: {}, inheritedSchedules: {}, defaults: {} }
 });
 var readSettings = async (paths, at, now = () => new Date) => {
   const observedAt = now().toISOString();
@@ -9013,6 +9014,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
   const both = combinedConfig(user.config, own);
   const profile = profileOf(user.config, own);
   const legacyOff = dreamerOf(both)?.enabled !== false ? null : directory && dreamerOf(user.config)?.enabled === false ? "user" : "own";
+  const oldKeysFile = await oldForm(paths, user, project);
   return {
     schemaVersion: 1,
     observedAt,
@@ -9029,7 +9031,8 @@ var readSettings = async (paths, at, now = () => new Date) => {
       inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,
       disabled: legacyOff !== null || dreamerOf(both)?.disable === true,
       legacyOff,
-      oldKeys: await oldForm(paths, user.config, project?.config ?? null),
+      oldKeys: oldKeysFile !== null,
+      oldKeysFile: oldKeysFile === null ? null : redactSecretText(oldKeysFile),
       schedules: schedulesOf(tasksOf(both)),
       inheritedSchedules: schedulesOf(directory ? tasksOf(user.config) : undefined),
       defaults: TASK_DEFAULTS
@@ -9055,7 +9058,7 @@ var saveSettings = async (input, { paths, backupDir }) => {
   if (input.changes.some((change) => ofTasks(change) && change.path.at(-1) === "schedule" && !("value" in change))) {
     throw new WriteRefused("not-allowed");
   }
-  if (input.changes.some(ofTasks) && await oldForm(paths, user.config, project?.config ?? null))
+  if (input.changes.some(ofTasks) && await oldForm(paths, user, project))
     throw new WriteRefused("not-allowed");
   const tasks = tasksOf(combinedConfig(user.config, project?.config ?? {}));
   const changes = withVerifyBroad(tasks, withSchedulePairs(tasks, input.changes));
@@ -9080,7 +9083,7 @@ var revertProject = async (input, { paths, backupDir }) => {
   if (changes.some((change) => named(change) === "dreamer.enabled") && !changes.some((change) => named(change) === "dreamer.disable")) {
     changes.push({ path: ["dreamer", "disable"], remove: true });
   }
-  if (changes.some(ofTasks) && await oldForm(paths, user.config, project.config))
+  if (changes.some(ofTasks) && await oldForm(paths, user, project))
     throw new WriteRefused("not-allowed");
   const text = (await fs7.readFile(project.path, "utf8")).replace(/^\uFEFF/, "");
   const inherited = tasksOf(user.config);

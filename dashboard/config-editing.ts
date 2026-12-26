@@ -694,6 +694,7 @@ export const createConfigEditing = ({ page, changed, find }: {
           settings.failure ? words.dreamerSettingsFailed : null,
           found?.blocked ? words.dreamerBlocked : null,
           found?.dreamer.oldKeys ? words.dreamerOldKeys : null,
+          found?.dreamer.oldKeysFile ? fill(words.dreamerOldKeysIn, { file: found.dreamer.oldKeysFile }) : null,
           offered ? words.configDefaultAdded : null,
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
           ...stay.map((path) => fill(words.modelKept, { name: path.join('.') })),

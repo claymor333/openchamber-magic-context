@@ -383,6 +383,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       ...settings.failure ? [say(words.dreamerSettingsFailed)] : [],
       ...found.blocked ? [say(words.dreamerBlocked)] : [],
       ...found.dreamer.oldKeys ? [say(words.dreamerOldKeys)] : [],
+      ...found.dreamer.oldKeysFile ? [say(fill(words.dreamerOldKeysIn, { file: found.dreamer.oldKeysFile }))] : [],
       ...!found.dreamer.block ? [say(words.dreamerTurnsOn)]
         : found.dreamer.disabled ? [say(found.dreamer.legacyOff === 'user' ? words.dreamerOffUser : words.dreamerOffNote)] : [],
     ];
