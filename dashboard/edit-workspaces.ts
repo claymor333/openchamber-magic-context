@@ -28,6 +28,10 @@ type Stage = {
   remove: string[];
   names: Record<string, string>;
   categories: string[] | null;
+  /** The version of the workspace that stood on the page with these changes last. */
+  seen?: string;
+  /** The version that they were made on, when editing was turned off since. A save sends this one. */
+  kept?: string;
 };
 
 type Said =
@@ -74,6 +78,8 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
   let renaming: { id: number; identity: string; value: string; from: string | null } | null = null;
   let said: Said | null = null;
   let busy = false;
+  /** The page was drawn for reading since the cards were last drawn. */
+  let wasLocked = false;
   /** How often the user left the view. */
   let left = 0;
 
@@ -119,7 +125,7 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
   };
 
   /** `from` has the focus now, and `to` is the control to go on with when the write is done. */
-  const send = async (name: string, body: object, done: () => void, from: string, to: string, added = false): Promise<void> => {
+  const send = async (name: string, body: object, done: () => void, from: string, to: string, added = false, moved: () => void = () => undefined): Promise<void> => {
     if (busy) return;
     busy = true;
     said = null;
@@ -128,7 +134,10 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
     const result = await page.editing.write(name, body);
     busy = false;
     if (result.kind === 'done') done();
-    else said = { kind: 'write', result, added };
+    else {
+      said = { kind: 'write', result, added };
+      if (result.kind === 'refused' && result.code === 'changed') moved();
+    }
     changed();
     // A closed view reads nothing; the next visit reads. It is closed when nothing was read since the user left.
     if (left !== visit && !resource.data && !resource.loading) return;
@@ -173,7 +182,9 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
     const dismiss = button('btn sm', '✕', 'ws-dismiss', () => {
       said = null;
       page.render();
-      focusOn('ws-new');
+      // The read-only page has no field to go to.
+      if (root.querySelector('[data-focus="ws-new"]')) focusOn('ws-new');
+      else document.body.querySelector<HTMLElement>('[data-focus="refresh"]')?.focus({ preventScroll: true });
     });
     dismiss.setAttribute('aria-label', t.wsDismiss);
     const element = append(node('div', 'ws-error'), node('span', '', text), dismiss);
@@ -219,11 +230,13 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       said = { kind: 'text', key: 'wsInOther', name: pendingName(taken) };
       return page.render();
     }
-    void send('workspace-save', { id: workspace.id, version: workspace.version, ...changes }, () => {
+    void send('workspace-save', { id: workspace.id, version: stage.kept ?? workspace.version, ...changes }, () => {
       // A name that was typed for a member and not confirmed is not in the save.
       if (renaming?.id === workspace.id && renaming.value !== renaming.from) said = { kind: 'text', key: 'wsNameNotSaved' };
       forget(workspace.id);
-    }, `ws-save:${workspace.id}`, `ws-name:${workspace.id}`, add.length > 0);
+    }, `ws-save:${workspace.id}`, `ws-name:${workspace.id}`, add.length > 0,
+    // The page reads again, and a save after that uses what it read.
+    () => { delete stage.kept; });
   };
 
   const memberRow = (workspace: Workspace, member: Member & { pending?: boolean }, locale: Locale): HTMLElement => {
@@ -346,6 +359,9 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
     const t = copy[locale];
     const id = workspace.id;
     const stage = stageOf(id);
+    stage.seen = workspace.version!;
+    // With nothing typed or staged there is nothing that was made on an older version.
+    if (!changesOf(workspace, stage).dirty && renaming?.id !== id && adding?.id !== id) delete stage.kept;
     const chosen = () => stage.categories ?? workspace.shareCategories;
     const unsaved = node('span', 'ws-unsaved');
     const hint = node('p', 'ws-hint', t.wsSaveHint);
@@ -409,7 +425,7 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       addPanel(workspace, t));
   };
 
-  /** Editing is off, or the user gives it up: nothing typed is kept, and the page is as without this file. */
+  /** The user gives it up: nothing typed is kept, and the page is as without this file. */
   const reset = (): void => {
     stages.clear();
     fields.clear();
@@ -418,6 +434,11 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
     picker.reset();
     mark();
   };
+
+  const notice = (locale: Locale): HTMLElement => unsavedNotice(locale, 'refresh', () => {
+    reset();
+    page.render();
+  });
 
   return {
     /** The project list is read while its picker is open, and for the names of pending members. */
@@ -436,17 +457,23 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       mark();
       picker.reset();
     },
-    reset,
+    /** Editing is off: what was typed or staged is kept. This stands above the read-only cards. */
+    locked: (locale: Locale): HTMLElement[] => {
+      for (const stage of stages.values()) stage.kept ??= stage.seen;
+      wasLocked = true;
+      mark();
+      return [banner(locale), isUnsaved() ? notice(locale) : null].filter((part): part is HTMLElement => part !== null);
+    },
     render: (data: Workspaces | null, failure: string | null, locale: Locale): HTMLElement[] => {
       const t = copy[locale];
+      // Editing is on again, so a refusal for that reason no longer holds.
+      if (wasLocked && said?.kind === 'write' && said.result.kind === 'refused' && ['editing-off', 'setting-unreadable'].includes(said.result.code)) said = null;
+      wasLocked = false;
       // Without the list of this schema there is nothing to create in.
       if (!data?.workspaces) {
         if (!failure) return [node('div', 'empty-state', t.wsLoading)];
         // What was typed or staged stands in the cards, which there are none of.
-        return [...failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : [], ...isUnsaved() ? [unsavedNotice(locale, 'refresh', () => {
-          reset();
-          page.render();
-        })] : []];
+        return [...failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : [], ...isUnsaved() ? [notice(locale)] : []];
       }
       const present = new Set(data.workspaces.map((workspace) => workspace.id));
       // Another writer can take a workspace away, with what the user changed in it.

@@ -18,6 +18,7 @@ export const workspacesStyles = `
 .mc-workspaces .ws-member-meta { min-width: 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 .mc-workspaces .ws-not-ready { max-width: 480px; margin: 40px auto; }
 .mc-workspaces .note { margin: 0 0 12px; }
+.mc-workspaces .mc-unsaved { margin-bottom: 12px; }
 /* With editing on. */
 .mc-workspaces [hidden], .mc-workspaces .btn[hidden] { display: none; }
 .mc-workspaces .btn[aria-disabled="true"], .mc-workspaces .btn[disabled] { opacity: 0.5; cursor: default; }

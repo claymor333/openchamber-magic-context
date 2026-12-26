@@ -23,15 +23,15 @@ export const workspacesView: ViewFactory = (page) => {
   };
   const render = (): void => {
     title.textContent = copy[page.locale()].tabWorkspaces;
-    if (page.editing.allowed()) {
-      // Building the cards moves the kept fields, which takes the focus from them before they are shown.
-      const focused = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus');
-      body.replaceChildren(...editor.render(resource.data, resource.failure, page.locale()));
-      if (focused) body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-      return;
-    }
-    if (page.editing.state.data) editor.reset();
-    body.replaceChildren(...renderWorkspaces(resource.data, resource.failure, page.locale()));
+    // Building the cards moves the kept fields, which takes the focus from them before they are shown.
+    const focused = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus');
+    body.replaceChildren(...page.editing.allowed() ? editor.render(resource.data, resource.failure, page.locale())
+      : [...editor.locked(page.locale()), ...renderWorkspaces(resource.data, resource.failure, page.locale())]);
+    if (!focused) return;
+    // A control of the cards is gone when they are for reading. Refresh stays.
+    const next = body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focused)}"]`)
+      ?? (!page.editing.allowed() && focused.startsWith('ws-') ? document.body.querySelector<HTMLElement>('[data-focus="refresh"]') : null);
+    next?.focus({ preventScroll: true });
   };
   return {
     id: 'workspaces', label: () => copy[page.locale()].tabWorkspaces, element,

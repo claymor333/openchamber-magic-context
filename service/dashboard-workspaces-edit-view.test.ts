@@ -313,7 +313,7 @@ describe('what cannot be changed', () => {
     service.editing = false;
     page.writing.reply = { status: 403, body: '{"error":"editing-off"}' };
     await page.click('ws-create');
-    assert.deepEqual(controls(page), []);
+    assert.deepEqual(controls(page).map((element) => element.getAttribute('data-focus')), ['ws-dismiss', 'unsaved-discard']);
   });
 
   test('says that there are no workspaces yet, without sending the user elsewhere', async () => {
@@ -780,5 +780,160 @@ describe('unsaved workspace changes where the workspaces cannot be read', () => 
   test('says nothing without unsaved changes', async () => {
     const opened = await lost(async () => undefined);
     assert.doesNotMatch(opened.page.text(), kept);
+  });
+});
+
+describe('unsaved workspace changes while editing is off', () => {
+  const kept = /changes here that you did not save/i;
+  const keys = (opened: Opened) => controls(opened.page).map((element) => element.getAttribute('data-focus'));
+  const refresh = async ({ page }: Opened) => {
+    await Promise.all(page.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+  const setEditing = async (opened: Opened, editing: boolean) => {
+    opened.service.editing = editing;
+    await refresh(opened);
+  };
+  /** A new name, a member that is to go, one that is to come, and the name of a new workspace. */
+  const staged = async () => {
+    const opened = await open();
+    const { page, type } = opened;
+    await type('ws-new', 'next');
+    await type('ws-name:1', 'crew');
+    await press(opened, 'ws-remove:1:git:bbbb');
+    await press(opened, 'ws-remove:1:git:bbbb');
+    await page.click('ws-add:1');
+    await type('ws-add-name:1', 'docs');
+    return opened;
+  };
+  const restored = ({ page }: Opened) => {
+    assert.equal(page.byFocus('ws-new')!.value, 'next');
+    assert.equal(page.byFocus('ws-name:1')!.value, 'crew');
+    assert.ok(page.byFocus('ws-undo:1:git:bbbb'));
+    assert.equal(page.byFocus('ws-add-name:1')!.value, 'docs');
+    assert.doesNotMatch(page.text(), kept);
+  };
+
+  test('are kept and said above the read-only cards, and are on the cards again with editing', async () => {
+    const opened = await staged();
+    await setEditing(opened, false);
+    assert.deepEqual(keys(opened), ['unsaved-discard']);
+    assert.match(opened.page.text(), kept);
+    assert.ok(opened.page.text().search(kept) < opened.page.text().indexOf('team'), 'above the cards');
+    assert.equal(opened.reports.at(-1), true);
+    await setEditing(opened, true);
+    restored(opened);
+  });
+
+  test('are kept over another view and back while editing is off', async () => {
+    const opened = await staged();
+    await setEditing(opened, false);
+    leave(opened);
+    await comeBack(opened);
+    assert.match(opened.page.text(), kept);
+    await setEditing(opened, true);
+    assert.equal(opened.page.byFocus('ws-name:1')!.value, 'crew');
+    assert.ok(opened.page.byFocus('ws-undo:1:git:bbbb'));
+  });
+
+  test('keep the button and its focus through a redraw', async () => {
+    const opened = await staged();
+    await setEditing(opened, false);
+    opened.page.byFocus('unsaved-discard')!.focus();
+    await refresh(opened);
+    assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'unsaved-discard');
+  });
+
+  test('are cleared by Discard changes only', async () => {
+    const opened = await staged();
+    await setEditing(opened, false);
+    await press(opened, 'unsaved-discard');
+    assert.equal(opened.reports.at(-1), false);
+    assert.doesNotMatch(opened.page.text(), kept);
+    await setEditing(opened, true);
+    assert.equal(opened.page.byFocus('ws-new')!.value, '');
+    assert.equal(opened.page.byFocus('ws-name:1')!.value, 'team');
+    assert.equal(opened.page.byFocus('ws-undo:1:git:bbbb'), undefined);
+    assert.equal(opened.page.byFocus('ws-add-name:1'), undefined);
+  });
+
+  test('stay after a Save that is refused because editing is off, with the reason of the refusal', async () => {
+    const opened = await staged();
+    const { page, service } = opened;
+    service.editing = false;
+    page.writing.reply = { status: 403, body: '{"error":"editing-off"}' };
+    await press(opened, 'ws-save:1');
+    assert.match(page.text(), /Editing is off\./);
+    assert.match(page.text(), kept);
+    assert.deepEqual(keys(opened), ['ws-dismiss', 'unsaved-discard']);
+    page.writing.reply = { status: 200, body: '{"done":true}' };
+    await setEditing(opened, true);
+    restored(opened);
+    assert.doesNotMatch(page.text(), /Editing is off\./, 'no longer true');
+  });
+
+  test('keep the focus on the page when a refused Save takes its button away', async () => {
+    const opened = await staged();
+    const { page, service } = opened;
+    const stays = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('button');
+    stays.setAttribute('data-focus', 'refresh');
+    (document as unknown as { body: FakeElement }).body.append(stays, page.view.element as unknown as FakeElement);
+    service.editing = false;
+    page.writing.reply = { status: 403, body: '{"error":"editing-off"}' };
+    await press(opened, 'ws-save:1');
+    assert.equal(document.activeElement, stays);
+  });
+
+  test('let the message of the refusal be closed, with the focus on a control that stays', async () => {
+    const opened = await staged();
+    const { page, service } = opened;
+    const stays = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('button');
+    stays.setAttribute('data-focus', 'refresh');
+    (document as unknown as { body: FakeElement }).body.append(stays);
+    service.editing = false;
+    page.writing.reply = { status: 403, body: '{"error":"editing-off"}' };
+    await press(opened, 'ws-save:1');
+    await press(opened, 'ws-dismiss');
+    assert.doesNotMatch(page.text(), /Editing is off\./);
+    assert.match(page.text(), kept);
+    assert.equal(document.activeElement, stays);
+  });
+
+  test('are saved against the workspace that they were made on, so that a newer one is not written over', async () => {
+    const opened = await staged();
+    const { page, service, sent } = opened;
+    await setEditing(opened, false);
+    service.workspaces = [team({ version: 'v2', name: 'squad', shareCategories: [] }), other];
+    await refresh(opened);
+    await setEditing(opened, true);
+    page.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await press(opened, 'ws-save:1');
+    assert.equal(sent().at(-1)![1].version, 'v1');
+    assert.match(page.text(), /changed after it was read/);
+    assert.equal(page.byFocus('ws-name:1')!.value, 'crew');
+    page.writing.reply = { status: 200, body: '{"done":true}' };
+    await press(opened, 'ws-save:1');
+    assert.equal(sent().at(-1)![1].version, 'v2');
+  });
+
+  test('leave nothing of the old version behind when another program made the same change', async () => {
+    const opened = await open();
+    const { service, sent, type, toggle } = opened;
+    await type('ws-name:1', 'crew');
+    await setEditing(opened, false);
+    service.workspaces = [team({ version: 'v2', name: 'crew' }), other];
+    await refresh(opened);
+    await setEditing(opened, true);
+    await toggle('ws-cat:1:NAMING');
+    await press(opened, 'ws-save:1');
+    assert.equal(sent().at(-1)![1].version, 'v2');
+  });
+
+  test('are saved as usual when nothing else changed', async () => {
+    const opened = await staged();
+    await setEditing(opened, false);
+    await setEditing(opened, true);
+    await press(opened, 'ws-save:1');
+    assert.equal(opened.sent().at(-1)![1].version, 'v1');
   });
 });
