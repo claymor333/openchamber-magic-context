@@ -263,3 +263,63 @@ describe('the keyboard focus', () => {
     assert.equal(view.focused(), 'memory-close');
   });
 });
+
+describe('the reason of a refusal', () => {
+  /** The message stands in the same block as the control of this key, where the user looks. */
+  const beside = (view: Opened, block: string, key: string) => {
+    assert.equal(view.byClass('mcp-write-message').length, 1);
+    const holds = view.byClass(block).filter((found) => found.findAll((element) => element.getAttribute('data-focus') === key).length);
+    assert.equal(holds.length, 1, `a ${block} with ${key}`);
+    assert.equal(holds[0]!.findAll((element) => String(element.className).includes('mcp-write-message')).length, 1, `beside ${key}`);
+  };
+  const refused = async () => {
+    const view = await openEditing();
+    await open(view);
+    view.writing.reply = refusal('changed');
+    return view;
+  };
+
+  test('stands under Save', async () => {
+    const view = await refused();
+    await type(view, 'Sent text');
+    await view.press('memory-save');
+    beside(view, 'mcp-text-actions', 'memory-save');
+  });
+
+  test('stands by the category menu', async () => {
+    const view = await refused();
+    await view.pick('memory-pick-category', 'NAMING');
+    await view.press('memory-apply-category');
+    beside(view, 'mcp-edit', 'memory-pick-category');
+  });
+
+  test('stands by the status menu', async () => {
+    const view = await refused();
+    await view.pick('memory-pick-status', 'permanent');
+    await view.press('memory-apply-status');
+    await view.press('memory-apply-status');
+    beside(view, 'mcp-edit', 'memory-pick-status');
+  });
+
+  test('stands at the top of the panel when its controls are gone', async () => {
+    const view = await refused();
+    await type(view, 'Sent text');
+    view.writing.reply = refusal('editing-off', 403);
+    view.stored.editing = false;
+    await view.press('memory-save');
+    assert.equal(view.byFocus('memory-save'), undefined);
+    assert.equal(view.byClass('mcp-write-message').length, 1);
+    const panel = view.byClass('slide-panel')[0]!;
+    assert.match(String(panel.children[1]!.className), /mcp-write-message/, 'right under the title');
+  });
+
+  test('stands by Archive and Delete', async () => {
+    const view = await refused();
+    await view.press('memory-archive');
+    await view.press('memory-archive');
+    beside(view, 'mcp-panel-actions', 'memory-archive');
+    await view.press('memory-delete');
+    await view.confirm();
+    beside(view, 'mcp-panel-actions', 'memory-delete');
+  });
+});

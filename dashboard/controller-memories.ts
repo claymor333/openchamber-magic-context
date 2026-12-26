@@ -195,7 +195,10 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     const scrolled = sheet()?.scrollTop;
     if (opened) document.addEventListener('keydown', escape);
     else document.removeEventListener('keydown', escape);
-    replaceKeepingFocus(overlay, ...opened ? [memoryPanel(opened, page.locale(), close, editing.panel(opened), editing.message(opened.id))] : []);
+    const controls = opened ? editing.panel(opened) : undefined;
+    // Controls show the reason of a refusal themselves. Without them, such as after editing was
+    // turned off, it stands at the end of the panel.
+    replaceKeepingFocus(overlay, ...opened ? [memoryPanel(opened, page.locale(), close, controls, controls ? null : editing.message(opened.id))] : []);
     // A panel that is drawn again stays where the user scrolled it.
     const drawnAgain = sheet();
     if (drawnAgain && scrolled) drawnAgain.scrollTop = scrolled;

@@ -40,6 +40,7 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
   const sharing = memory.shareable === null ? '' : ` · ${memory.shareable ? t.memoryScopeShared : t.memoryScopePrivate}`;
   const panel = append(node('div', 'slide-panel'),
     append(node('div', 'mcp-panel-head'), node('h2', 'mcp-panel-title', title), button('btn sm', t.memoryClose, 'memory-close', onClose)),
+    ...message ? [message] : [],
     table([
       [t.memoryCategory, edit?.category ?? (Object.hasOwn(CATEGORY_NAMES, memory.category) ? t[CATEGORY_NAMES[memory.category as keyof typeof CATEGORY_NAMES]] : memory.category)],
       [t.memoryStatus, edit?.status ?? memory.status],
@@ -67,7 +68,7 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
       node('div', 'category-header', t.memoryMergeHistory),
       node('div', '', fill(t.memoryMergedFrom, { ids: memory.mergedFrom.map((id) => `#${id}`).join(', ') })),
     ] : [],
-    ...edit?.actions.length || message ? [append(node('div', 'mcp-panel-actions'), message ?? null, ...edit?.actions ?? [])] : []);
+    ...edit?.actions.length ? [append(node('div', 'mcp-panel-actions'), ...edit.actions)] : []);
   overlay.append(backdrop, panel);
   return overlay;
 };

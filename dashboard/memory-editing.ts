@@ -18,6 +18,9 @@ const CATEGORIES = [
   ['CONFIG_VALUES', 'categoryConfigValues'], ['NAMING', 'categoryNaming'],
 ] as const;
 
+/** The controls of the panel that send a write. */
+type From = 'category' | 'status' | 'content' | 'actions';
+
 /** A text that is not saved yet, with the version of the memory that the edit began with. */
 type Draft = { version: string; text: string };
 
@@ -103,19 +106,22 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     unsaved.delete(id);
     page.drafts.clear(draftKey(id));
   };
-  /** Why the last write was not made. `id` is the memory of the panel that sent it, or null. */
-  let failed: { id: number | null; result: WriteResult } | null = null;
+  /**
+   * Why the last write was not made. `id` is the memory of the panel that sent it, or null, and `at`
+   * the control that sent it, beside which the reason is shown.
+   */
+  let failed: { id: number | null; at: From; result: WriteResult } | null = null;
   let sending = false;
 
   /** `id` and `version` are those of the panel that sends it; `then` runs when it is done. */
-  const write = async (name: string, body: object, id: number | null, then: () => void): Promise<void> => {
+  const write = async (name: string, body: object, id: number | null, at: From, then: () => void): Promise<void> => {
     if (sending) return;
     sending = true;
     failed = null;
     page.render();
     const result = await page.editing.write(name, body);
     sending = false;
-    if (result.kind !== 'done') failed = { id, result };
+    if (result.kind !== 'done') failed = { id, at, result };
     else then();
     // Also after a refusal: what is on screen is older than what made the service refuse.
     reload();
@@ -151,11 +157,11 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         ? [t.memoryRestoreTitle, [t.memoryRestoreText, ...permanent ? [fill(t.memoryRestorePermanent, { count: permanent })] : [], t.memorySessionsRebuild], t.memoryRestore]
         : [t.memoryPermanentTitle, [t.memoryPermanentText, t.memorySessionsRebuild], t.memoryMakePermanent];
     if (!await confirmDialog({ title: fill(title, { count }), lines, confirm, cancel: t.dialogCancel })) return;
-    await write('memory-status', { status, entries }, null, () => selected.clear());
+    await write('memory-status', { status, entries }, null, 'actions', () => selected.clear());
   };
 
-  const setStatus = (memory: MemoryRecord, status: string): Promise<void> =>
-    write('memory-status', { status, entries: [named(memory)] }, memory.id, () => {
+  const setStatus = (memory: MemoryRecord, status: string, at: From): Promise<void> =>
+    write('memory-status', { status, entries: [named(memory)] }, memory.id, at, () => {
       if (shown === memory.id) picked = null;
       done(memory.id, memory.version!);
     });
@@ -187,7 +193,7 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
       menu('memory-pick-category', t.memoryCategory, offered, chosen, (value) => { pickedCategory = value; }));
     if (chosen !== memory.category) {
       cell.append(button('btn sm', t.memoryApply, 'memory-apply-category', () => {
-        void write('memory-category', { ...named(memory), category: chosen }, memory.id, () => {
+        void write('memory-category', { ...named(memory), category: chosen }, memory.id, 'category', () => {
           if (shown === memory.id) pickedCategory = null;
           done(memory.id, memory.version!, { category: chosen });
         });
@@ -213,7 +219,7 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     const save = button('btn sm primary', t.memorySave, `memory-save${suffix}`, () => {
       const typed = draftOf(id);
       if (!typed || off()) return;
-      void write('memory-content', { id, version: typed.version, content: typed.text }, id, () => {
+      void write('memory-content', { id, version: typed.version, content: typed.text }, id, 'content', () => {
         dropDraft(id);
         if (editingText === id) editingText = null;
         done(id, typed.version, { content: typed.text.trim() });
@@ -256,11 +262,19 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     const entry = named(memory);
     const ask = { title: fill(t.memoryDeleteTitle, { id: memory.id }), lines: [t.memoryDeleteText, t.memorySessionsSmall], confirm: t.memoryDelete, cancel: t.dialogCancel };
     if (!await confirmDialog(ask)) return;
-    await write('memory-delete', entry, memory.id, () => {
+    await write('memory-delete', entry, memory.id, 'actions', () => {
       // A text that was not saved has no memory to go to.
       dropDraft(memory.id);
       done(memory.id, entry.version);
     });
+  };
+
+  /** The reason of the last failed write, for the panel of memory `open` or, with null, for the list. */
+  const reason = (open: number | null): HTMLElement | null => {
+    if (!failed || (open === null ? false : failed.id !== open)) return null;
+    const element = node('p', 'mcp-note mcp-write-message', writeMessage(failed.result, page.locale())!);
+    element.setAttribute('role', 'alert');
+    return element;
   };
 
   return {
@@ -303,12 +317,7 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         tooMany ? node('p', 'mcp-note', t.memoryBulkLimit) : null);
     },
     /** Why a write was not made, for the panel of memory `id`, or for the list when `id` is null. */
-    message: (open: number | null): HTMLElement | null => {
-      if (!failed || (open === null ? false : failed.id !== open)) return null;
-      const element = node('p', 'mcp-note mcp-write-message', writeMessage(failed.result, page.locale())!);
-      element.setAttribute('role', 'alert');
-      return element;
-    },
+    message: reason,
     /** What the panel has to be drawn again for. */
     state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending, dropped],
     /**
@@ -337,18 +346,26 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
       if (chosen !== memory.status) {
         status.append(secondClickButton({
           className: 'btn sm', label: t.memoryApply, again: t.confirmAgain, focusKey: 'memory-apply-status',
-          run: () => setStatus(memory, chosen),
+          run: () => setStatus(memory, chosen, 'status'),
         }), ...NOTES[chosen as Status].map((key) => node('p', 'mcp-edit-note', t[key])));
       }
       const archive = memory.status === 'archived' ? null : secondClickButton({
         className: 'btn sm', label: t.memoryArchive, again: t.confirmAgain, focusKey: 'memory-archive',
-        run: () => setStatus(memory, 'archived'),
+        run: () => setStatus(memory, 'archived', 'actions'),
       });
+      const category = categoryCell(memory);
+      const content = textParts(memory);
+      const note = reason(memory.id);
+      const beside = (from: From): HTMLElement[] => note && failed!.at === from ? [note] : [];
+      category.append(...beside('category'));
+      status.append(...beside('status'));
       return {
-        category: categoryCell(memory),
+        category,
         status,
-        content: textParts(memory),
+        // Directly under Save, before the note about what saving does.
+        content: { box: content.box, below: [...content.below.slice(0, 1), ...beside('content'), ...content.below.slice(1)] },
         actions: [
+          ...beside('actions'),
           ...archive ? [archive] : [],
           button('btn sm danger', t.memoryDelete, 'memory-delete', () => void remove(memory)),
           ...archive ? [node('p', 'mcp-edit-note', t.memoryArchiveNote)] : [],
