@@ -34,7 +34,7 @@ const STATUS: Record<WriteCode, number> = {
   'editing-off': 403, 'setting-unreadable': 503, 'invalid-request': 400, 'too-large': 413, 'unavailable': 409,
   'sqlite-unsupported': 409, 'database-missing': 409, 'schema-unsupported': 409, 'managed-project': 409,
   'changed': 409, 'text-not-editable': 409, 'name-taken': 409, 'not-allowed': 409, 'busy': 503,
-  'copy-failed': 500, 'write-failed': 500, 'service-busy': 429, 'file-not-editable': 409, 'clear-failed': 500,
+  'copy-failed': 500, 'write-failed': 500, 'service-busy': 429, 'file-not-editable': 409, duplicate: 409, 'clear-failed': 500,
 };
 
 /** The answers of the config writer as answers of the page. Null: the file says what was asked. */

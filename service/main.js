@@ -7548,7 +7548,7 @@ var statementsOf = (database) => {
   let failed = null;
   const check = () => {
     if (failed)
-      throw failed.error;
+      throw isDuplicate(failed.error) ? new WriteRefused("write-failed") : failed.error;
   };
   const run = (sql, use) => {
     check();
@@ -7599,10 +7599,13 @@ var checkManaged = (database, { projects, sessions = [] }) => {
       throw new WriteRefused("managed-project");
   }
 };
+var isDuplicate = (error) => [2067, 1555].includes(error.errcode ?? 0);
 var refusalOf = (error) => {
   if (error instanceof WriteRefused)
     return error;
   const { errcode, message } = error;
+  if (isDuplicate(error))
+    return new WriteRefused("duplicate");
   const primary = (errcode ?? 0) & 255;
   if (primary === SQLITE_BUSY2 || primary === SQLITE_LOCKED)
     return new WriteRefused("busy");
@@ -7786,6 +7789,7 @@ var STATUS = {
   "write-failed": 500,
   "service-busy": 429,
   "file-not-editable": 409,
+  duplicate: 409,
   "clear-failed": 500
 };
 var CONFIG_CODES = {

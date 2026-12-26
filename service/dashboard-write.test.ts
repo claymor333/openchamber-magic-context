@@ -361,6 +361,27 @@ describe('what a write reads outside the database', () => {
   });
 });
 
+describe('a write that would make a second entry with the same key', () => {
+  test('is refused as a duplicate, also when the database finds it', async () => {
+    const store = await createWriteStore();
+    store.change((database) => database.exec('CREATE UNIQUE INDEX entries_content ON entries(content)'));
+    const content = String(store.entry(2)!.content);
+    const own: DataWrite<{ id: number; version: string }> = { ...markWrite, apply: () => { throw new WriteRefused('duplicate'); } };
+    const { write } = await startService(store, { writes: { ...writes, own } });
+    await refused(store, 409, 'duplicate', () => write('entry-edit', { ...mark(store), content }));
+    await refused(store, 409, 'duplicate', () => write('own', mark(store)));
+  });
+
+  test('is the only failure of the database that gets this code', async () => {
+    const store = await createWriteStore();
+    const broken: DataWrite<{ id: number; version: string }> = { ...markWrite, apply: (database) => { database.run('UPDATE entries SET content = NULL WHERE id = 1'); } };
+    store.change((database) => database.exec(`CREATE TRIGGER entries_filled BEFORE UPDATE ON entries WHEN new.content IS NULL
+      BEGIN SELECT RAISE(ABORT, 'content is needed'); END`));
+    const { write } = await startService(store, { writes: { broken } });
+    await refused(store, 500, 'write-failed', () => write('broken', mark(store)));
+  });
+});
+
 describe('the state of editing', () => {
   const state = async (editing: Editing) => {
     const store = await createWriteStore();

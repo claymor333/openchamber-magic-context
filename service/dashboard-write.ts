@@ -136,7 +136,8 @@ const FORBIDDEN = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/|;)*(?:BEGIN|COMMIT|E
 const statementsOf = (database: DatabaseSync): { statements: WriteDatabase; check: () => void } => {
   let failed: { error: unknown } | null = null;
   const check = (): void => {
-    if (failed) throw failed.error;
+    // A write that caught a duplicate and went on is broken, and is not answered as a duplicate.
+    if (failed) throw isDuplicate(failed.error) ? new WriteRefused('write-failed') : failed.error;
   };
   const run = <T>(sql: string, use: (statement: ReturnType<DatabaseSync['prepare']>) => T): T => {
     check();
@@ -186,9 +187,13 @@ const checkManaged = (database: DatabaseSync, { projects, sessions = [] }: Retur
   }
 };
 
+// SQLITE_CONSTRAINT_UNIQUE and SQLITE_CONSTRAINT_PRIMARYKEY
+const isDuplicate = (error: unknown): boolean => [2067, 1555].includes((error as { errcode?: number }).errcode ?? 0);
+
 const refusalOf = (error: unknown): WriteRefused => {
   if (error instanceof WriteRefused) return error;
   const { errcode, message } = error as { errcode?: number; message?: string };
+  if (isDuplicate(error)) return new WriteRefused('duplicate');
   const primary = (errcode ?? 0) & 0xff;
   if (primary === SQLITE_BUSY || primary === SQLITE_LOCKED) return new WriteRefused('busy');
   if (message?.includes('managed by the Rust module')) return new WriteRefused('managed-project');

@@ -9,6 +9,8 @@ export const WRITE_CODES = [
   'not-allowed', 'busy', 'copy-failed', 'write-failed', 'service-busy',
   // A config file that cannot take a change as it is.
   'file-not-editable',
+  // The write would make a second entry with the same key, such as the same text in one category.
+  'duplicate',
   // Only for clearing the kept copies: some of them may be gone.
   'clear-failed',
 ] as const;
