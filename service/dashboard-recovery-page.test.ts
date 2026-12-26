@@ -169,4 +169,36 @@ describe('the button that removes the kept copies', () => {
     assert.ok(page.byFocus('recovery-clear'));
     assert.equal(alerts().length, 0);
   });
+
+  /** A delete that waits, while the user goes to a field of the page. */
+  const moved = async (reply: { status: number; body: string }) => {
+    const opened = await open(3);
+    const body = (document as unknown as { body: FakeElement }).body;
+    const field = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('input');
+    field.setAttribute('data-focus', 'some-field');
+    body.append(opened.page.view.element as unknown as FakeElement, field);
+    opened.page.byFocus('recovery-clear')!.focus();
+    await opened.page.click('recovery-clear');
+    let answer = (): void => undefined;
+    opened.page.writing.wait = new Promise<void>((resolve) => { answer = resolve; });
+    opened.page.writing.reply = reply;
+    opened.service.copies = 0;
+    opened.inDialog('confirm-yes')!.emit('click');
+    await settle();
+    field.focus();
+    answer();
+    await settle();
+    return { ...opened, field };
+  };
+
+  for (const [how, reply, said] of [
+    ['worked', { status: 200, body: '{"done":true}' }, /were deleted/],
+    ['has no known result', { status: 504, body: '' }, /No answer came/],
+  ] as const) {
+    test(`leaves the focus in a field that the user went to while a delete that ${how} was running`, async () => {
+      const { page, field } = await moved(reply);
+      assert.match(page.text(), said);
+      assert.equal(document.activeElement, field);
+    });
+  }
 });

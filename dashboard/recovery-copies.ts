@@ -39,9 +39,10 @@ export const createRecoveryCopies = (page: Page) => {
       message = left === visit ? writeMessage(result, page.locale()) : null;
       done = result.kind === 'done' && left === visit;
       page.render();
-      if (done) status.focus({ preventScroll: true });
-      // The read of the new count may have taken the button away before the answer was here.
-      else if (message && onButtonOrNowhere() && !element.querySelector('[data-focus="recovery-clear"]')) alert.focus({ preventScroll: true });
+      // A field that the user went to in the meantime keeps the focus. The read of the new count may
+      // have taken the button away before the answer was here.
+      const line = done ? status : message && !element.querySelector('[data-focus="recovery-clear"]') ? alert : null;
+      if (onButtonOrNowhere()) line?.focus({ preventScroll: true });
     }
     busy = false;
   };
