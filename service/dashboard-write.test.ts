@@ -7,8 +7,8 @@ import { after, afterEach, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import * as z from 'zod/mini';
 import { removeRoots } from './dashboard-fixtures.js';
-import { assertEditableText, WriteRefused, type DataWrite } from './dashboard-write.js';
-import { closeServices, createWriteStore, editWrite, entryToken, markWrite, snapshot, startService, type Editing } from './dashboard-write-fixtures.js';
+import { WriteRefused, type DataWrite } from './dashboard-write.js';
+import { closeServices, createWriteStore, editWrite, entryToken, markWrite, snapshot, startService, TEXT_LIMIT, type Editing } from './dashboard-write-fixtures.js';
 
 after(async () => { await removeRoots(); });
 afterEach(async () => { await closeServices(); });
@@ -330,6 +330,7 @@ describe('what a write reads outside the database', () => {
     },
     entries: (database, input, context) => { seen.push(context); return markWrite.entries(database, input, context); },
     touches: (database, input, context) => { seen.push(context); return markWrite.touches(database, input, context); },
+    text: (database, input, context) => { seen.push(context); return []; },
     recovery: (database, input, context) => { seen.push(context); return []; },
     apply: (database, input, context) => { seen.push(context); database.run('UPDATE entries SET content = ? WHERE id = ?', `${context.prepared.folder} ${context.now}`, input.id); },
   });
@@ -346,8 +347,8 @@ describe('what a write reads outside the database', () => {
     assert.ok(first!.now >= before && first!.now <= Date.now());
     assert.equal(first!.prepared.folder, store.file);
     assert.ok(seen.slice(1).every((context) => context.now === first!.now && context.prepared === first!.prepared));
-    // prepare and the four parts.
-    assert.equal(seen.length, 5);
+    // prepare and the five parts.
+    assert.equal(seen.length, 6);
     assert.equal(store.entry(1)!.content, `${store.file} ${first!.now}`);
   });
 
@@ -403,12 +404,48 @@ describe('the version token', () => {
 });
 
 describe('text that the page did not get whole', () => {
-  test('is not saved over', () => {
-    const secret = `token ghp_${'a'.repeat(36)}`;
-    for (const [stored, next] of [[secret, 'new'], ['plain', 'now <GITHUB_TOKEN_REDACTED>'], ['plain', 'now <REDACTED:password>']]) {
-      assert.throws(() => assertEditableText(stored!, next!), { code: 'text-not-editable' });
+  const secret = `token ghp_${'a'.repeat(36)}`;
+  const holding = async (content: string) => {
+    const store = await createWriteStore();
+    store.change((database) => database.prepare('UPDATE entries SET content = ? WHERE id = 1').run(content));
+    const { write } = await service(store);
+    return { store, edit: (next: string) => write('entry-edit', { ...mark(store), content: next }) };
+  };
+
+  test('is not saved over: hidden, with a mark of hiding, or cut by the reader', async () => {
+    for (const [stored, next] of [
+      [secret, 'new'],
+      ['plain', 'now <GITHUB_TOKEN_REDACTED>'],
+      ['plain', 'now <REDACTED:password>'],
+      ['x'.repeat(TEXT_LIMIT + 1), 'new'],
+      ['\u{1F600}'.repeat(TEXT_LIMIT + 1), 'new'],
+    ]) {
+      const { store, edit } = await holding(stored!);
+      await refused(store, 409, 'text-not-editable', () => edit(next!));
     }
-    assert.doesNotThrow(() => assertEditableText('plain', 'new text with <b>markup</b>'));
+  });
+
+  test('is saved over when the reader sends it whole, counted as characters', async () => {
+    for (const [stored, next] of [['x'.repeat(TEXT_LIMIT), 'new'], ['\u{1F600}'.repeat(TEXT_LIMIT), 'new'], ['plain', 'new text with <b>markup</b>']]) {
+      const { store, edit } = await holding(stored!);
+      assert.deepEqual(await edit(next!), { status: 200, body: { done: true } });
+      assert.equal(store.entry(1)!.content, next);
+    }
+  });
+
+  test('is checked after the entry, so a change by another is reported as a change', async () => {
+    const { store, edit } = await holding(secret);
+    const stale = mark(store);
+    store.change((database) => database.exec("UPDATE entries SET status = 'archived' WHERE id = 1"));
+    const { write } = await service(store);
+    await refused(store, 409, 'changed', () => write('entry-edit', { ...stale, content: 'new' }));
+    await refused(store, 409, 'text-not-editable', () => edit('new'));
+  });
+
+  test('does not hold back a write that saves no text', async () => {
+    const { store } = await holding(secret);
+    const { write } = await service(store);
+    assert.deepEqual(await write('entry-mark', mark(store)), { status: 200, body: { done: true } });
   });
 });
 

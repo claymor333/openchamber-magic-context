@@ -82,12 +82,16 @@ const touched: DataWrite<{ id: number }>['touches'] = (database, input) => {
   };
 };
 
+/** The longest text that the reader of this store would send whole. */
+export const TEXT_LIMIT = 100;
+
 /** A change of text that keeps the old row, as a real edit does. */
 export const editWrite: DataWrite<Edit> = {
   body: editBody,
   tables: columns,
   entries: current,
   touches: touched,
+  text: (database, input) => [{ stored: String(database.get('SELECT content FROM entries WHERE id = ?', input.id)?.content), next: input.content, limit: TEXT_LIMIT }],
   recovery: (database, input) => [{ table: 'entries', rows: database.all('SELECT * FROM entries WHERE id = ?', input.id) }],
   apply: (database, input) => { database.run('UPDATE entries SET content = ? WHERE id = ?', input.content, input.id); },
 };
@@ -98,6 +102,7 @@ export const markWrite: DataWrite<{ id: number; version: string }> = {
   tables: columns,
   entries: current,
   touches: touched,
+  text: () => [],
   recovery: () => [],
   apply: (database, input) => { database.run("UPDATE entries SET status = 'dismissed' WHERE id = ?", input.id); },
 };

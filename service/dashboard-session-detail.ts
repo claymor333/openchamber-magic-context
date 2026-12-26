@@ -17,8 +17,8 @@ type Paths = { magicContextDatabase: string; openCodeDatabase: string };
 
 const SESSION_PAGE = 50;
 const RECORD_PAGE = 100;
-/** Longer than any compartment in a live store. */
-const RECORD_CHARACTERS = 16_000;
+/** Longer than any compartment in a live store. A write of one of these texts gives this as its limit. */
+export const RECORD_CHARACTERS = 16_000;
 const ERROR_CHARACTERS = 2_000;
 const HISTORIAN_ROWS = 200;
 /** Added by the dashboard for the heading of each compartment in its token estimate. */

@@ -7530,6 +7530,11 @@ class WriteRefused extends Error {
     this.code = code;
   }
 }
+var checkText = ({ stored, next, limit }) => {
+  const partial = stored !== null && (redactSecretText(stored) !== stored || [...stored].length > limit);
+  if (partial || /<(?:REDACTED|[A-Z0-9_]+_REDACTED)/.test(next))
+    throw new WriteRefused("text-not-editable");
+};
 var sqliteSupported = (version) => {
   const parts = version.split(".").map(Number);
   for (const [at, least] of OLDEST_SQLITE.entries()) {
@@ -7643,6 +7648,7 @@ var runDataWrite = async ({ name, write, input, paths, recovery }) => {
     checkManaged(database, synchronous(write.touches(statements, input, context)));
     if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent)))
       throw new WriteRefused("changed");
+    synchronous(write.text(statements, input, context)).forEach(checkText);
     const kept = synchronous(write.recovery(statements, input, context)).filter((part) => part.rows.length);
     if (kept.length) {
       try {

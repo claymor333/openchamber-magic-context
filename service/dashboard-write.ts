@@ -49,6 +49,16 @@ export type PrepareContext = { paths: DataPaths; now: number };
 /** What each part of a write gets after its input: one time for all of them, and what `prepare` found. */
 export type WriteContext<Prepared = unknown> = { now: number; prepared: Prepared };
 
+/** A text that the write saves over another. */
+export type SavedText = {
+  /** The text that is stored now. */
+  stored: string | null;
+  /** The new text. */
+  next: string;
+  /** The most characters that the reader of the entry sends. Infinity when it cuts none. */
+  limit: number;
+};
+
 /** One write of the database. Every part but `prepare` is synchronous. */
 export type DataWrite<Input = any, Prepared = any> = {
   /** A strict object. An unknown field or a wrong type is refused before the database is opened. */
@@ -68,6 +78,11 @@ export type DataWrite<Input = any, Prepared = any> = {
   entries: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => Array<{ row: StoredRow | undefined; version: EntryVersion; sent: string }>;
   /** The stored project paths that the write touches, and the sessions whose projects it touches. */
   touches: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => { projects: string[]; sessions?: string[] };
+  /**
+   * The texts that the write saves over. The write is refused when the page did not get the stored
+   * one whole, or when the new one holds a mark of hiding. Empty for a write that saves no text.
+   */
+  text: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => SavedText[];
   /** The old rows to keep. Empty only when no stored text is changed or deleted. */
   recovery: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => Kept[];
   apply: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => void;
@@ -95,11 +110,12 @@ export type ConfigWrite<Input = any> = {
 export type Write = DataWrite | ConfigWrite;
 
 /**
- * Refuses to save over a text that the page did not get whole. A reader that cuts texts must refuse
- * the cut ones itself.
+ * Refuses to save over a text that the page did not get whole: one with something hidden, or one
+ * longer than its reader sends. The reader counts characters after it hid, so this counts the same.
  */
-export const assertEditableText = (stored: string, next: string): void => {
-  if (redactSecretText(stored) !== stored || /<(?:REDACTED|[A-Z0-9_]+_REDACTED)/.test(next)) throw new WriteRefused('text-not-editable');
+const checkText = ({ stored, next, limit }: SavedText): void => {
+  const partial = stored !== null && (redactSecretText(stored) !== stored || [...stored].length > limit);
+  if (partial || /<(?:REDACTED|[A-Z0-9_]+_REDACTED)/.test(next)) throw new WriteRefused('text-not-editable');
 };
 
 export const sqliteSupported = (version: string): boolean => {
@@ -219,6 +235,7 @@ export const runDataWrite = async <Input>(
     const entries = synchronous(write.entries(statements, input, context));
     checkManaged(database, synchronous(write.touches(statements, input, context)));
     if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent))) throw new WriteRefused('changed');
+    synchronous(write.text(statements, input, context)).forEach(checkText);
     const kept = synchronous(write.recovery(statements, input, context)).filter((part) => part.rows.length);
     if (kept.length) {
       try {
