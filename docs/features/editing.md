@@ -150,7 +150,7 @@ Both are refused with a message when another memory of the category has the same
 
 ### After a write
 
-A change of a filter clears the selection but keeps the message that says why a write was not made. When the control that had the keyboard focus goes away, the focus goes to the next one that can be used: in the panel the edit button, the category menu, or **✕ Close**; in the list the checkbox of all, or the search box.
+The message that says why a write was not made stands beside the control that sent it: under **Save**, in the row of the category or the status menu, or with **Archive** and **Delete**. When the panel no longer has its controls, it is at the top of the panel, and for several selected memories it is under their bar. A change of a filter clears the selection but keeps that message. When the control that had the keyboard focus goes away, the focus goes to the next one that can be used: in the panel the edit button, the category menu, or **✕ Close**; in the list the checkbox of all, or the search box.
 
 ### Delete
 
