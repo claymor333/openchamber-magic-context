@@ -26,7 +26,7 @@ OpenChamber refuses a write from another website or origin before it reaches the
 - when OpenChamber runs with `OPENCHAMBER_ALLOW_DEV_ORIGINS=1` or `OPENCHAMBER_ELECTRON_DEV=1`, a page from `localhost` or `127.0.0.1` on any port;
 - when OpenChamber is told to listen on the network without a password, every computer that reaches it, the same way. It refuses to start so unless this is also allowed explicitly.
 
-Turn **Allow editing** on only where you accept this, or set a UI password, which asks each caller to sign in. The callers without a password are read from the OpenChamber source; the refusals of other origins were tested, a UI password was not. Another extension's frame is refused, but another extension's service is such a local program; it runs with your full access and can change the files directly.
+These callers can also change the extension's settings, so they can turn **Allow editing** on themselves: without a UI password, leaving it off does not protect the data from them. Set a UI password where you do not accept this; it asks each caller to sign in. The callers without a password are read from the OpenChamber source; the refusals of other origins were tested, a UI password was not. Another extension's frame is refused, but another extension's service is such a local program; it runs with your full access and can change the files directly.
 
 ## The database write
 

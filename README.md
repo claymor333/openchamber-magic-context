@@ -1,6 +1,6 @@
 # Magic Context for OpenChamber
 
-A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with views of Magic Context data. Changing data from that page is off unless you turn on [Allow editing](docs/features/editing.md). Without a UI password on OpenChamber, other programs on the computer and some local pages can then change it too; [who can write](docs/features/editing.md#write-routes) says which.
+A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with views of Magic Context data. Changing data from that page is off until you turn on [Allow editing](#editing). **Without a UI password on OpenChamber, the switch does not protect the data:** see [who else can write](#who-else-can-write).
 
 This repository is independent of the OpenChamber application monorepo. It builds only against the published `@openchamber/sdk` contract and includes the generated panel and service bundles OpenChamber installs. It has no built-in registry entry, monorepo-relative imports, or SDK changes.
 
@@ -30,9 +30,36 @@ The extension needs OpenChamber 2.11.1 or later. It asks for the service and not
 
 Source state, last observation, freshness, and compatibility capabilities are reported separately. A failed or unsupported provider does not turn into successful empty data, and the panel keeps last-good values with an explicit stale/error indicator. Details are in [`docs/features/sidebar.md`](docs/features/sidebar.md) and [`docs/features/diagnostics.md`](docs/features/diagnostics.md).
 
+## Editing
+
+Editing is off until you turn on **Settings → Extensions → Magic Context → Allow editing**. While it is off, the service refuses every change to Magic Context data and settings. Nothing is written without a press for it: a labelled **Save** or **Create** button, a second click on the same control, or, for a large change, a dialog that names it.
+
+With editing on, the page can:
+
+- edit, dismiss, restore, and delete user directives, and promote or delete their candidates;
+- edit and delete the notes of a session, and dismiss smart notes;
+- create, delete, and change workspaces, and add or move a project from its card;
+- change the status, text, or category of a memory, and delete one memory or up to 200 at once;
+- change the general and model settings on a [fixed list](docs/features/config-writing.md#permitted-settings) in `magic-context.jsonc`, the user file or a project's, and the Dreamer's tasks.
+
+It cannot change conversations or anything else in OpenCode's database, or the compartments, facts, primers, and run history that Magic Context wrote. It cannot create a memory by hand, change a setting that is not on the list, such as a key or an address, or edit a config file as text. A project that Magic Context's Rust module manages refuses changes to its memories, notes, and workspace.
+
+### Recovery copies
+
+Before a change deletes or replaces stored text, the old rows are kept, and a config file is backed up before it is written. Both are in the extension's data folder on the OpenChamber server, by default `~/.config/openchamber/guest-data/magic-context-sidebar/` (`OPENCHAMBER_DATA_DIR` replaces `~/.config/openchamber`):
+
+- `recovery/`: one JSON file for each action, the last 100 actions;
+- `config-backups/`: the last five of each config file.
+
+Only your user can read them. They hold text as it was, so **they can contain secrets and keys**. Restoring is by hand. To delete them, open the page's **Config** view and choose **Delete recovery copies**, which also works while editing is off. Removing the extension in OpenChamber deletes the folder too.
+
+### Who else can write
+
+**Without a UI password, any program on the computer, and a page served from `http://localhost` or `https://localhost`, can turn Allow editing on and then change the data.** OpenChamber accepts their requests to the settings and to the extension. A UI password makes each caller sign in. [The full list of callers](docs/features/editing.md#write-routes) has the cases that open it further, such as OpenChamber listening on the network without a password.
+
 ## Compatibility and privacy
 
-Version 1.3.0 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2.
+Version 1.4.0 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2.
 
 **Live values need Bun.** Magic Context starts its RPC server only when OpenCode runs under Bun. On a Node-hosted OpenCode there is no server to ask, so live composition, Historian and Dreamer state, the threshold and rebuild progress stay unavailable; the panel shows the saved values instead.
 
