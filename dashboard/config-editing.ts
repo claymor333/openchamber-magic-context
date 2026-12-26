@@ -837,8 +837,10 @@ export const createConfigEditing = ({ page, changed, find, keep }: {
     /** Why a page that only shows values has no controls, while editing is on. */
     notices: (): HTMLElement[] => {
       if (!target || open()) return [];
-      // A file that cannot be changed has no Save line, so its unsaved text is given up here.
-      const drop = data()?.blocked && unsaved() ? [button('btn sm', t().configDiscard, 'config-discard', discard)] : [];
+      // Without a Save line, unsaved text of the file is said and given up here: the file is blocked,
+      // editing is off, or the settings cannot be read.
+      const held = unsaved() && (!!data()?.blocked || !page.editing.allowed() || !!settings.failure);
+      const drop = held ? [node('p', 'note', t().configUnsaved), button('btn sm', t().configDiscard, 'config-discard', discard)] : [];
       if (!page.editing.allowed()) return drop;
       const why = [settings.failure ? t().dreamerSettingsFailed : null, data()?.blocked ? t().dreamerBlocked : null]
         .filter((text): text is string => text !== null).map((text) => node('p', 'note', text));

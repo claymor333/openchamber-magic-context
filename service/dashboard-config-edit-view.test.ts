@@ -1605,6 +1605,58 @@ describe('config editing: unsaved text of a file that cannot be changed any more
     assert.match(view.text(), /cannot be changed safely/);
   });
 
+  const kept = /text that you typed and did not save/i;
+  /** The user leaves the view and comes back, or looks at the list of projects and comes back to the file. */
+  const ways = {
+    'after leaving the view': async (view: Awaited<ReturnType<typeof open>>, between: () => void) => {
+      view.view.leave!();
+      between();
+      view.view.render();
+      await Promise.all(view.view.resources().map((resource) => resource.reload()));
+      await settle();
+    },
+    'after another file': async (view: Awaited<ReturnType<typeof open>>, between: () => void) => {
+      await view.press('config-projects');
+      between();
+      await view.again();
+      await view.press('config-user');
+    },
+  };
+
+  for (const [way, go] of Object.entries(ways)) {
+    for (const [why, change, readBefore] of [
+      // The page reads the setting again when the user is back from OpenChamber's settings.
+      ['editing was turned off', (over: Over) => { over.editing = false; }, true],
+      ['the settings cannot be read', (over: Over) => { over.settingsFail = true; }, false],
+    ] as const) {
+      test(`says that the text is unsaved and offers Discard ${way}, when ${why}`, async () => {
+        const over: Over = {};
+        const view = await open(over);
+        await view.type('config-input:toast_duration_ms', '6000');
+        if (readBefore) {
+          change(over);
+          await view.again();
+        }
+        await go(view, () => { if (!readBefore) change(over); });
+        assert.equal(view.unsaved(), true);
+        assert.equal(view.byFocus('config-save'), undefined);
+        assert.match(view.text(), kept);
+        await view.press('config-discard');
+        assert.equal(view.unsaved(), false);
+        assert.equal(view.byFocus('config-discard'), undefined);
+        assert.doesNotMatch(view.text(), kept);
+      });
+    }
+  }
+
+  test('says nothing about unsaved text when there is none, or while the settings are being read', async () => {
+    const off = await open({ editing: false });
+    assert.doesNotMatch(off.text(), kept);
+    const failed = await open({ settingsFail: true });
+    assert.doesNotMatch(failed.text(), kept);
+    assert.equal(failed.byFocus('config-discard'), undefined);
+  });
+
   test('has no Discard when there is none', async () => {
     const view = await open({ blocked: 'link_refused' });
     assert.equal(view.byFocus('config-discard'), undefined);
