@@ -1,5 +1,5 @@
-// The config writer behind the gate, as a route will use it, on a synthetic file. The write is
-// registered by this test only: the dashboard registers no config write yet.
+// The config writer behind the gate, on a synthetic file, through a write that only this test
+// registers. The routes of the settings page are tested in dashboard-settings.test.ts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
