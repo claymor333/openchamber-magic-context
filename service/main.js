@@ -1478,6 +1478,34 @@ var $ZodLiteral = /* @__PURE__ */ $constructor("$ZodLiteral", (inst, def) => {
     return payload;
   };
 });
+function handleOptionalResult(payload, result) {
+  payload.value = result.issues.length ? undefined : result.value;
+  return payload;
+}
+var $ZodOptional = /* @__PURE__ */ $constructor("$ZodOptional", (inst, def) => {
+  $ZodType.init(inst, def);
+  defineLazyInternal(inst, "optin", (zod) => zod.def.innerType._zod.optin === "defaulted" ? "defaulted" : "optional");
+  inst._zod.optout = "optional";
+  defineLazyInternal(inst, "values", (zod) => {
+    const values = zod.def.innerType._zod.values;
+    return values ? new Set([...values, undefined]) : undefined;
+  });
+  defineLazyInternal(inst, "pattern", (zod) => {
+    const pattern = zod.def.innerType._zod.pattern;
+    return pattern ? new RegExp(`^(${cleanRegex(pattern.source)})?$`) : undefined;
+  });
+  inst._zod.parse = (payload, ctx) => {
+    if (payload.value === undefined) {
+      if (def.innerType._zod.optin !== "defaulted")
+        return payload;
+      const result = def.innerType._zod.run({ value: payload.value, issues: [] }, ctx);
+      if (result instanceof Promise)
+        return result.then((result) => handleOptionalResult(payload, result));
+      return handleOptionalResult(payload, result);
+    }
+    return def.innerType._zod.run(payload, ctx);
+  };
+});
 var $ZodNullable = /* @__PURE__ */ $constructor("$ZodNullable", (inst, def) => {
   $ZodType.init(inst, def);
   defineLazyInternal(inst, "optin", (zod) => zod.def.innerType._zod.optin);
@@ -1747,6 +1775,16 @@ function literal(value, params) {
     type: "literal",
     values: Array.isArray(value) ? value : [value],
     ...normalizeParams(params)
+  });
+}
+var ZodMiniOptional = /* @__PURE__ */ $constructor("ZodMiniOptional", (inst, def) => {
+  $ZodOptional.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function optional(innerType) {
+  return new ZodMiniOptional({
+    type: "optional",
+    innerType
   });
 }
 var ZodMiniNullable = /* @__PURE__ */ $constructor("ZodMiniNullable", (inst, def) => {
@@ -4721,7 +4759,8 @@ var CONFIG_GROUPS = new Set(["mural", "historian", "historian.permission", "hist
 
 // service/dashboard-projects.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync, statSync as statSync2 } from "node:fs";
+import { existsSync, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
+import os2 from "node:os";
 import path3 from "node:path";
 var MAX_CARDS = 200;
 var identityOfStored = (value) => /^(git|dir):/.test(value) ? value : `dir:${createHash2("md5").update(path3.resolve(value)).digest("hex").slice(0, 12)}`;
@@ -4776,14 +4815,8 @@ var foldersOf = (sessions) => {
   }
   return folders;
 };
-var cardsFrom = (magicContext, openCode) => {
-  const sessions = readSessions(magicContext, openCode);
-  if (!sessions)
-    return null;
-  const memories = memoryCounts(magicContext);
-  const workspaces = workspaceNames(magicContext);
+var groupsOf = (sessions) => {
   const groups = new Map;
-  const directories = foldersOf(sessions);
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!session.identity)
       continue;
@@ -4791,7 +4824,7 @@ var cardsFrom = (magicContext, openCode) => {
       continue;
     let group = groups.get(session.identity);
     if (!group)
-      groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: "", harnesses: new Set, directories: new Set });
+      groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: "", harnesses: new Set });
     group.harnesses.add(session.harness);
     const label = session.projectName || baseName(session.directory || session.worktree);
     if (!group.label && label !== "/")
@@ -4803,13 +4836,45 @@ var cardsFrom = (magicContext, openCode) => {
       group.lastActivity = session.updatedAt;
     }
   }
+  return groups;
+};
+var cardName = (identity, group, directory) => directory ? baseName(directory) : group.label || identity.replace(/^(git|dir):(.{10}).*/, "$1:$2…");
+var cardProjects = (sessions) => {
+  const folders = foldersOf(sessions);
+  return new Map([...groupsOf(sessions)].map(([identity, group]) => {
+    const folder = representative(folders.get(identity) ?? new Set);
+    return [identity, { name: cardName(identity, group, folder), folder }];
+  }));
+};
+var homeProject = () => {
+  const real = (directory) => {
+    try {
+      return realpathSync2(directory);
+    } catch {
+      return null;
+    }
+  };
+  const home = real(os2.homedir());
+  if (!home)
+    return () => false;
+  const identity = identityOfStored(home);
+  return (project, directory) => project === identity || directory !== "" && real(directory) === home;
+};
+var cardsFrom = (magicContext, openCode) => {
+  const sessions = readSessions(magicContext, openCode);
+  if (!sessions)
+    return null;
+  const memories = memoryCounts(magicContext);
+  const workspaces = workspaceNames(magicContext);
+  const groups = groupsOf(sessions);
+  const directories = foldersOf(sessions);
   const cards = [];
   for (const [identity, group] of [...groups].sort((a, b) => b[1].lastActivity - a[1].lastActivity)) {
     const directory = representative(directories.get(identity) ?? new Set);
     const memoryCount = memories ? memories.get(identity) ?? 0 : null;
     if (!memoryCount && (group.sessions === 0 || directory && !existsSync(directory)))
       continue;
-    const name = directory ? baseName(directory) : group.label || identity.replace(/^(git|dir):(.{10}).*/, "$1:$2…");
+    const name = cardName(identity, group, directory);
     const workspace = workspaces.get(identity);
     cards.push({
       identity,
@@ -7048,7 +7113,7 @@ var statusRoutes = {
 };
 
 // service/dashboard-tool-cache.ts
-import os2 from "node:os";
+import os3 from "node:os";
 import path9 from "node:path";
 
 // service/tool-scan.ts
@@ -7541,7 +7606,7 @@ var toolCache = (config) => {
   const database = config.paths.magicContextDatabase;
   let instance = instances.get(database);
   if (!instance) {
-    const home = os2.homedir();
+    const home = os3.homedir();
     instance = createToolCache({
       roots: { claude_code: path9.join(home, ".claude", "projects"), codex: path9.join(home, ".codex", "sessions") },
       magicContextDatabase: database
@@ -7573,18 +7638,29 @@ var toolsRoutes = onReadThread(toolCacheRoutes);
 var MAX_WORKSPACES = 200;
 var MAX_MEMBERS = 200;
 var SHARE_CATEGORIES = ["PROJECT_RULES", "ARCHITECTURE", "CONSTRAINTS", "CONFIG_VALUES", "NAMING"];
+var MEMBERS_SQL = `SELECT project_path, display_name, display_path, added_at FROM workspace_members
+  WHERE workspace_id = ? ORDER BY display_name ASC, project_path LIMIT ${MAX_MEMBERS + 1}`;
+var workspaceVersion = entryVersion("workspace", ["id", "name", "share_categories", "members"]);
+var versionRow = (workspace, members) => ({
+  ...workspace,
+  members: members.map((row) => {
+    const { project_path, display_name, display_path } = row;
+    return [project_path, display_name, display_path];
+  })
+});
 var shareCategories = (stored) => {
+  const all = [...SHARE_CATEGORIES];
   if (stored === null)
-    return SHARE_CATEGORIES;
+    return all;
   let value;
   try {
     value = JSON.parse(stored);
   } catch {
-    return SHARE_CATEGORIES;
+    return all;
   }
-  if (!Array.isArray(value) || !value.every((item) => SHARE_CATEGORIES.includes(item)))
-    return SHARE_CATEGORIES;
-  return SHARE_CATEGORIES.filter((category) => value.includes(category));
+  if (!Array.isArray(value) || !value.every((item) => all.includes(item)))
+    return all;
+  return all.filter((category) => value.includes(category));
 };
 var memberMemories = (database) => {
   if (!hasColumns(tableColumns(database, "memories"), "project_path", "status"))
@@ -7606,8 +7682,7 @@ var readWorkspaces = async (databasePath, now = () => new Date) => {
     let truncated = false;
     const rows = database.prepare(`SELECT id, name, created_at, updated_at, share_categories FROM workspaces
       ORDER BY name ASC, id LIMIT ${MAX_WORKSPACES + 1}`).all();
-    const members = database.prepare(`SELECT project_path, display_name, display_path, added_at FROM workspace_members
-      WHERE workspace_id = ? ORDER BY display_name ASC, project_path LIMIT ${MAX_MEMBERS + 1}`);
+    const members = database.prepare(MEMBERS_SQL);
     const workspaces = rows.slice(0, MAX_WORKSPACES).map((row) => {
       const found = members.all(finiteNumber(row.id) ?? 0);
       truncated ||= found.length > MAX_MEMBERS;
@@ -7617,6 +7692,7 @@ var readWorkspaces = async (databasePath, now = () => new Date) => {
         createdAt: timestamp(row.created_at),
         updatedAt: timestamp(row.updated_at),
         shareCategories: shareCategories(stringValue(row.share_categories)),
+        ...found.length > MAX_MEMBERS ? {} : { version: workspaceVersion.of(versionRow(row, found)) },
         members: found.slice(0, MAX_MEMBERS).map((member) => {
           const identity = stringValue(member.project_path) ?? "";
           const memories = count(identityOf(identity));
@@ -7992,10 +8068,222 @@ var noteWrites = {
   })
 };
 
+// service/dashboard-writes-workspaces.ts
+var notAllowed = () => new WriteRefused("not-allowed");
+var TABLES = {
+  workspaces: ["id", "name", "created_at", "updated_at", "share_categories"],
+  workspace_members: ["workspace_id", "project_path", "display_name", "display_path", "added_at"],
+  project_state: ["project_path", "project_memory_epoch", "project_user_profile_version", "updated_at"]
+};
+var readProjectList = async (paths) => {
+  const { value } = await readBoth(paths, (magicContext, openCode) => {
+    const sessions = readSessions(magicContext, openCode);
+    const index = sessions && readProjectIndex(magicContext, openCode, sessions);
+    if (!sessions || !index || !workspacesReady(magicContext))
+      return null;
+    const known = new Map;
+    const cards = cardProjects(sessions);
+    const memories = hasColumns(tableColumns(magicContext, "memories"), "project_path", "status") ? magicContext.prepare("SELECT DISTINCT project_path FROM memories WHERE status = 'active'").all() : [];
+    const members = magicContext.prepare("SELECT project_path, display_name, display_path FROM workspace_members").all();
+    const picker = new Map(members.map((row) => [stringValue(row.project_path) ?? "", row]));
+    const identities = new Set([...cards.keys(), ...picker.keys(), ...memories.map((row) => identityOf(stringValue(row.project_path) ?? ""))]);
+    for (const identity of identities) {
+      if (!identity)
+        continue;
+      const project = index.projects.get(identity);
+      const member = picker.get(identity);
+      const path = project?.path ?? stringValue(member?.display_path) ?? "";
+      known.set(identity, {
+        card: cards.get(identity) ?? null,
+        name: project?.name || stringValue(member?.display_name) || shortIdentity(identity),
+        path
+      });
+    }
+    return known;
+  });
+  if (!value)
+    throw new WriteRefused("unavailable");
+  const isHome = homeProject();
+  return new Map([...value].map(([identity, project]) => [identity, { ...project, home: isHome(identity, project.path) || isHome(identity, project.card?.folder ?? "") }]));
+};
+var members2 = (database, id) => database.all(MEMBERS_SQL, id);
+var workspace = (database, id) => database.get("SELECT id, name, share_categories FROM workspaces WHERE id = ?", id);
+var entry = (database, id, sent) => {
+  const row = workspace(database, id);
+  return { row: row && versionRow(row, members2(database, id)), version: workspaceVersion, sent };
+};
+var stored = (database, id) => [
+  { table: "workspaces", rows: database.all("SELECT * FROM workspaces WHERE id = ?", id) },
+  { table: "workspace_members", rows: database.all("SELECT * FROM workspace_members WHERE workspace_id = ? ORDER BY project_path", id) }
+];
+var bumpEpochs = (database, projects, now) => {
+  for (const project of new Set(projects)) {
+    if (!project)
+      continue;
+    database.run(`INSERT INTO project_state (project_path, project_memory_epoch, project_user_profile_version, updated_at)
+      VALUES (?, 1, 0, ?)
+      ON CONFLICT(project_path) DO UPDATE SET
+        project_memory_epoch = project_memory_epoch + 1,
+        updated_at = excluded.updated_at`, project, now);
+  }
+};
+var paths = (rows) => rows.map((row) => row.project_path);
+var touch = (database, id, now) => database.run("UPDATE workspaces SET updated_at = ? WHERE id = ?", now, id);
+var insertMember = (database, id, member, now) => database.run(`INSERT INTO workspace_members (workspace_id, project_path, display_name, display_path, added_at) VALUES (?, ?, ?, ?, ?)`, id, member.project_path, member.display_name, member.display_path, now);
+var removeMember = (database, id, project) => database.run("DELETE FROM workspace_members WHERE workspace_id = ? AND project_path = ?", id, project);
+var rename = (database, id, project, name) => database.run("UPDATE workspace_members SET display_name = ? WHERE workspace_id = ? AND project_path = ?", name, id, project);
+var nameTaken = (database, name) => database.get("SELECT 1 FROM workspaces WHERE name = ?", name) !== undefined;
+var trimmed = (name) => {
+  const text = name.trim();
+  if (!text)
+    throw notAllowed();
+  return text;
+};
+var create = {
+  body: strictObject({ name: string2() }),
+  tables: TABLES,
+  entries: () => [],
+  touches: () => ({ projects: [] }),
+  text: (_database, { name }) => [{ stored: null, next: name, limit: Infinity }],
+  recovery: () => [],
+  apply: (database, input, { now }) => {
+    const name = trimmed(input.name);
+    if (nameTaken(database, name))
+      throw new WriteRefused("name-taken");
+    database.run("INSERT INTO workspaces (name, created_at, updated_at) VALUES (?, ?, ?)", name, now, now);
+  }
+};
+var chosen = { id: int(), version: string2() };
+var remove2 = {
+  body: strictObject(chosen),
+  tables: TABLES,
+  entries: (database, { id, version }) => [entry(database, id, version)],
+  touches: (database, { id }) => ({ projects: paths(members2(database, id)) }),
+  text: () => [],
+  recovery: (database, { id }) => stored(database, id),
+  apply: (database, { id }, { now }) => {
+    const old = paths(members2(database, id));
+    database.run("DELETE FROM workspaces WHERE id = ?", id);
+    bumpEpochs(database, old, now);
+  }
+};
+var category = _enum(SHARE_CATEGORIES);
+var saveBody = strictObject({
+  ...chosen,
+  name: optional(string2()),
+  add: optional(array(strictObject({ identity: string2(), name: optional(string2()) }))),
+  remove: optional(array(string2())),
+  displayNames: optional(array(strictObject({ identity: string2(), name: string2() }))),
+  shareCategories: optional(array(category))
+});
+var plan = (database, input, projects) => {
+  const current = workspace(database, input.id);
+  const old = members2(database, input.id);
+  const byIdentity = new Map(old.map((member) => [identityOf(member.project_path), member]));
+  const removed = new Map((input.remove ?? []).map((given) => {
+    const identity = identityOf(given);
+    const member = byIdentity.get(identity);
+    if (!member)
+      throw notAllowed();
+    return [identity, member];
+  }));
+  const elsewhere = new Set(database.all("SELECT project_path FROM workspace_members").map((row) => identityOf(String(row.project_path))));
+  const added = new Map;
+  for (const given of input.add ?? []) {
+    const identity = identityOf(given.identity);
+    const project = projects?.get(identity);
+    if (!project || project.home || added.has(identity) || removed.has(identity) || elsewhere.has(identity))
+      throw notAllowed();
+    added.set(identity, {
+      project_path: identity,
+      display_name: given.name === undefined ? project.name : trimmed(given.name),
+      display_path: project.path
+    });
+  }
+  const final = new Map([...byIdentity].filter(([identity]) => !removed.has(identity)));
+  for (const [identity, member] of added)
+    final.set(identity, member);
+  const names = new Map([...final].map(([identity, member]) => [identity, member.display_name]));
+  const renamed = [];
+  for (const change of input.displayNames ?? []) {
+    const identity = identityOf(change.identity);
+    const member = final.get(identity);
+    if (!member)
+      throw notAllowed();
+    const name = trimmed(change.name);
+    names.set(identity, name);
+    if (added.has(identity))
+      member.display_name = name;
+    else if (member.display_name !== name)
+      renamed.push({ member, name });
+  }
+  if (new Set(names.values()).size !== names.size)
+    throw new WriteRefused("name-taken");
+  if (final.size > MAX_MEMBERS)
+    throw notAllowed();
+  const given = input.name === undefined ? current.name : trimmed(input.name);
+  const name = given === current.name ? null : given;
+  if (name !== null && nameTaken(database, name))
+    throw new WriteRefused("name-taken");
+  const categories = input.shareCategories && SHARE_CATEGORIES.filter((item) => input.shareCategories.includes(item));
+  const shared = categories !== undefined && JSON.stringify(categories) !== JSON.stringify(shareCategories(current.share_categories));
+  return { current, old, removed, added, renamed, names, name, categories, shared };
+};
+var save = {
+  body: saveBody,
+  tables: TABLES,
+  prepare: async (input, context) => input.add?.length ? readProjectList(context.paths) : null,
+  entries: (database, { id, version }) => [entry(database, id, version)],
+  touches: (database, { id, add = [] }) => ({ projects: [...paths(members2(database, id)), ...add.map(({ identity }) => identity)] }),
+  text: (database, input, { prepared }) => {
+    const { current, renamed, name } = plan(database, input, prepared);
+    return [
+      ...name === null ? [] : [{ stored: current.name, next: name }],
+      ...renamed.map(({ member, name: next }) => ({ stored: member.display_name, next })),
+      ...(input.add ?? []).flatMap(({ name: next }) => next === undefined ? [] : [{ stored: null, next }])
+    ].map((change) => ({ ...change, limit: Infinity }));
+  },
+  recovery: (database, input, { prepared }) => {
+    const { removed, renamed, name, shared } = plan(database, input, prepared);
+    return removed.size || renamed.length || name !== null || shared ? stored(database, input.id) : [];
+  },
+  apply: (database, input, { now, prepared }) => {
+    const { old, removed, added, renamed, names, name, categories, shared } = plan(database, input, prepared);
+    const { id } = input;
+    if (name !== null)
+      database.run("UPDATE workspaces SET name = ? WHERE id = ?", name, id);
+    for (const member of removed.values())
+      removeMember(database, id, member.project_path);
+    const taken = new Set(names.values());
+    renamed.forEach(({ member }, index) => {
+      let temporary = `__magic_context_tmp_${id}_${now}_${index}`;
+      while (taken.has(temporary))
+        temporary += "_";
+      taken.add(temporary);
+      rename(database, id, member.project_path, temporary);
+    });
+    for (const member of added.values())
+      insertMember(database, id, member, now);
+    for (const { member, name: next } of renamed)
+      rename(database, id, member.project_path, next);
+    if (categories)
+      database.run("UPDATE workspaces SET share_categories = ? WHERE id = ?", JSON.stringify(categories), id);
+    touch(database, id, now);
+    if (removed.size || added.size || renamed.length || shared)
+      bumpEpochs(database, [...paths(old), ...added.keys()], now);
+  }
+};
+var workspaceWrites = {
+  "workspace-create": create,
+  "workspace-delete": remove2,
+  "workspace-save": save
+};
+
 // service/dashboard-writes.ts
 var dashboardWrites = {
   ...directiveWrites,
-  ...noteWrites
+  ...noteWrites,
+  ...workspaceWrites
 };
 
 // service/recovery.ts
@@ -8024,7 +8312,7 @@ var sync = (file) => {
     closeSync(handle);
   }
 };
-var remove2 = (file) => {
+var remove3 = (file) => {
   try {
     unlinkSync(file);
   } catch {}
@@ -8042,18 +8330,18 @@ var createRecoveryStore = (dataDirectory) => ({
       fsyncSync(handle);
       sync(folder);
     } catch (error) {
-      remove2(file);
+      remove3(file);
       throw error;
     } finally {
       closeSync(handle);
     }
     return {
-      discard: () => remove2(file),
+      discard: () => remove3(file),
       done: () => {
         try {
           const copies = readdirSync(folder).filter((name) => COPY_NAME.test(name)).sort();
           for (const name of copies.slice(0, -KEPT_ACTIONS))
-            remove2(path10.join(folder, name));
+            remove3(path10.join(folder, name));
         } catch {}
       }
     };

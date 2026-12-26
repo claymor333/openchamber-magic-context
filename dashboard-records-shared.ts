@@ -208,6 +208,8 @@ export const workspacesSchema = z.object({
     createdAt: text,
     updatedAt: text,
     shareCategories: z.array(z.string()),
+    // For a write of this workspace.
+    version: z.optional(z.string()),
     members: z.array(z.object({
       identity: z.string(),
       name: z.string(),

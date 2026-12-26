@@ -7,22 +7,37 @@ import { hasColumns, readFrom } from './dashboard-db.js';
 import { answerBudget, identityOf, placeholders, safeText, storedPaths, workspacesReady } from './dashboard-memories.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
+import { entryVersion } from './write-version.js';
 
 const MAX_WORKSPACES = 200;
-const MAX_MEMBERS = 200;
-const SHARE_CATEGORIES = ['PROJECT_RULES', 'ARCHITECTURE', 'CONSTRAINTS', 'CONFIG_VALUES', 'NAMING'];
+export const MAX_MEMBERS = 200;
+export const SHARE_CATEGORIES = ['PROJECT_RULES', 'ARCHITECTURE', 'CONSTRAINTS', 'CONFIG_VALUES', 'NAMING'] as const;
+
+export const MEMBERS_SQL = `SELECT project_path, display_name, display_path, added_at FROM workspace_members
+  WHERE workspace_id = ? ORDER BY display_name ASC, project_path LIMIT ${MAX_MEMBERS + 1}`;
+
+/** The version of a workspace with its members, which a write of it must still find. */
+export const workspaceVersion = entryVersion('workspace', ['id', 'name', 'share_categories', 'members']);
+export const versionRow = (workspace: object, members: object[]) => ({
+  ...workspace,
+  members: members.map((row) => {
+    const { project_path, display_name, display_path } = row as Record<string, unknown>;
+    return [project_path, display_name, display_path];
+  }),
+});
 
 /** A missing or damaged value shares every category, as Magic Context treats it. */
-const shareCategories = (stored: string | null): string[] => {
-  if (stored === null) return SHARE_CATEGORIES;
+export const shareCategories = (stored: string | null): string[] => {
+  const all = [...SHARE_CATEGORIES];
+  if (stored === null) return all;
   let value: unknown;
   try {
     value = JSON.parse(stored);
   } catch {
-    return SHARE_CATEGORIES;
+    return all;
   }
-  if (!Array.isArray(value) || !value.every((item) => SHARE_CATEGORIES.includes(item as string))) return SHARE_CATEGORIES;
-  return SHARE_CATEGORIES.filter((category) => value.includes(category));
+  if (!Array.isArray(value) || !value.every((item) => all.includes(item))) return all;
+  return all.filter((category) => value.includes(category));
 };
 
 /** Active and permanent memories of a member. Null without a memory table. */
@@ -44,8 +59,7 @@ export const readWorkspaces = async (databasePath: string, now = () => new Date(
     let truncated = false;
     const rows = database.prepare(`SELECT id, name, created_at, updated_at, share_categories FROM workspaces
       ORDER BY name ASC, id LIMIT ${MAX_WORKSPACES + 1}`).all();
-    const members = database.prepare(`SELECT project_path, display_name, display_path, added_at FROM workspace_members
-      WHERE workspace_id = ? ORDER BY display_name ASC, project_path LIMIT ${MAX_MEMBERS + 1}`);
+    const members = database.prepare(MEMBERS_SQL);
     const workspaces = rows.slice(0, MAX_WORKSPACES).map((row): NonNullable<Workspaces['workspaces']>[number] => {
       const found = members.all(finiteNumber(row.id) ?? 0);
       truncated ||= found.length > MAX_MEMBERS;
@@ -55,6 +69,8 @@ export const readWorkspaces = async (databasePath: string, now = () => new Date(
         createdAt: timestamp(row.created_at),
         updatedAt: timestamp(row.updated_at),
         shareCategories: shareCategories(stringValue(row.share_categories)),
+        // A workspace with more members than the page gets cannot be changed here.
+        ...found.length > MAX_MEMBERS ? {} : { version: workspaceVersion.of(versionRow(row, found)) },
         members: found.slice(0, MAX_MEMBERS).map((member) => {
           const identity = stringValue(member.project_path) ?? '';
           const memories = count(identityOf(identity));

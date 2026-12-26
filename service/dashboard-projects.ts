@@ -1,6 +1,7 @@
 // The Projects view: one card per project identity, with the dashboard's counting rules.
 import { createHash } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ProjectCard, Projects } from '../dashboard-shared.js';
@@ -72,21 +73,18 @@ const foldersOf = (sessions: NonNullable<ReturnType<typeof readSessions>>): Map<
   return folders;
 };
 
-type Group = { sessions: number; lastActivity: number; label: string; harnesses: Set<Harness>; directories: Set<string> };
+type Group = { sessions: number; lastActivity: number; label: string; harnesses: Set<Harness> };
+type Sessions = NonNullable<ReturnType<typeof readSessions>>;
 
-const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards: ProjectCard[]; truncated: boolean } | null => {
-  const sessions = readSessions(magicContext, openCode);
-  if (!sessions) return null;
-  const memories = memoryCounts(magicContext);
-  const workspaces = workspaceNames(magicContext);
+/** The sessions of each project that make its card. */
+const groupsOf = (sessions: Sessions): Map<string, Group> => {
   const groups = new Map<string, Group>();
-  const directories = foldersOf(sessions);
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!session.identity) continue;
     // An archived session makes no card and gives no name to one.
     if (session.archived) continue;
     let group = groups.get(session.identity);
-    if (!group) groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: '', harnesses: new Set(), directories: new Set() });
+    if (!group) groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: '', harnesses: new Set() });
     group.harnesses.add(session.harness);
     const label = session.projectName || baseName(session.directory || session.worktree);
     if (!group.label && label !== '/') group.label = label;
@@ -97,6 +95,43 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
       group.lastActivity = session.updatedAt;
     }
   }
+  return groups;
+};
+
+const cardName = (identity: string, group: Group, directory: string): string =>
+  directory ? baseName(directory) : group.label || identity.replace(/^(git|dir):(.{10}).*/, '$1:$2…');
+
+/** Each card's name and folder as they are on disk, for the writes. A page gets both hidden in part. */
+export const cardProjects = (sessions: Sessions): Map<string, { name: string; folder: string }> => {
+  const folders = foldersOf(sessions);
+  return new Map([...groupsOf(sessions)].map(([identity, group]) => {
+    const folder = representative(folders.get(identity) ?? new Set());
+    return [identity, { name: cardName(identity, group, folder), folder }];
+  }));
+};
+
+/** The home folder is kept out of workspaces, as in the dashboard: by its identity and by its path. */
+export const homeProject = (): ((identity: string, directory: string) => boolean) => {
+  const real = (directory: string): string | null => {
+    try {
+      return realpathSync(directory);
+    } catch {
+      return null;
+    }
+  };
+  const home = real(os.homedir());
+  if (!home) return () => false;
+  const identity = identityOfStored(home);
+  return (project, directory) => project === identity || (directory !== '' && real(directory) === home);
+};
+
+const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards: ProjectCard[]; truncated: boolean } | null => {
+  const sessions = readSessions(magicContext, openCode);
+  if (!sessions) return null;
+  const memories = memoryCounts(magicContext);
+  const workspaces = workspaceNames(magicContext);
+  const groups = groupsOf(sessions);
+  const directories = foldersOf(sessions);
 
   const cards: ProjectCard[] = [];
   for (const [identity, group] of [...groups].sort((a, b) => b[1].lastActivity - a[1].lastActivity)) {
@@ -104,7 +139,7 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
     const memoryCount = memories ? memories.get(identity) ?? 0 : null;
     // Without memories, a project whose directory is gone was a temporary worktree.
     if (!memoryCount && (group.sessions === 0 || (directory && !existsSync(directory)))) continue;
-    const name = directory ? baseName(directory) : group.label || identity.replace(/^(git|dir):(.{10}).*/, '$1:$2…');
+    const name = cardName(identity, group, directory);
     const workspace = workspaces.get(identity);
     cards.push({
       identity,

@@ -3,8 +3,10 @@
 import type { Write } from './dashboard-write.js';
 import { directiveWrites } from './dashboard-writes-directives.js';
 import { noteWrites } from './dashboard-writes-notes.js';
+import { workspaceWrites } from './dashboard-writes-workspaces.js';
 
 export const dashboardWrites: Record<string, Write> = {
   ...directiveWrites,
   ...noteWrites,
+  ...workspaceWrites,
 };

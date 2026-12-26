@@ -36,9 +36,17 @@ The cards count OpenCode sessions only. Claude Code, Codex, and Pi sessions make
 
 ## Workspaces
 
-The page follows the **Workspaces** page of the Magic Context dashboard v0.21.7, for reading. Each workspace is a card with its name, the five memory categories with a mark on the shared ones (**Project rules**, **Architecture**, **Constraints**, **Config values**, **Naming**), and its members. A member shows its display name, the number of its `active` and `permanent` memories, and its directory. Workspaces are sorted by name, and so are their members. A workspace whose stored category list is missing or damaged shares every category, as Magic Context treats it.
+The page follows the **Workspaces** page of the Magic Context dashboard v0.21.7. While **Allow editing** is off it is for reading. Each workspace is a card with its name, the five memory categories with a mark on the shared ones (**Project rules**, **Architecture**, **Constraints**, **Config values**, **Naming**), and its members. A member shows its display name, the number of its `active` and `permanent` memories, and its directory. Workspaces are sorted by name, and so are their members. A workspace whose stored category list is missing or damaged shares every category, as Magic Context treats it.
 
-The dashboard's page also creates, renames, and deletes workspaces, adds and removes members, edits display names, and changes the shared categories. None of that is here.
+With [editing](editing.md) on, the page also has the dashboard's changes:
+
+- **Create.** A name field and **Create** above the cards. The name is trimmed. A new workspace changes no running session.
+- **Staged changes.** The name, the shared categories, the members, and their display names are changed on the card first. Nothing is written before **Save changes**, and **Discard** drops them. **Remove** asks for a second click. **+ Add member** offers the project list of the Memories page; a display name is optional. A project can be in one workspace only, a workspace holds at most 200 members, and the home folder cannot be added.
+- **Delete** asks in a dialog that names the workspace and the number of its members. Their memories stay with their projects.
+
+A save sends only what the user changed, so a change of another writer to the rest stays. A new workspace name alone changes no session. A change of members, display names, or shared categories, and a delete, moves the memory epoch of the projects of the workspace: each running session of them rebuilds its memory block on its next turn, which is one prompt-cache miss. A workspace with a project that Magic Context manages cannot be changed. A workspace with more than 200 members has no controls. Before a delete, or a save that removes or renames something, the old rows go to a [recovery copy](editing.md#recovery-copies).
+
+After a refused save the staged changes stay, and the page reads again. A save after that uses what it read. While something typed or staged is not saved, OpenChamber asks before it closes the page. Another view and back keeps what you typed or staged; the page keeps no stored name or folder meanwhile. While a change is being saved, the fields are read-only.
 
 **No workspaces yet** means that the database has none. A database from before workspaces shows **Update the Magic Context plugin and start a session to enable workspaces**, never an empty list. The page reads when it is opened, when you return to it, and on **Refresh**. Credentials in names and directories are hidden. A memory count shows **—** when the database has no memory table. The reader returns at most 200 workspaces and 200 members for each, and at most 7,500,000 bytes of entries, and the page says when the list is cut.
 

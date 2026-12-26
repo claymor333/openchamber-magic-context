@@ -31,9 +31,9 @@ describe('dashboard workspaces page', () => {
     assert.equal(view.view.refreshMs, null);
   });
 
-  test('asks for the workspaces only, when the page is opened', async () => {
+  test('asks for the workspaces and the editing setting only, when the page is opened', async () => {
     const view = await open(answer());
-    assert.deepEqual(view.asked().map((ask) => ask.path), ['/dashboard/workspaces']);
+    assert.deepEqual(view.asked().map((ask) => ask.path), ['/dashboard/workspaces', '/dashboard/editing']);
   });
 
   test('shows each workspace with its shared categories, members and display names', async () => {

@@ -1,0 +1,512 @@
+// The Workspaces page with editing on: the controls of dashboard v0.21.7 (WorkspacesPanel.tsx), what
+// they send, and what the page says after it.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { workspacesView } from '../dashboard/controller-workspaces.js';
+import { createDrafts } from '../dashboard/drafts.js';
+import type { ViewFactory } from '../dashboard/view.js';
+import { envelope, openView, settle } from './dashboard-view-harness.js';
+import { FakeElement } from './fake-dom.js';
+
+const member = (identity: string, name: string, extra: Record<string, unknown> = {}) =>
+  ({ identity, name, path: `/work/${name}`, memories: 3, addedAt: null, ...extra });
+const team = (extra: Record<string, unknown> = {}) => ({
+  id: 1, name: 'team', createdAt: null, updatedAt: null, shareCategories: ['ARCHITECTURE'], version: 'v1',
+  members: [member('git:aaaa', 'alpha'), member('git:bbbb', 'beta')], ...extra,
+});
+const other = { id: 2, name: 'other', createdAt: null, updatedAt: null, shareCategories: [], version: 'w1', members: [member('git:cccc', 'gamma')] };
+const picker = [
+  { identity: 'git:aaaa', name: 'alpha', path: '/work/alpha' },
+  { identity: 'git:cccc', name: 'gamma', path: '/work/gamma' },
+  { identity: 'git:dddd', name: 'delta', path: '/work/delta' },
+];
+
+const open = async ({ editing = true, workspaces = [team(), other] as object[] } = {}) => {
+  /** A null picker is a project list that cannot be read. */
+  const service = { editing, workspaces, picker: picker as typeof picker | null };
+  const reports: boolean[] = [];
+  const factory: ViewFactory = (page) => workspacesView({ ...page, drafts: createDrafts((dirty) => reports.push(dirty)) });
+  const page = await openView(factory, ({ path }) => {
+    if (path === '/dashboard/editing') return { ...envelope, editing: service.editing, copies: 0 };
+    if (path === '/dashboard/memories/projects') return service.picker && { ...envelope, projects: service.picker, truncated: false };
+    assert.equal(path, '/dashboard/workspaces', 'a route that the service does not have');
+    return { ...envelope, workspaces: service.workspaces, truncated: false };
+  });
+  const body = () => (document as unknown as { body: FakeElement }).body;
+  const dialog = () => body().find((element) => element.className === 'mc-dialog');
+  const answer = async (key: 'confirm-yes' | 'confirm-no') => {
+    body().find((element) => element.getAttribute('data-focus') === key)!.emit('click');
+    await settle();
+  };
+  const type = async (key: string, value: string) => {
+    const field = page.byFocus(key)!;
+    assert.ok(field, `no field ${key}`);
+    field.value = value;
+    field.emit('input');
+    await settle();
+  };
+  const toggle = async (key: string) => {
+    page.byFocus(key)!.emit('change');
+    await settle();
+  };
+  const sent = () => page.posted.map(({ path, body: text }) => [path.replace('/dashboard/write/', ''), JSON.parse(text)]);
+  return { page, service, reports, dialog, answer, type, toggle, sent };
+};
+
+type Opened = Awaited<ReturnType<typeof open>>;
+/** As the user does: the control has the focus when it is used. */
+const press = async ({ page }: Opened, key: string) => {
+  page.byFocus(key)!.focus();
+  await page.click(key);
+};
+const focused = () => (document.activeElement as unknown as FakeElement | null);
+/** The focus is on this control, and the control is on screen. */
+const assertFocus = ({ page }: Opened, key: string) => {
+  const element = page.byFocus(key);
+  assert.ok(element, `no control ${key}`);
+  assert.equal(focused()?.getAttribute('data-focus'), key);
+  assert.equal(focused(), element);
+};
+/** The next write stays open until the answer is given. */
+const holdWrite = ({ page }: Opened) => {
+  let answer!: (reply: { status: number; body: string }) => void;
+  page.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+  return async (reply = { status: 200, body: '{"done":true}' }) => {
+    answer(reply);
+    page.writing.reply = reply;
+    await settle();
+  };
+};
+const leave = (opened: Opened) => opened.page.view.leave!();
+const comeBack = async ({ page }: Opened) => {
+  page.view.render();
+  await Promise.all(page.view.resources().map((resource) => resource.reload()));
+  await settle();
+};
+/** Every text and field value that the view holds, also in what is hidden. */
+const held = ({ page }: Opened) => page.root().findAll(() => true).map((element) => `${element.textContent} ${element.value}`).join(' ');
+
+const controls = (page: Awaited<ReturnType<typeof open>>['page']) => [...page.byTag('button'), ...page.byTag('input'), ...page.byTag('select')];
+
+describe('workspaces page with editing off', () => {
+  test('has no control and reads only the workspaces and the setting', async () => {
+    const { page } = await open({ editing: false });
+    assert.deepEqual(controls(page), []);
+    assert.deepEqual(page.asked().map((ask) => ask.path), ['/dashboard/workspaces', '/dashboard/editing']);
+  });
+});
+
+describe('create', () => {
+  test('sends the trimmed name once, says what it does, reads again, and empties the field', async () => {
+    const { page, sent, type } = await open();
+    assert.match(page.text(), /A new workspace changes no running session\. Delete it to undo\./);
+    page.asked();
+    await type('ws-new', '  fresh ');
+    page.byFocus('ws-create')!.emit('click');
+    page.byFocus('ws-create')!.emit('click');
+    await settle();
+    assert.deepEqual(sent(), [['workspace-create', { name: 'fresh' }]]);
+    assert.equal(page.byFocus('ws-new')!.value, '');
+    assert.ok(page.asked().some((ask) => ask.path === '/dashboard/workspaces'));
+  });
+
+  test('sends nothing for an empty name', async () => {
+    const { page, sent, type } = await open();
+    await type('ws-new', '   ');
+    await page.click('ws-create');
+    assert.deepEqual(sent(), []);
+  });
+
+  test('keeps the typed name and shows why, after a refusal, a busy database, and an unknown result', async () => {
+    const { page, type } = await open();
+    for (const [reply, said] of [
+      [{ status: 409, body: '{"error":"name-taken"}' }, /That name is already in use\. Nothing was changed\./],
+      [{ status: 409, body: '{"error":"busy"}' }, /The database is busy/],
+      [{ status: 502, body: '' }, /the result is unknown/],
+    ] as const) {
+      page.writing.reply = reply;
+      await type('ws-new', 'team');
+      page.asked();
+      await page.click('ws-create');
+      assert.match(page.text(), said);
+      assert.equal(page.byFocus('ws-new')!.value, 'team');
+      assert.ok(page.asked().some((ask) => ask.path === '/dashboard/workspaces'), 'reads again');
+    }
+    await page.click('ws-dismiss');
+    assert.doesNotMatch(page.text(), /the result is unknown/);
+  });
+});
+
+describe('the staged save', () => {
+  test('shows Save and Discard only for unsaved changes, and marks the page', async () => {
+    const { page, type, reports } = await open();
+    assert.equal(page.byFocus('ws-save:1'), undefined);
+    assert.equal(page.byFocus('ws-discard:1'), undefined);
+    await type('ws-name:1', 'crew');
+    assert.ok(page.byFocus('ws-save:1'));
+    assert.match(page.text(), /Members: 2, categories: Architecture — unsaved/);
+    assert.match(page.text(), /one prompt-cache miss/);
+    assert.deepEqual(reports, [true]);
+    await page.click('ws-discard:1');
+    assert.equal(page.byFocus('ws-name:1')!.value, 'team');
+    assert.equal(page.byFocus('ws-save:1'), undefined);
+    assert.deepEqual(reports, [true, false]);
+  });
+
+  test('keeps the same field, and the focus in it, over a redraw', async () => {
+    const { page, type } = await open();
+    const append = FakeElement.prototype.append;
+    // As in a browser: an element that is moved to another parent loses the focus.
+    FakeElement.prototype.append = function (this: FakeElement, ...children: FakeElement[]) {
+      for (const child of children) {
+        if (!child.parent) continue;
+        const current = focused();
+        if (current && child.contains(current)) Object.assign(document, { activeElement: (document as unknown as { body: FakeElement }).body });
+        child.remove();
+      }
+      append.apply(this, children);
+    };
+    try {
+      for (const key of ['ws-new', 'ws-name:1']) {
+        const field = page.byFocus(key)!;
+        field.focus();
+        await type(key, 'c');
+        page.view.render();
+        assert.equal(page.byFocus(key), field);
+        assertFocus({ page } as Opened, key);
+      }
+    } finally {
+      FakeElement.prototype.append = append;
+    }
+  });
+
+  test('sends only what was changed, with the version that the page read', async () => {
+    const { page, type, sent, reports } = await open();
+    await type('ws-name:1', ' crew ');
+    await page.click('ws-save:1');
+    assert.deepEqual(sent(), [['workspace-save', { id: 1, version: 'v1', name: 'crew' }]]);
+    assert.equal(page.byFocus('ws-save:1'), undefined);
+    assert.deepEqual(reports, [true, false]);
+  });
+
+  test('sends the shared categories only when the user changed them', async () => {
+    const { page, toggle, sent } = await open();
+    await toggle('ws-cat:1:NAMING');
+    assert.match(page.text(), /categories: Architecture, Naming — unsaved/);
+    await page.click('ws-save:1');
+    assert.deepEqual(sent(), [['workspace-save', { id: 1, version: 'v1', shareCategories: ['ARCHITECTURE', 'NAMING'] }]]);
+    await toggle('ws-cat:2:NAMING');
+    await toggle('ws-cat:2:NAMING');
+    assert.equal(page.byFocus('ws-save:2'), undefined);
+  });
+
+  test('removes a member after a second click, and can take it back before Save', async () => {
+    const { page, sent } = await open();
+    await page.click('ws-remove:1:git:aaaa');
+    assert.equal(page.byFocus('ws-remove:1:git:aaaa')!.textContent, 'Confirm remove');
+    assert.equal(page.byFocus('ws-save:1'), undefined);
+    await page.click('ws-remove:1:git:aaaa');
+    assert.match(page.text(), /alpha \(remove pending\)/);
+    assert.match(page.text(), /Members \(1\)/);
+    await page.click('ws-undo:1:git:aaaa');
+    assert.equal(page.byFocus('ws-save:1'), undefined);
+    await page.click('ws-remove:1:git:bbbb');
+    await page.click('ws-remove:1:git:bbbb');
+    await page.click('ws-save:1');
+    assert.deepEqual(sent(), [['workspace-save', { id: 1, version: 'v1', remove: ['git:bbbb'] }]]);
+  });
+
+  test('stages a new display name, and refuses an empty one', async () => {
+    const { page, type, sent } = await open();
+    await page.click('ws-edit:1:git:aaaa');
+    await type('ws-member:1:git:aaaa', '  ');
+    await page.click('ws-member-ok:1:git:aaaa');
+    assert.match(page.text(), /Display name cannot be empty\./);
+    assert.equal(page.byFocus('ws-member:1:git:aaaa')!.value, '  ');
+    await type('ws-member:1:git:aaaa', ' core ');
+    await page.click('ws-member-ok:1:git:aaaa');
+    assert.deepEqual(page.byClass('pill').map((pill) => pill.textContent), ['core', 'beta', 'gamma']);
+    await page.click('ws-save:1');
+    assert.deepEqual(sent(), [['workspace-save', { id: 1, version: 'v1', displayNames: [{ identity: 'git:aaaa', name: 'core' }] }]]);
+  });
+
+  test('adds a member from the project list, with a name only when one was typed', async () => {
+    const { page, type, sent } = await open();
+    page.asked();
+    await page.click('ws-add:1');
+    assert.deepEqual(page.asked().map((ask) => ask.path), ['/dashboard/memories/projects']);
+    await page.click('ws-pick:1');
+    // The members of this workspace are not offered.
+    assert.equal(page.byFocus('ws-pick:1-git:aaaa'), undefined);
+    await page.click('ws-pick:1-git:dddd');
+    await page.click('ws-add-ok:1');
+    assert.match(page.text(), /\+ delta \(pending\)/);
+    assert.match(page.text(), /Pending · \/work\/delta/);
+    assert.match(page.text(), /Members: 3,/);
+    await page.click('ws-save:1');
+    assert.deepEqual(sent(), [['workspace-save', { id: 1, version: 'v1', add: [{ identity: 'git:dddd' }] }]]);
+
+    await page.click('ws-add:1');
+    await page.click('ws-pick:1');
+    await page.click('ws-pick:1-git:dddd');
+    await type('ws-add-name:1', ' docs ');
+    await page.click('ws-add-ok:1');
+    await page.click('ws-save:1');
+    assert.deepEqual(sent()[1], ['workspace-save', { id: 1, version: 'v1', add: [{ identity: 'git:dddd', name: 'docs' }] }]);
+  });
+
+  test('says that a project belongs to another workspace, and sends nothing', async () => {
+    const { page, sent } = await open();
+    await page.click('ws-add:1');
+    await page.click('ws-pick:1');
+    await page.click('ws-pick:1-git:cccc');
+    await page.click('ws-add-ok:1');
+    await page.click('ws-save:1');
+    assert.match(page.text(), /gamma already belongs to another workspace\./);
+    assert.deepEqual(sent(), []);
+  });
+
+  test('keeps the staged changes after a changed entry, and saves them with the new version', async () => {
+    const { page, service, type, sent } = await open();
+    await type('ws-name:1', 'crew');
+    page.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    service.workspaces = [team({ version: 'v2', shareCategories: ['NAMING'] }), other];
+    await page.click('ws-save:1');
+    assert.match(page.text(), /The entry changed after it was read/);
+    assert.equal(page.byFocus('ws-name:1')!.value, 'crew');
+    page.writing.reply = { status: 200, body: '{"done":true}' };
+    await page.click('ws-save:1');
+    // What the user did not change is not sent, so the change of the other writer stays.
+    assert.deepEqual(sent()[1], ['workspace-save', { id: 1, version: 'v2', name: 'crew' }]);
+  });
+});
+
+describe('delete', () => {
+  test('asks in a dialog that names the members, that it cannot be undone, and the effect on sessions', async () => {
+    const { page, dialog, answer, sent } = await open();
+    await page.click('ws-delete:1');
+    const said = dialog()!.text;
+    assert.match(said, /Delete workspace “team”\?/);
+    assert.match(said, /Members: 2\./);
+    assert.match(said, /cannot be undone here\. A recovery copy/);
+    assert.match(said, /one prompt-cache miss/);
+    await answer('confirm-no');
+    assert.deepEqual(sent(), []);
+    page.asked();
+    await page.click('ws-delete:1');
+    await answer('confirm-yes');
+    assert.deepEqual(sent(), [['workspace-delete', { id: 1, version: 'v1' }]]);
+    assert.ok(page.asked().some((ask) => ask.path === '/dashboard/workspaces'));
+  });
+});
+
+describe('what cannot be changed', () => {
+  test('a workspace without a version has no control', async () => {
+    const { page } = await open({ workspaces: [{ ...team(), version: undefined }] });
+    assert.deepEqual(controls(page).map((element) => element.getAttribute('data-focus')), ['ws-create', 'ws-new']);
+  });
+
+  test('a refused setting hides the controls again', async () => {
+    const { page, service, type } = await open();
+    await type('ws-new', 'x');
+    service.editing = false;
+    page.writing.reply = { status: 403, body: '{"error":"editing-off"}' };
+    await page.click('ws-create');
+    assert.deepEqual(controls(page), []);
+  });
+
+  test('says that there are no workspaces yet, without sending the user elsewhere', async () => {
+    const { page } = await open({ workspaces: [] });
+    assert.match(page.text(), /No workspaces yet — create one to pool memories across projects\./);
+    assert.doesNotMatch(page.text(), /dashboard/);
+  });
+});
+
+describe('while a write runs', () => {
+  test('every text field is read-only and no checkbox or picker changes the draft', async () => {
+    const opened = await open();
+    const { page, type, toggle, sent } = opened;
+    await type('ws-name:1', 'crew');
+    await page.click('ws-edit:1:git:aaaa');
+    await page.click('ws-add:1');
+    const end = holdWrite(opened);
+    await page.click('ws-save:1');
+    const readOnly = () => ['ws-new', 'ws-name:1', 'ws-name:2', 'ws-member:1:git:aaaa', 'ws-add-name:1'].map((key) => (page.byFocus(key) as unknown as { readOnly: boolean }).readOnly);
+    assert.deepEqual(readOnly(), [true, true, true, true, true]);
+    await toggle('ws-cat:2:NAMING');
+    await page.click('ws-pick:1');
+    await page.click('ws-pick:1-git:dddd');
+    assert.equal(page.byFocus('ws-save:2'), undefined);
+    assert.equal(page.byClass('fsel-value')[0]!.textContent, 'Select project');
+    await end({ status: 409, body: '{"error":"busy"}' });
+    assert.deepEqual(readOnly(), [false, false, false, false, false]);
+    assert.equal(sent().length, 1);
+  });
+});
+
+describe('leaving the page', () => {
+  test('keeps no stored text, also not in an open edit or add panel without a change', async () => {
+    const opened = await open();
+    const { page, reports } = opened;
+    await page.click('ws-edit:1:git:aaaa');
+    await page.click('ws-add:1');
+    leave(opened);
+    assert.doesNotMatch(held(opened), /team|other|alpha|beta|gamma|delta|\/work/);
+    assert.deepEqual(reports, []);
+    await comeBack(opened);
+    assert.equal(page.byFocus('ws-member:1:git:aaaa'), undefined);
+    assert.ok(page.byFocus('ws-add:1'));
+  });
+
+  test('keeps the text that the user changed, and still marks the page', async () => {
+    const opened = await open();
+    const { page, type, reports } = opened;
+    await type('ws-new', 'next');
+    await type('ws-name:1', 'crew');
+    await page.click('ws-edit:1:git:aaaa');
+    await type('ws-member:1:git:aaaa', 'core');
+    await page.click('ws-add:1');
+    await type('ws-add-name:1', 'docs');
+    leave(opened);
+    assert.doesNotMatch(held(opened), /alpha|beta|gamma|\/work/);
+    assert.equal(reports.at(-1), true);
+    await comeBack(opened);
+    assert.deepEqual(['ws-new', 'ws-name:1', 'ws-member:1:git:aaaa', 'ws-add-name:1'].map((key) => page.byFocus(key)?.value), ['next', 'crew', 'core', 'docs']);
+  });
+
+  test('keeps a pending member without the names it read, and reads them again', async () => {
+    const opened = await open();
+    const { page, type } = opened;
+    await page.click('ws-add:1');
+    await page.click('ws-pick:1');
+    await page.click('ws-pick:1-git:dddd');
+    await page.click('ws-add-ok:1');
+    await type('ws-name:1', 'team');
+    leave(opened);
+    assert.doesNotMatch(held(opened), /delta|\/work/);
+    page.asked();
+    opened.service.picker = null;
+    await comeBack(opened);
+    assert.ok(page.asked().some((ask) => ask.path === '/dashboard/memories/projects'));
+    assert.match(page.text(), /\+ … \(pending\)/);
+    assert.doesNotMatch(held(opened), /delta/);
+    opened.service.picker = picker;
+    await comeBack(opened);
+    assert.match(page.text(), /\+ delta \(pending\)/);
+  });
+
+  test('forgets a change that was taken back', async () => {
+    const opened = await open();
+    const { type, toggle, reports } = opened;
+    await type('ws-name:1', 'teamx');
+    await type('ws-name:1', 'team');
+    await toggle('ws-cat:1:NAMING');
+    await toggle('ws-cat:1:NAMING');
+    assert.equal(opened.page.byFocus('ws-save:1'), undefined);
+    leave(opened);
+    assert.equal(reports.at(-1), false);
+    opened.service.workspaces = [team({ name: 'crew', version: 'v2' }), other];
+    await comeBack(opened);
+    assert.equal(opened.page.byFocus('ws-name:1')!.value, 'crew');
+    assert.equal(opened.page.byFocus('ws-save:1'), undefined);
+  });
+
+  test('reads no data when a write ends after it, and keeps what it has to say', async () => {
+    const opened = await open();
+    const { page, type } = opened;
+    await type('ws-name:1', 'crew');
+    const end = holdWrite(opened);
+    await page.click('ws-save:1');
+    leave(opened);
+    page.asked();
+    await end({ status: 409, body: '{"error":"busy"}' });
+    // The setting is read after every write, by the page's editing part; no data of this view is.
+    assert.deepEqual(page.asked().map((ask) => ask.path).filter((path) => path !== '/dashboard/editing'), []);
+    await comeBack(opened);
+    assert.match(page.text(), /The database is busy/);
+    assert.equal(page.byFocus('ws-name:1')!.value, 'crew');
+  });
+
+  test('reads again when the user came back before the write ended', async () => {
+    const opened = await open();
+    const { page, type } = opened;
+    await type('ws-name:1', 'crew');
+    const end = holdWrite(opened);
+    await page.click('ws-save:1');
+    leave(opened);
+    await comeBack(opened);
+    page.asked();
+    await end();
+    assert.ok(page.asked().some((ask) => ask.path === '/dashboard/workspaces'));
+  });
+});
+
+describe('the keyboard focus', () => {
+  test('goes to the name field after Save and Discard', async () => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'crew');
+    await press(opened, 'ws-discard:1');
+    assertFocus(opened, 'ws-name:1');
+    await opened.type('ws-name:1', 'crew');
+    await press(opened, 'ws-save:1');
+    assertFocus(opened, 'ws-name:1');
+  });
+
+  test('stays where the user went while a save ran', async () => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'crew');
+    const end = holdWrite(opened);
+    await press(opened, 'ws-save:1');
+    opened.page.byFocus('ws-name:2')!.focus();
+    await end();
+    assertFocus(opened, 'ws-name:2');
+  });
+
+  test('follows a member through Remove, Undo, Edit name, Save, and Cancel', async () => {
+    const opened = await open();
+    const key = '1:git:aaaa';
+    await press(opened, `ws-remove:${key}`);
+    await press(opened, `ws-remove:${key}`);
+    assertFocus(opened, `ws-undo:${key}`);
+    await press(opened, `ws-undo:${key}`);
+    assertFocus(opened, `ws-remove:${key}`);
+    await press(opened, `ws-edit:${key}`);
+    assertFocus(opened, `ws-member:${key}`);
+    await press(opened, `ws-member-ok:${key}`);
+    assertFocus(opened, `ws-edit:${key}`);
+    await press(opened, `ws-edit:${key}`);
+    await press(opened, `ws-member-cancel:${key}`);
+    assertFocus(opened, `ws-edit:${key}`);
+  });
+
+  test('goes into the add panel and back to Add member', async () => {
+    const opened = await open();
+    await press(opened, 'ws-add:1');
+    assertFocus(opened, 'ws-pick:1');
+    await press(opened, 'ws-add-cancel:1');
+    assertFocus(opened, 'ws-add:1');
+    await press(opened, 'ws-add:1');
+    await opened.page.click('ws-pick:1');
+    await opened.page.click('ws-pick:1-git:dddd');
+    await press(opened, 'ws-add-ok:1');
+    assertFocus(opened, 'ws-add:1');
+    await press(opened, 'ws-remove:1:git:dddd');
+    assertFocus(opened, 'ws-add:1');
+  });
+
+  test('goes to Delete after Cancel, and to the create field after a delete or a dismissed message', async () => {
+    const opened = await open();
+    await press(opened, 'ws-delete:1');
+    await opened.answer('confirm-no');
+    assertFocus(opened, 'ws-delete:1');
+    await press(opened, 'ws-delete:1');
+    opened.service.workspaces = [other];
+    await opened.answer('confirm-yes');
+    assertFocus(opened, 'ws-new');
+    await opened.type('ws-new', 'x');
+    opened.page.writing.reply = { status: 409, body: '{"error":"busy"}' };
+    await press(opened, 'ws-create');
+    await press(opened, 'ws-dismiss');
+    assertFocus(opened, 'ws-new');
+  });
+});

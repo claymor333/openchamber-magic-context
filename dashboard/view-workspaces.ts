@@ -1,6 +1,6 @@
 // The Workspaces page of the Magic Context dashboard v0.21.7 (components/WorkspacesPanel, MIT
-// License, see THIRD_PARTY_NOTICES.md), for reading. The dashboard's page also creates, renames,
-// and deletes workspaces and changes their members; none of that is here.
+// License, see THIRD_PARTY_NOTICES.md), for reading. This is the page while editing is off;
+// edit-workspaces.ts has its controls.
 import type { Locale } from '../command-view.js';
 import type { Workspaces } from '../dashboard-records-shared.js';
 import { copy, type Copy } from './copy.js';
@@ -9,12 +9,12 @@ import { append, fill, node } from './dom.js';
 type Workspace = NonNullable<Workspaces['workspaces']>[number];
 
 /** The categories that a workspace can share, in the dashboard's order. */
-const CATEGORIES = [
+export const CATEGORIES = [
   ['PROJECT_RULES', 'wsProjectRules'], ['ARCHITECTURE', 'wsArchitecture'], ['CONSTRAINTS', 'wsConstraints'],
   ['CONFIG_VALUES', 'wsConfigValues'], ['NAMING', 'wsNaming'],
 ] as const;
 
-const empty = (text: string, extra = ''): HTMLElement =>
+export const empty = (text: string, extra = ''): HTMLElement =>
   append(node('div', `empty-state ${extra}`.trim()), node('span', 'empty-state-icon', '🗂️'), node('span', '', text));
 
 /** A mark, not a checkbox: it cannot be changed here. */
@@ -27,10 +27,10 @@ const category = (label: string, shared: boolean, t: Copy): HTMLElement => {
   return row;
 };
 
-const heading = (text: string, count?: number): HTMLElement =>
+export const heading = (text: string, count?: number): HTMLElement =>
   append(node('h3', 'category-header'), node('span', '', text), count === undefined ? null : node('span', 'category-count', `(${count})`));
 
-const card = (workspace: Workspace, locale: Locale): HTMLElement => {
+export const card = (workspace: Workspace, locale: Locale): HTMLElement => {
   const t = copy[locale];
   const number = new Intl.NumberFormat(locale);
   return append(node('div', 'card'),
