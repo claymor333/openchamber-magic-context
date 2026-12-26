@@ -173,6 +173,25 @@ describe('config writer: removal', () => {
       + '  "mural": { /* five */ /* six */ "x": 1 },\n  "sqlite": { "cache_size_mb": 3 // seven\n   }\n}\n');
   });
 
+  test('keeps an empty dreamer object in the user file, because the Dreamer runs only with that block', async () => {
+    const cases = [
+      ['{\n  "dreamer": {\n    "opencode": {\n      "model": "a/b"\n    }\n  }\n}\n', 'dreamer.opencode.model', '{\n  "dreamer": {\n  }\n}\n'],
+      ['{"enabled": true, "dreamer": {"disable": false}}\n', 'dreamer.disable', '{"enabled": true, "dreamer": {}}\n'],
+      ['{"dreamer": {"tasks": {"verify": {"schedule": "0 3 * * *"}}}}\n', 'dreamer.tasks.verify.schedule', '{"dreamer": {}}\n'],
+    ] as const;
+    for (const [before, name, after] of cases) {
+      const at = await stage('user', before);
+      assert.equal(await write(at, [remove(name)]), 'written');
+      assert.equal(await read(at.file), after, name);
+    }
+  });
+
+  test('removes an empty dreamer object from a project file', async () => {
+    const at = await stage('project', '{"enabled": true, "dreamer": {"disable": false}}\n');
+    assert.equal(await write(at, [remove('dreamer.disable')]), 'written');
+    assert.equal(await read(at.file), '{"enabled": true}\n');
+  });
+
   test('removes the objects that it empties, but none that still holds a comment', async () => {
     const at = await stage('user', '{\n  "enabled": true,\n  "memory": {\n    "auto_search": {\n      "enabled": true\n    }\n  },\n'
       + '  "mural": { /* mine */ "enabled": true },\n  "sqlite": { "cache_size_mb": 3, "mmap_size_mb": 4 }\n}\n');

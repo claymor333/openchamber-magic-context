@@ -128,7 +128,7 @@ const valueAt = (config: unknown, path: readonly string[]): unknown => path.redu
 /** Whether an object holds nothing, not even a comment. */
 const bare = (text: string, object: Node): boolean => !object.children?.length && /^\s*$/.test(text.slice(object.offset + 1, end(object) - 1));
 
-const apply = (text: string, change: ConfigChange, current: unknown, style: Style): string | PatchRefusal => {
+const apply = (text: string, change: ConfigChange, current: unknown, style: Style, keep: readonly string[]): string | PatchRefusal => {
   const { path } = change;
   const found = follow(text, path);
   if (typeof found === 'string') return found;
@@ -136,11 +136,11 @@ const apply = (text: string, change: ConfigChange, current: unknown, style: Styl
   if ('remove' in change) {
     if (depth < path.length) return text;
     let result = text;
-    // Also the objects that are empty after it.
+    // Also the objects that are empty after it, except a top-level one that `keep` names.
     for (let level = path.length; level > 0; level -= 1) {
       const at = follow(result, path.slice(0, level));
       if (typeof at === 'string') return at;
-      if (level < path.length && !bare(result, at.properties.at(-1)!.children![1]!)) break;
+      if (level < path.length && (!bare(result, at.properties.at(-1)!.children![1]!) || level === 1 && keep.includes(path[0]!))) break;
       result = removeProperty(result, at.objects.at(-1)!, at.properties.at(-1)!, style);
     }
     return result;
@@ -161,11 +161,12 @@ const apply = (text: string, change: ConfigChange, current: unknown, style: Styl
 };
 
 /** The text with every change, or why one does not fit the file. `text` must be valid JSONC. */
-export const patchConfig = (text: string, parse: (text: string) => unknown, changes: readonly ConfigChange[]): { text: string } | { code: PatchRefusal } => {
+export const patchConfig = (text: string, parse: (text: string) => unknown, changes: readonly ConfigChange[],
+  keep: readonly string[] = []): { text: string } | { code: PatchRefusal } => {
   const style = styleOf(text);
   let result = text;
   for (const change of changes) {
-    const next = apply(result, change, parse(result), style);
+    const next = apply(result, change, parse(result), style, keep);
     if (next === 'duplicate_key' || next === 'shape_mismatch') return { code: next };
     result = next;
   }

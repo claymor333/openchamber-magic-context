@@ -170,7 +170,8 @@ const patched = (source: Source, target: ConfigTarget, changes: ConfigChange[]):
   const text = original.slice(mark.length);
   const before = parseJsonc(text);
   if (!before) throw new Refusal('unparsable');
-  const result = patchConfig(text, parseJsonc, changes);
+  // Magic Context runs the Dreamer only when this block exists. A project's block adds nothing to the user's, so it can go.
+  const result = patchConfig(text, parseJsonc, changes, target.scope === 'user' ? ['dreamer'] : []);
   if ('code' in result) throw new Refusal(result.code);
   if (result.text === text) return null;
   const after = parseJsonc(result.text);
