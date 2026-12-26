@@ -1,4 +1,4 @@
-// Keeps the setting that the user reads at its place while its page is drawn again.
+// Keeps the setting that the user reads at its place while its page changes.
 
 /** A setting's row, or the row of a Dreamer task in the table that takes the place of its rows. */
 const ROWS = '.config-field, [data-focus^="config-task:"]';

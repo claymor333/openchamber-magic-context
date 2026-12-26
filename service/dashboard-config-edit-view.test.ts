@@ -212,7 +212,8 @@ describe('config editing: while the settings are not read', () => {
     area.scrollTop = scrolls === 'view' ? scrollTop : 0;
     const scroller = scrolls === 'view' ? area : page;
     const has = (element: FakeElement, name: string) => element.className.split(' ').includes(name);
-    const height = (element: FakeElement) => has(element, 'config-field') ? 100 : has(element, 'note') ? 90 : has(element, 'config-form-bar') ? 40 : 0;
+    const height = (element: FakeElement) => has(element, 'config-field') ? 100 : has(element, 'note') ? 90 : has(element, 'config-form-bar') ? 40
+      : has(element, 'config-form-status') && element.textContent ? 40 : 0;
     const shown = (element: FakeElement): FakeElement[] => element.hidden ? [] : [element, ...element.children.flatMap(shown)];
     const top = (element: FakeElement) => {
       if (element === area) return 0;
@@ -307,6 +308,20 @@ describe('config editing: while the settings are not read', () => {
   test('says nothing about the settings while editing is off', async () => {
     const view = await open({ editing: false, settingsFail: true });
     assert.doesNotMatch(view.text(), /could not be read|cannot be changed safely/);
+  });
+
+  test('keeps it at its place when the text about a save takes a line above the buttons', async (t) => {
+    for (const scrolls of ['document', 'view'] as const) {
+      const view = await open();
+      await view.type('config-input:toast_duration_ms', '6000');
+      await view.click('config-input:enabled');
+      const scroller = layOut(t, view, scrolls, 250);
+      const before = reading(view);
+      await view.press('config-save');
+      assert.match(view.text(), /OpenCode must start again/);
+      assert.deepEqual(reading(view), before, scrolls);
+      assert.equal(scroller.scrollTop, 290, scrolls);
+    }
   });
 });
 

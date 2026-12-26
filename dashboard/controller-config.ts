@@ -76,7 +76,8 @@ export const configView: ViewFactory = (page) => {
     // Redrawn only on a change, so that the page keeps its place.
     const signature = JSON.stringify([page.locale(), target, selected, data && { ...data, observedAt: '' }, file ?? null, overview.failure, project.failure,
       editing.signature()]);
-    if (signature === drawn) return editing.refresh();
+    // What a write says is one more line above the settings.
+    if (signature === drawn) return keepReading(content, () => editing.refresh());
     drawn = signature;
     const same = onScreen === `${target}:${selected}`;
     onScreen = `${target}:${selected}`;
