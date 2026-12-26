@@ -1532,3 +1532,17 @@ describe('config editing: a model entry with its own settings', () => {
     assert.deepEqual(labels, [...new Set(labels)]);
   });
 });
+
+describe('config editing: the add form of the values for single models', () => {
+  test('refuses "default" as the name of a model', async () => {
+    const view = await open();
+    await view.go('context');
+    await view.type('config-add-model:cache_ttl', ' default ');
+    await view.type('config-add-value:cache_ttl', '30m');
+    assert.equal(view.flag('config-add:cache_ttl', 'aria-disabled'), 'true');
+    await view.press('config-add:cache_ttl');
+    assert.equal(await view.changes(), null);
+    await view.type('config-add-model:cache_ttl', 'defaults/one');
+    assert.equal(view.flag('config-add:cache_ttl', 'aria-disabled'), null);
+  });
+});

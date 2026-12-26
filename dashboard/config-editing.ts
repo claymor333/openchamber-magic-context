@@ -636,7 +636,8 @@ export const createConfigEditing = ({ page, changed, find, keep }: {
     const value = part('value', words.configValue);
     const ready = () => {
       const name = model.value.trim();
-      return name !== '' && !/\s/.test(name) && value.value.trim() !== '' && !invalid(rule, value.value);
+      // `default` is the value for all models, which has a field of its own.
+      return name !== '' && name !== 'default' && !/\s/.test(name) && value.value.trim() !== '' && !invalid(rule, value.value);
     };
     const add = button('btn sm', words.configAdd, `config-add:${rule.key}`, () => {
       if (writing || !page.editing.allowed() || !ready()) return;
