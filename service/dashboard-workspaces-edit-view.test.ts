@@ -23,13 +23,14 @@ const picker = [
 
 const open = async ({ editing = true, workspaces = [team(), other] as object[] } = {}) => {
   /** A null picker is a project list that cannot be read. */
-  const service = { editing, workspaces, picker: picker as typeof picker | null, cut: false };
+  const service = { editing, workspaces, picker: picker as typeof picker | null, cut: false, fail: false };
   const reports: boolean[] = [];
   const factory: ViewFactory = (page) => workspacesView({ ...page, drafts: createDrafts((dirty) => reports.push(dirty)) });
   const page = await openView(factory, ({ path }) => {
     if (path === '/dashboard/editing') return { ...envelope, editing: service.editing, copies: 0 };
     if (path === '/dashboard/memories/projects') return service.picker && { ...envelope, projects: service.picker, truncated: service.cut };
     assert.equal(path, '/dashboard/workspaces', 'a route that the service does not have');
+    if (service.fail) return null;
     return { ...envelope, workspaces: service.workspaces, truncated: false };
   });
   const body = () => (document as unknown as { body: FakeElement }).body;
@@ -730,5 +731,54 @@ describe('a cut project list', () => {
     const opened = await open();
     await press(opened, 'ws-add:1');
     assert.doesNotMatch(opened.page.text(), CUT);
+  });
+});
+
+describe('unsaved workspace changes where the workspaces cannot be read', () => {
+  const kept = /changes here that you did not save/i;
+  const lost = async (act: (opened: Opened) => Promise<unknown>) => {
+    const opened = await open();
+    await act(opened);
+    leave(opened);
+    opened.service.fail = true;
+    await comeBack(opened);
+    return opened;
+  };
+  const typed = (opened: Opened) => opened.type('ws-new', 'next');
+
+  test('are said, with Discard changes, and are there again once they are read', async () => {
+    for (const act of [
+      typed,
+      (opened: Opened) => opened.type('ws-name:1', 'crew'),
+      async (opened: Opened) => { await opened.page.click('ws-add:1'); await opened.type('ws-add-name:1', 'docs'); },
+    ]) {
+      const opened = await lost(act);
+      assert.equal(opened.reports.at(-1), true);
+      assert.match(opened.page.text(), kept);
+      opened.service.fail = false;
+      await comeBack(opened);
+      assert.doesNotMatch(opened.page.text(), kept);
+      assert.equal(opened.reports.at(-1), true);
+    }
+  });
+
+  test('are given up with Discard changes, and the focus moves to Workspaces in the menu', async () => {
+    const opened = await lost(typed);
+    const { page } = opened;
+    const make = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('button');
+    make.setAttribute('data-focus', 'nav-workspaces');
+    (document as unknown as { body: FakeElement }).body.append(make);
+    await press(opened, 'unsaved-discard');
+    assert.equal(opened.reports.at(-1), false);
+    assert.doesNotMatch(page.text(), kept);
+    assert.equal(document.activeElement, make);
+    opened.service.fail = false;
+    await comeBack(opened);
+    assert.equal(page.byFocus('ws-new')!.value, '');
+  });
+
+  test('says nothing without unsaved changes', async () => {
+    const opened = await lost(async () => undefined);
+    assert.doesNotMatch(opened.page.text(), kept);
   });
 });

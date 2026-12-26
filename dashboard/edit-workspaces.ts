@@ -7,7 +7,7 @@ import type { Locale } from '../command-view.js';
 import { confirmDialog, secondClickButton } from './confirm.js';
 import { copy, type Copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
-import { writeMessage, type WriteResult } from './editing.js';
+import { unsavedNotice, writeMessage, type WriteResult } from './editing.js';
 import { filterSelect } from './filter-select.js';
 import { createResource, type Resource } from './resource.js';
 import { card, CATEGORIES, empty, heading } from './view-workspaces.js';
@@ -96,13 +96,13 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
   };
 
   /** OpenChamber asks before it closes a page with unsaved text. */
-  const mark = (): void => {
-    const unsaved = newName.trim() !== '' || (renaming !== null && renaming.value !== renaming.from) || adding?.name.trim()
+  const isUnsaved = () => newName.trim() !== '' || (renaming !== null && renaming.value !== renaming.from) || adding?.name.trim()
       || [...stages].some(([id, stage]) => {
         const workspace = resource.data?.workspaces?.find((item) => item.id === id);
         return workspace ? changesOf(workspace, stage).dirty : !isEmpty(stage);
       });
-    if (unsaved) page.drafts.set('workspaces', 'unsaved');
+  const mark = (): void => {
+    if (isUnsaved()) page.drafts.set('workspaces', 'unsaved');
     else page.drafts.clear('workspaces');
   };
 
@@ -409,6 +409,16 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       addPanel(workspace, t));
   };
 
+  /** Editing is off, or the user gives it up: nothing typed is kept, and the page is as without this file. */
+  const reset = (): void => {
+    stages.clear();
+    fields.clear();
+    newName = '';
+    adding = renaming = said = null;
+    picker.reset();
+    mark();
+  };
+
   return {
     /** The project list is read while its picker is open, and for the names of pending members. */
     resources: (): Resource<{ state: string }>[] => adding || [...stages.values()].some((stage) => stage.add.length) ? [picker] : [],
@@ -426,19 +436,18 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       mark();
       picker.reset();
     },
-    /** Editing is off: nothing typed is kept, and the page is as without this file. */
-    reset: (): void => {
-      stages.clear();
-      fields.clear();
-      newName = '';
-      adding = renaming = said = null;
-      picker.reset();
-      mark();
-    },
+    reset,
     render: (data: Workspaces | null, failure: string | null, locale: Locale): HTMLElement[] => {
       const t = copy[locale];
       // Without the list of this schema there is nothing to create in.
-      if (!data?.workspaces) return failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : failure ? [] : [node('div', 'empty-state', t.wsLoading)];
+      if (!data?.workspaces) {
+        if (!failure) return [node('div', 'empty-state', t.wsLoading)];
+        // What was typed or staged stands in the cards, which there are none of.
+        return [...failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : [], ...isUnsaved() ? [unsavedNotice(locale, 'nav-workspaces', () => {
+          reset();
+          page.render();
+        })] : []];
+      }
       const present = new Set(data.workspaces.map((workspace) => workspace.id));
       // Another writer can take a workspace away, with what the user changed in it.
       for (const [id, stage] of [...stages]) {
