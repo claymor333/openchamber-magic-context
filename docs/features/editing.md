@@ -125,7 +125,7 @@ The rules are those of dashboard v0.21.7. A memory is named by its number and th
 
 ### Status
 
-The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. Only memories of open categories are selected: closing a category gives up its selection, and its heading has no checkbox. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The dashboard's bulk **Delete** is not there. A change of a filter clears the selection.
+The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. Only memories of open categories are selected: closing a category gives up its selection, and its heading has no checkbox. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The bar also has [**Delete**](#delete-of-several-memories). A change of a filter clears the selection.
 
 - **Active** removes an expiry date that has passed and keeps one that has not. **Permanent** removes each expiry date. **Archived** keeps it.
 - A memory that a merge replaced stays linked to the memory that replaced it, as in the dashboard, so a restored one can be injected beside that one. The panel names that memory, and the dialogs of **Restore** and **Make permanent** give the number of merged memories.
@@ -159,6 +159,8 @@ The message that says why a write was not made stands beside the control that se
 **Delete** in the panel opens a dialog. It removes the memory, its file links, and its embedding, and adds a `delete` entry to the log. The old row and file links are kept in a recovery copy; the embedding is not, because Magic Context makes it from the text again. A text of that memory that was not saved is given up.
 
 ### Delete of several memories
+
+**Delete** in the bar over the list opens a dialog with the number of selected memories, and the number for each project when they are of more than one. It says that the page cannot undo the delete and that a recovery copy is kept, and, when one of them has text that was typed and not saved, that the text is given up. The focus starts on **Cancel**, and the button that deletes has the number. The delete uses the memories and versions that the page showed when the button was pressed. A refusal keeps the selection and says why under the bar.
 
 The write `memory-bulk-delete` takes up to 200 memories, each with its version, and deletes them in one transaction: all of them, or none when one changed, is gone, or is managed. Each is deleted as one alone is, with its own `delete` log entry. One recovery copy holds all their rows and file links. Unlike the delete of one, and unlike the dashboard, it also raises the memory epoch, once for each project that loses a memory that was not archived and for each project of its workspace, so running sessions rebuild their memory block.
 

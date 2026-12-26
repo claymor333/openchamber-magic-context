@@ -8,13 +8,12 @@ const open = async (view: Opened, id = 2) => view.click(`memory:${id}`);
 const gone = (view: Opened) => { view.stored.memories = view.stored.memories.filter((found) => found.id !== 2); };
 
 describe('deleting a memory', () => {
-  test('has no button while editing is off, and no bulk delete ever', async () => {
+  test('has no button while editing is off, for one memory or for several', async () => {
     const off = await openEditing({ editing: false });
+    assert.equal(off.byFocus('memory-select:2'), undefined);
+    assert.equal(off.byFocus('memory-bulk-delete'), undefined);
     await open(off);
     assert.equal(off.byFocus('memory-delete'), undefined);
-    const on = await openEditing();
-    await on.check('memory-select:2');
-    assert.equal(on.byFocus('memory-bulk-delete'), undefined);
   });
 
   test('asks in a dialog that names it, and sends nothing on Cancel', async () => {

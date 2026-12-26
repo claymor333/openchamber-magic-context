@@ -171,6 +171,39 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     await write('memory-status', { status, entries }, null, 'actions', () => selected.clear());
   };
 
+  /** Several memories are deleted as one action. The dashboard asks too, without the projects. */
+  const removeSeveral = async (memories: MemoryRecord[]): Promise<void> => {
+    const t = copy[page.locale()];
+    // As the user saw them when the button was pressed: a later change is refused.
+    const entries = memories.map(named);
+    const count = memories.length;
+    const projects = new Map<string, number>();
+    for (const memory of memories) {
+      const name = memory.sourceName ?? memory.project;
+      projects.set(name, (projects.get(name) ?? 0) + 1);
+    }
+    const ask = {
+      title: fill(t.memoryBulkDeleteTitle, { count }),
+      lines: [
+        ...projects.size > 1 ? [...projects].map(([name, of]) => `${name}: ${of}`) : [],
+        t.memoryBulkDeleteText,
+        ...memories.some((memory) => unsaved.has(memory.id)) ? [t.memoryBulkDeleteDrafts] : [],
+        // Only a memory that was not archived is in a block that has to be built again.
+        memories.some((memory) => memory.status !== 'archived') ? t.memorySessionsRebuild : t.memorySessionsSmall,
+      ],
+      confirm: fill(t.memoryBulkDeleteCount, { count }),
+      cancel: t.dialogCancel,
+    };
+    if (!await confirmDialog(ask)) return;
+    await write('memory-bulk-delete', { entries }, null, 'actions', () => {
+      selected.clear();
+      for (const memory of memories) {
+        dropDraft(memory.id);
+        done(memory.id, memory.version!);
+      }
+    });
+  };
+
   const setStatus = (memory: MemoryRecord, status: string, at: From): Promise<void> =>
     write('memory-status', { status, entries: [named(memory)] }, memory.id, at, () => {
       if (shown === memory.id) picked = null;
@@ -319,18 +352,19 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
       if (ids.some((id) => !selected.has(id))) {
         count.append(button('bulk-action-link', fill(t.memorySelectVisible, { count: ids.length }), 'memory-select-visible', () => selecting.toggleAll(ids)));
       }
-      const action = (text: string, focusKey: string, status: Status): HTMLElement => {
+      const action = (text: string, focusKey: string, run: () => Promise<void>, className = 'btn sm'): HTMLElement => {
         const off = !settled || tooMany || sending !== null;
-        const element = button('btn sm', text, focusKey, () => { if (!off) void bulk(status, memories); });
+        const element = button(className, text, focusKey, () => { if (!off) void run(); });
         element.setAttribute('aria-disabled', String(off));
         return element;
       };
       return append(node('div', 'bulk-action-bar'),
         append(node('div', 'bulk-action-left'), checkbox(ids, selecting, t.memorySelectAll, 'memory-select-all'), count),
         append(node('div', 'bulk-action-right'),
-          action(t.memoryArchive, 'memory-bulk-archive', 'archived'),
-          action(t.memoryRestore, 'memory-bulk-restore', 'active'),
-          action(t.memoryMakePermanent, 'memory-bulk-permanent', 'permanent'),
+          action(t.memoryArchive, 'memory-bulk-archive', () => bulk('archived', memories)),
+          action(t.memoryRestore, 'memory-bulk-restore', () => bulk('active', memories)),
+          action(t.memoryMakePermanent, 'memory-bulk-permanent', () => bulk('permanent', memories)),
+          action(t.memoryDelete, 'memory-bulk-delete', () => removeSeveral(memories), 'btn sm danger'),
           button('btn sm ghost', t.memoryClear, 'memory-bulk-clear', () => {
             selected.clear();
             failed = null;

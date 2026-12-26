@@ -170,13 +170,13 @@ describe('the status of selected memories', () => {
   };
   const bar = (view: Opened) => view.byClass('bulk-action-bar')[0];
 
-  test('shows the bar of the dashboard only with a selection, without its delete', async () => {
+  test('shows the bar of the dashboard only with a selection', async () => {
     const view = await openEditing();
     assert.equal(bar(view), undefined);
     await view.check('memory-select:2');
     assert.match(view.text(), /1 selected Select all 3 visible/);
     assert.deepEqual(bar(view)!.findAll((element) => element.tagName === 'button').map((element) => element.textContent),
-      ['Select all 3 visible', 'Archive', 'Restore', 'Make permanent', 'Clear']);
+      ['Select all 3 visible', 'Archive', 'Restore', 'Make permanent', 'Delete', 'Clear']);
     assert.equal(view.byClass('slide-panel').length, 0, 'a checkbox does not open the memory');
     await view.click('memory-select-visible');
     assert.match(view.text(), /3 selected/);
@@ -263,10 +263,100 @@ describe('the status of selected memories', () => {
     await view.check('memory-select-category:CONSTRAINTS');
     assert.match(view.text(), /201 selected/);
     assert.match(view.text(), /Select 200 memories at most\./);
-    for (const key of ['memory-bulk-archive', 'memory-bulk-restore', 'memory-bulk-permanent']) {
+    for (const key of ['memory-bulk-archive', 'memory-bulk-restore', 'memory-bulk-permanent', 'memory-bulk-delete']) {
       await view.click(key);
       assert.equal(view.dialog(), undefined, key);
     }
+  });
+
+  const effect = 'This page cannot undo the delete. A recovery copy of each memory is kept in the data folder of the service.';
+  const rebuild = 'Running sessions of this project and its workspace rebuild their memory block on the next turn (one prompt cache miss).';
+
+  test('deletes them after a dialog with the number, which starts on Cancel', async () => {
+    const view = await openEditing();
+    await pickTwo(view);
+    assert.match(view.byFocus('memory-bulk-delete')!.className, /\bdanger\b/);
+    await view.press('memory-bulk-delete');
+    assert.deepEqual(view.asks(), ['Delete selected memories: 2', effect, rebuild]);
+    assert.equal(view.dialog()!.find((element) => element.getAttribute('data-focus') === 'confirm-yes')!.textContent, 'Delete 2');
+    assert.equal((globalThis.document as unknown as { activeElement: { textContent: string } }).activeElement.textContent, 'Cancel');
+    await view.cancel();
+    assert.deepEqual(view.sent(), []);
+    assert.match(view.text(), /2 selected/);
+
+    await view.press('memory-bulk-delete');
+    // What a read brings while the dialog is up is not what the user chose to delete.
+    view.stored.memories = view.stored.memories.map((found) => ({ ...found, version: `new${found.id}` }));
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    view.reread();
+    await view.confirm();
+    assert.deepEqual(view.sent(), [['memory-bulk-delete', { entries: [{ id: 2, version: 'v2' }, { id: 1, version: 'v1' }] }]]);
+    assert.equal(bar(view), undefined, 'the selection is done with');
+    assert.equal(view.focused(), 'memory-search');
+    assert.deepEqual(view.reread(), reads);
+  });
+
+  test('names the number of each project when the memories are of more than one', async () => {
+    const view = await openEditing({ memories: [memory(3, { sourceName: 'api' }), memory(2, { sourceName: 'web' }),
+      memory(1, { sourceName: 'web' }), memory(4, { project: 'git:def5678' })] });
+    await view.check('memory-select-category:CONSTRAINTS');
+    await view.click('memory-bulk-delete');
+    assert.deepEqual(view.asks(), ['Delete selected memories: 4', 'api: 1', 'web: 2', 'git:def5678: 1', effect, rebuild]);
+  });
+
+  test('says that only a small update follows when all of them were archived', async () => {
+    const view = await openEditing({ memories: [memory(2, { status: 'archived' }), memory(1, { status: 'archived' })] });
+    await view.pick('memory-status', 'any');
+    await view.check('memory-select-category:CONSTRAINTS');
+    await view.click('memory-bulk-delete');
+    assert.deepEqual(view.asks(), ['Delete selected memories: 2', effect, 'Running sessions get a small update on their next turn.']);
+  });
+
+  test('keeps every memory on screen and selected when the delete is refused, and says why', async () => {
+    for (const [code, message] of [['changed', /The entry changed after it was read\. Nothing was changed\./],
+      ['managed-project', /Magic Context manages this project itself\. Nothing was changed\./]] as const) {
+      const view = await openEditing();
+      await pickTwo(view);
+      view.writing.reply = refusal(code);
+      await view.press('memory-bulk-delete');
+      await view.confirm();
+      assert.match(view.messages().join(), message);
+      assert.match(view.text(), /2 selected/);
+      assert.ok(view.byFocus('memory:2') && view.byFocus('memory:1'));
+    }
+  });
+
+  test('gives up the unsaved text of a deleted memory, and says that before', async () => {
+    const view = await openEditing();
+    await view.click('memory:2');
+    await view.click('memory-edit');
+    await view.type('memory-content', 'Typed for two');
+    await view.click('memory-close');
+    await pickTwo(view);
+    await view.press('memory-bulk-delete');
+    const note = 'Text that you typed for these memories and did not save is given up.';
+    assert.ok(view.asks()!.includes(note));
+    await view.cancel();
+    assert.equal(view.dirty(), true);
+    await view.press('memory-bulk-delete');
+    view.stored.memories = view.stored.memories.filter((found) => found.id === 3);
+    await view.confirm();
+    assert.equal(view.dirty(), false);
+    assert.equal(view.holds('Typed for two'), false);
+    await view.check('memory-select:3');
+    await view.click('memory-bulk-delete');
+    assert.ok(!view.asks()!.includes(note));
+  });
+
+  test('closes the panel of a deleted memory', async () => {
+    const view = await openEditing();
+    await pickTwo(view);
+    await view.click('memory:2');
+    await view.press('memory-bulk-delete');
+    view.stored.memories = view.stored.memories.filter((found) => found.id === 3);
+    await view.confirm();
+    assert.equal(view.byClass('slide-panel').length, 0);
   });
 
   test('has its texts in every language', () => {

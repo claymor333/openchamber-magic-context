@@ -101,6 +101,10 @@ const en = {
   memoryTextChanged: 'The text of this memory changed after your edit began. Nothing was changed. Copy your text, press Cancel, and edit the memory again.',
   memoryMergedNote: 'Memory #{id} replaced this one in a merge. Restored, both can be injected.',
   memoryRestoreMerged: 'Merged memories in this selection, each replaced by another memory: {count}.',
+  memoryBulkDeleteTitle: 'Delete selected memories: {count}',
+  memoryBulkDeleteText: 'This page cannot undo the delete. A recovery copy of each memory is kept in the data folder of the service.',
+  memoryBulkDeleteDrafts: 'Text that you typed for these memories and did not save is given up.',
+  memoryBulkDeleteCount: 'Delete {count}',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -206,6 +210,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'El texto de esta memoria cambió después de empezar a editarlo. No se cambió nada. Copia tu texto, pulsa Cancelar y vuelve a editar la memoria.',
     memoryMergedNote: 'La memoria n.º {id} sustituyó a esta en una fusión. Si la restauras, pueden inyectarse las dos.',
     memoryRestoreMerged: 'Memorias fusionadas en esta selección, cada una sustituida por otra: {count}.',
+    memoryBulkDeleteTitle: 'Eliminar las memorias seleccionadas: {count}',
+    memoryBulkDeleteText: 'Esta página no puede deshacer la eliminación. Se guarda una copia de recuperación de cada memoria en la carpeta de datos del servicio.',
+    memoryBulkDeleteDrafts: 'Se descarta el texto que escribiste para estas memorias y no guardaste.',
+    memoryBulkDeleteCount: 'Eliminar {count}',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -307,6 +315,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'Le texte de ce souvenir a changé après le début de votre modification. Rien n’a été modifié. Copiez votre texte, appuyez sur Annuler et modifiez à nouveau le souvenir.',
     memoryMergedNote: 'Le souvenir n° {id} a remplacé celui-ci lors d’une fusion. Une fois restauré, les deux peuvent être injectés.',
     memoryRestoreMerged: 'Souvenirs fusionnés dans cette sélection, chacun remplacé par un autre : {count}.',
+    memoryBulkDeleteTitle: 'Supprimer les souvenirs sélectionnés : {count}',
+    memoryBulkDeleteText: 'Cette page ne peut pas annuler la suppression. Une copie de récupération de chaque souvenir est conservée dans le dossier de données du service.',
+    memoryBulkDeleteDrafts: 'Le texte saisi pour ces souvenirs et non enregistré est abandonné.',
+    memoryBulkDeleteCount: 'Supprimer {count}',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -408,6 +420,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'Der Text dieser Erinnerung hat sich geändert, nachdem du mit dem Bearbeiten begonnen hast. Nichts wurde geändert. Kopiere deinen Text, drücke Abbrechen und bearbeite die Erinnerung erneut.',
     memoryMergedNote: 'Erinnerung #{id} hat diese bei einer Zusammenführung ersetzt. Nach dem Wiederherstellen können beide eingefügt werden.',
     memoryRestoreMerged: 'Zusammengeführte Erinnerungen in dieser Auswahl, jede durch eine andere ersetzt: {count}.',
+    memoryBulkDeleteTitle: 'Ausgewählte Erinnerungen löschen: {count}',
+    memoryBulkDeleteText: 'Diese Seite kann das Löschen nicht rückgängig machen. Von jeder Erinnerung bleibt eine Wiederherstellungskopie im Datenordner des Dienstes.',
+    memoryBulkDeleteDrafts: 'Nicht gespeicherter Text, den du für diese Erinnerungen getippt hast, wird verworfen.',
+    memoryBulkDeleteCount: '{count} löschen',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -509,6 +525,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: '編集を始めた後に、このメモリの本文が変更されました。何も変更していません。入力した本文をコピーし、キャンセルを押してから、もう一度編集してください。',
     memoryMergedNote: '統合でメモリ #{id} がこのメモリに置き換わりました。復元すると、両方が挿入される可能性があります。',
     memoryRestoreMerged: 'この選択に含まれる統合済みメモリ（それぞれ別のメモリに置き換え済み）: {count}。',
+    memoryBulkDeleteTitle: '選択したメモリを削除: {count} 件',
+    memoryBulkDeleteText: 'このページでは削除を取り消せません。各メモリの復旧用コピーがサービスのデータフォルダーに保存されます。',
+    memoryBulkDeleteDrafts: 'これらのメモリに入力して未保存のテキストは破棄されます。',
+    memoryBulkDeleteCount: '{count} 件を削除',
   },
   ko: {
     tabMemories: '메모리',
@@ -610,6 +630,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: '편집을 시작한 뒤에 이 메모리의 본문이 바뀌었습니다. 아무것도 변경하지 않았습니다. 입력한 본문을 복사하고 취소를 누른 다음 다시 편집하세요.',
     memoryMergedNote: '병합에서 메모리 #{id}이(가) 이 메모리를 대체했습니다. 복원하면 둘 다 주입될 수 있습니다.',
     memoryRestoreMerged: '이 선택에 포함된 병합된 메모리(각각 다른 메모리로 대체됨): {count}개.',
+    memoryBulkDeleteTitle: '선택한 메모리 삭제: {count}개',
+    memoryBulkDeleteText: '이 페이지에서는 삭제를 되돌릴 수 없습니다. 각 메모리의 복구 사본이 서비스의 데이터 폴더에 보관됩니다.',
+    memoryBulkDeleteDrafts: '이 메모리에 입력하고 저장하지 않은 텍스트는 버려집니다.',
+    memoryBulkDeleteCount: '{count}개 삭제',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -711,6 +735,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'Tekst tego wspomnienia zmienił się po rozpoczęciu edycji. Niczego nie zmieniono. Skopiuj swój tekst, naciśnij Anuluj i edytuj wspomnienie ponownie.',
     memoryMergedNote: 'Podczas scalania wspomnienie #{id} zastąpiło to wspomnienie. Po przywróceniu mogą zostać wstrzyknięte oba.',
     memoryRestoreMerged: 'Scalone wspomnienia w tym zaznaczeniu, każde zastąpione innym: {count}.',
+    memoryBulkDeleteTitle: 'Usuń zaznaczone wspomnienia: {count}',
+    memoryBulkDeleteText: 'Na tej stronie nie można cofnąć usunięcia. Kopia zapasowa każdego wspomnienia zostaje w folderze danych usługi.',
+    memoryBulkDeleteDrafts: 'Tekst wpisany dla tych wspomnień i niezapisany zostanie porzucony.',
+    memoryBulkDeleteCount: 'Usuń {count}',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -812,6 +840,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'O texto desta memória mudou depois que você começou a editar. Nada foi alterado. Copie seu texto, pressione Cancelar e edite a memória novamente.',
     memoryMergedNote: 'A memória nº {id} substituiu esta em uma mesclagem. Se restaurada, as duas podem ser injetadas.',
     memoryRestoreMerged: 'Memórias mescladas nesta seleção, cada uma substituída por outra: {count}.',
+    memoryBulkDeleteTitle: 'Excluir as memórias selecionadas: {count}',
+    memoryBulkDeleteText: 'Esta página não pode desfazer a exclusão. Uma cópia de recuperação de cada memória é guardada na pasta de dados do serviço.',
+    memoryBulkDeleteDrafts: 'O texto que você digitou para estas memórias e não salvou será descartado.',
+    memoryBulkDeleteCount: 'Excluir {count}',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -913,6 +945,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'Düzenlemeye başladıktan sonra bu anının metni değişti. Hiçbir şey değiştirilmedi. Metninizi kopyalayın, İptal’e basın ve anıyı yeniden düzenleyin.',
     memoryMergedNote: 'Bir birleştirmede #{id} numaralı anı bunun yerini aldı. Geri yüklenirse ikisi de eklenebilir.',
     memoryRestoreMerged: 'Bu seçimdeki, her biri başka bir anıyla değiştirilmiş birleştirilmiş anılar: {count}.',
+    memoryBulkDeleteTitle: 'Seçili anıları sil: {count}',
+    memoryBulkDeleteText: 'Bu sayfa silmeyi geri alamaz. Her anının kurtarma kopyası hizmetin veri klasöründe saklanır.',
+    memoryBulkDeleteDrafts: 'Bu anılar için yazıp kaydetmediğiniz metin atılır.',
+    memoryBulkDeleteCount: '{count} anıyı sil',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -1014,6 +1050,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: 'Текст цього спогаду змінився після початку редагування. Нічого не змінено. Скопіюйте свій текст, натисніть «Скасувати» та відредагуйте спогад знову.',
     memoryMergedNote: 'Під час злиття спогад #{id} замінив цей. Після відновлення можуть вставлятися обидва.',
     memoryRestoreMerged: 'Об’єднані спогади в цьому виборі, кожен замінений іншим: {count}.',
+    memoryBulkDeleteTitle: 'Видалити вибрані спогади: {count}',
+    memoryBulkDeleteText: 'Ця сторінка не може скасувати видалення. Копія кожного спогаду для відновлення зберігається в теці даних служби.',
+    memoryBulkDeleteDrafts: 'Незбережений текст, який ви ввели для цих спогадів, буде відкинуто.',
+    memoryBulkDeleteCount: 'Видалити {count}',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -1115,6 +1155,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: '开始编辑后，这条记忆的文本发生了变化。未做任何更改。请复制你的文本，按“取消”，然后重新编辑。',
     memoryMergedNote: '记忆 #{id} 在合并中取代了这条记忆。恢复后，两条都可能被注入。',
     memoryRestoreMerged: '所选内容中已被合并、各由另一条记忆取代的记忆：{count} 条。',
+    memoryBulkDeleteTitle: '删除所选记忆：{count}',
+    memoryBulkDeleteText: '此页面无法撤销删除。每条记忆的恢复副本保存在服务的数据文件夹中。',
+    memoryBulkDeleteDrafts: '为这些记忆输入但未保存的文字将被丢弃。',
+    memoryBulkDeleteCount: '删除 {count} 条',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1216,5 +1260,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryTextChanged: '開始編輯後，這則記憶的文字發生了變化。未做任何變更。請複製你的文字，按「取消」，然後重新編輯。',
     memoryMergedNote: '記憶 #{id} 在合併中取代了這則記憶。還原後，兩則都可能被注入。',
     memoryRestoreMerged: '所選內容中已被合併、各由另一則記憶取代的記憶：{count} 則。',
+    memoryBulkDeleteTitle: '刪除所選記憶：{count}',
+    memoryBulkDeleteText: '此頁面無法復原刪除。每則記憶的復原副本保存在服務的資料夾中。',
+    memoryBulkDeleteDrafts: '為這些記憶輸入但未儲存的文字將被捨棄。',
+    memoryBulkDeleteCount: '刪除 {count} 則',
   },
 };
