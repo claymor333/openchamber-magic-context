@@ -207,6 +207,18 @@ describe('the status of memories', () => {
     await refused(store, 409, 'changed', () => service.write('memory-status', body));
   });
 
+  test('refuses the whole action when one of several memories belongs to a managed project', async () => {
+    const store = await createMemoryStore();
+    const normal = store.memory();
+    const managed = store.memory({ project_path: 'git:managed1' });
+    store.manage('git:managed1');
+    pastTriggers(store);
+    const service = await startMemoryService(store);
+    // The normal one is named first. Archived builds no block, so only the rows name the projects.
+    const body = { status: 'archived', entries: await service.seen(normal, managed) };
+    await refused(store, 409, 'managed-project', () => service.write('memory-status', body));
+  });
+
   test('refuses a project that Magic Context manages, also as a member of the workspace', async () => {
     const store = await createMemoryStore();
     const own = store.memory({ project_path: 'git:managed1' });
