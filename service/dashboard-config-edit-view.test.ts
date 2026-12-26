@@ -1392,3 +1392,76 @@ describe('the position of the section tabs', () => {
     assert.equal(view.byClass('config-section-index')[0]!.scrollLeft, 200);
   });
 });
+
+describe('config editing: Discard gives up every text of the file', () => {
+  const model = (key: string, type: string) => ({ ...rule(key, type), group: 'model' });
+  const MODELS = [...PERMITTED, model('historian.opencode.model', 'model'), model('historian.opencode.fallback_models', 'model_list')];
+  const modelRow = (key: string, value: string | null) =>
+    ({ key, group: 'memory', show: value === null ? 'unset' : 'value', value, about: null });
+  const ROWS = [...USER_ROWS, modelRow('historian.opencode.model', 'a/one'), modelRow('historian.opencode.fallback_models', null)];
+  const VALUES = [...USER_VALUES, entry('historian opencode model', 'a/one')];
+  type Opened = Awaited<ReturnType<typeof open>>;
+  const value = (view: Opened, focus: string) =>
+    (view.root().find((element) => element.getAttribute('data-focus') === focus) as unknown as FakeElement).value;
+  /** Discard can be pressed, and afterwards nothing is unsaved. */
+  const discard = async (view: Opened) => {
+    assert.equal(view.unsaved(), true);
+    assert.equal(view.flag('config-discard', 'aria-disabled'), null);
+    await view.press('config-discard');
+    assert.equal(view.unsaved(), false);
+    assert.equal(view.flag('config-discard', 'aria-disabled'), 'true');
+  };
+
+  test('in the add fields, which are empty afterwards', async () => {
+    const view = await open({ permitted: MODELS, rows: ROWS, values: VALUES });
+    for (const [section, focus] of [['context', 'config-add-model:cache_ttl'], ['context', 'config-add-value:cache_ttl'],
+      ['models', 'config-list-add:historian.opencode.fallback_models']] as const) {
+      await view.go(section);
+      await view.type(focus, 'half');
+      await discard(view);
+      assert.equal(value(view, focus), '', focus);
+      await view.again();
+      assert.equal(value(view, focus), '', focus);
+    }
+  });
+
+  test('in an add field of another section', async () => {
+    const view = await open({ permitted: MODELS, rows: ROWS, values: VALUES });
+    await view.go('models');
+    await view.type('config-list-add:historian.opencode.fallback_models', 'a/two');
+    await view.go('general');
+    await discard(view);
+    assert.equal(value(view, 'config-list-add:historian.opencode.fallback_models'), '');
+  });
+
+  test('of a model that is kept, as the file got an entry with its own settings', async () => {
+    const over: Over = { permitted: MODELS, rows: ROWS, values: VALUES };
+    const view = await open(over);
+    await view.go('models');
+    await view.type('config-input:historian.opencode.model', 'c/typed');
+    over.values = [...USER_VALUES, entry('historian opencode model', { model: 'a/one', variant: 'high' })];
+    await view.again();
+    await discard(view);
+  });
+
+  test('that is what the file says now', async () => {
+    const over: Over = {};
+    const view = await open(over);
+    await view.type('config-input:toast_duration_ms', '5000');
+    over.values = [...USER_VALUES.slice(1), entry('toast_duration_ms', 5_000)];
+    await view.again();
+    await discard(view);
+  });
+
+  test('in an add field, after editing was switched off', async () => {
+    let editing = true;
+    const view = await open({ get editing() { return editing; } });
+    await view.go('context');
+    await view.type('config-add-model:cache_ttl', 'half');
+    editing = false;
+    await view.again();
+    await view.press('config-discard');
+    assert.equal(view.unsaved(), false);
+    assert.equal(view.byFocus('config-discard'), undefined);
+  });
+});

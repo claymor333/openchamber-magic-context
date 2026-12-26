@@ -62,6 +62,8 @@ export const openView = async (
   let view: View;
   /** True after `leave`: the page draws the open view only, so a left view is not drawn again. */
   let left = false;
+  /** What the page told OpenChamber last. */
+  let unsaved = false;
   const draw = () => { if (!left) view?.render(); };
   /** The writes that the page sent, and what the service answers to the next ones. */
   const posted: Array<{ path: string; body: string }> = [];
@@ -72,7 +74,7 @@ export const openView = async (
       post: async (path, body) => { posted.push({ path, body }); await writing.wait; return writing.reply; },
       onChange: draw,
     }),
-    drafts: createDrafts(() => undefined),
+    drafts: createDrafts((dirty) => { unsaved = dirty; }),
     get: (path, query = {}) => new Promise<Reply>((resolve) => {
       asked.push({ path, query });
       const send = (body: object | null) => resolve(body ? { status: 200, body: JSON.stringify(body) } : { status: 500, body: '' });
@@ -114,6 +116,7 @@ export const openView = async (
     },
     root,
     posted,
+    unsaved: () => unsaved,
     writing,
     byFocus,
     byClass,

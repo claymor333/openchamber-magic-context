@@ -77,6 +77,8 @@ export const createConfigEditing = ({ page, changed, find }: {
   /** The paths that the user changed or added, by file. Their texts are in the drafts. */
   const touched = new Map<string, Map<string, string[]>>();
   const messages = new Map<string, string>();
+  /** By file: the draft keys of the add fields that the page has drawn. */
+  const addTexts = new Map<string, Set<string>>();
   /** By file: the tasks with a custom schedule chosen, and the schedules that a switch turned off. */
   const customSchedules = new Map<string, Set<string>>();
   const schedulesBefore = new Map<string, Map<string, string>>();
@@ -95,6 +97,10 @@ export const createConfigEditing = ({ page, changed, find }: {
   const draft = (path: string[]): string | undefined => page.drafts.get(draftKey(path));
   const paths = (): Map<string, string[]> => touched.get(fileName()) ?? touched.set(fileName(), new Map()).get(fileName())!;
   const data = (): Settings | null => settings.data;
+  const addKeys = (): Set<string> => addTexts.get(fileName()) ?? addTexts.set(fileName(), new Set()).get(fileName())!;
+  /** Whether a text of the file is unsaved, also one that Save would not send. */
+  const unsaved = (): boolean => [...paths().values()].some((path) => draft(path) !== undefined)
+    || [...addKeys()].some((key) => page.drafts.get(key) !== undefined);
 
   const entryIn = (list: Settings['values'], path: string[]) => list.find((entry) => JSON.stringify(entry.path) === JSON.stringify(path));
   const own = (path: string[]) => entryIn(data()?.values ?? [], path);
@@ -260,7 +266,7 @@ export const createConfigEditing = ({ page, changed, find }: {
   }, planned());
 
   /** Whether the file can be changed at all: what was read allows it. */
-  const open = (): boolean => !!data() && !data()!.blocked && (page.editing.allowed() || changes().length > 0);
+  const open = (): boolean => !!data() && !data()!.blocked && (page.editing.allowed() || unsaved());
   const locked = (field: Field): boolean => !!data()!.dreamer.oldKeys && field.path[0] === 'dreamer' && field.path[1] === 'tasks'
     // The user's old switch can be removed only from the user file.
     || data()!.dreamer.legacyOff === 'user' && field.rule.key === 'dreamer.disable';
@@ -351,6 +357,7 @@ export const createConfigEditing = ({ page, changed, find }: {
   const discard = (): void => {
     if (writing) return;
     forget([...paths().values()].map((path) => ({ key: draftKey(path) })));
+    for (const key of addKeys()) page.drafts.clear(key);
     messages.delete(fileName());
     page.render();
   };
@@ -478,6 +485,16 @@ export const createConfigEditing = ({ page, changed, find }: {
     return append(node('div', `config-control config-edited${width}`), element, variants, pick, remove, note);
   };
 
+  /** An add field shows the text that is kept for it, so that it is empty once the text is given up. */
+  const keptText = (element: HTMLInputElement, key: string): void => {
+    addKeys().add(key);
+    element.value = page.drafts.get(key) ?? '';
+    updates.push(() => {
+      const text = page.drafts.get(key) ?? '';
+      if (element.value !== text) element.value = text;
+    });
+  };
+
   /** A text field for a text that is kept until it is added to the file's texts. */
   const freeField = (focusName: string, key: string, label: string): HTMLInputElement => {
     const element = node('input', 'config-edit') as HTMLInputElement;
@@ -485,7 +502,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     element.setAttribute('aria-label', label);
     element.setAttribute('placeholder', label);
     element.setAttribute('spellcheck', 'false');
-    element.value = page.drafts.get(key) ?? '';
+    keptText(element, key);
     element.addEventListener('input', () => {
       if (element.value === '') page.drafts.clear(key);
       else page.drafts.set(key, element.value);
@@ -605,7 +622,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       element.setAttribute('aria-label', `${setting}: ${label}`);
       element.setAttribute('placeholder', name === 'model' ? words.configSelectModel : label);
       element.setAttribute('spellcheck', 'false');
-      element.value = page.drafts.get(textKey(name)) ?? '';
+      keptText(element, textKey(name));
       element.addEventListener('input', () => {
         if (element.value === '') page.drafts.clear(textKey(name));
         else page.drafts.set(textKey(name), element.value);
@@ -777,7 +794,7 @@ export const createConfigEditing = ({ page, changed, find }: {
         ].filter((text): text is string => text !== null).map(say));
         actions.hidden = !open();
         setAttribute(saveButton, 'aria-disabled', !writable() || !list.length || list.some((entry) => entry.bad) || !!missing.length);
-        setAttribute(discardButton, 'aria-disabled', writing || !list.length && !added().length);
+        setAttribute(discardButton, 'aria-disabled', writing || !unsaved());
         saveButton.textContent = list.length ? `● ${words.configSaveChanges}` : words.configSaved;
         const said = messages.get(fileName()) ?? '';
         status.textContent = said;
