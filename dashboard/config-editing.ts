@@ -650,10 +650,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       const list = [...rows];
       const has = (key: string) => list.some((row) => row.key === key || row.key.startsWith(`${key}.`));
       const more = (key: string) => list.push({ key, group: 'advanced', show: 'unset', value: null, about: null });
-      for (const rule of data()!.permitted) {
-        const listed = rule.group !== 'general' || rule.map !== 'map';
-        if (listed && !has(rule.key)) more(rule.key);
-      }
+      for (const rule of data()!.permitted) if (!has(rule.key)) more(rule.key);
       for (const path of added()) if (!list.some((row) => row.key === path.join('.'))) more(path.join('.'));
       // A setting with a value for each model has a field for its default also where the file sets
       // none, as in the dashboard. A setting that takes values for single models only has no other.

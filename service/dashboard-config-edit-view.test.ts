@@ -595,6 +595,15 @@ describe('config editing: the project form, and leaving', () => {
     assert.equal((await view.changes())!.length, 1);
   });
 
+  test('offers the token threshold, which takes values for single models only, also where the project sets none', async () => {
+    const view = await project({ permitted: [...PERMITTED, rule('execute_threshold_tokens', 'number', { min: 5_000, max: 2_000_000, map: 'map' })] });
+    await view.go('context');
+    assert.equal(view.input('execute_threshold_tokens'), undefined);
+    assert.ok(view.anywhere('config-add:execute_threshold_tokens'));
+    await view.type('config-input:execute_threshold_tokens.default', '90000');
+    assert.deepEqual(await view.changes(), [{ path: ['execute_threshold_tokens', 'default'], value: 90_000 }]);
+  });
+
   test('sends the project and keeps its texts apart from the user file', async () => {
     const view = await project();
     await view.type('config-input:toast_duration_ms', '7000');
