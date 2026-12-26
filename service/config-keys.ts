@@ -108,7 +108,9 @@ const hasToken = (value: string): boolean => value.includes('{env:') || value.in
 const plainName = (value: string): boolean =>
   value.length > 0 && value.length <= MAX_NAME && !/[\s\p{C}]/u.test(value) && !value.includes('://') && !hasToken(value);
 
-const modelName = (value: unknown): boolean => typeof value === 'string' && plainName(value) && /^[^/{}]+\/[^{}]*[^/{}]$/.test(value);
+// A leading dash would read as an option where a name is passed to a command.
+const modelName = (value: unknown): boolean => typeof value === 'string' && plainName(value) && !value.startsWith('-')
+  && /^[^/{}]+\/[^{}]*[^/{}]$/.test(value);
 
 /** `default`, a model ID, `provider/model`, or `provider/*`. */
 const mapKey = (value: string): boolean => plainName(value) && !PROTOTYPE_KEYS.has(value);

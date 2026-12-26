@@ -140,13 +140,16 @@ describe('permitted config keys', () => {
       assert.equal(accepts('historian.opencode.model', value), true, value);
     }
     for (const value of ['', 'claude', '/model', 'provider/', 'a /b', 'a/b c', 'https://host.invalid/v1', 'a/{env:KEY}', '{file:~/x}/b',
-      `p/${'m'.repeat(199)}`, 'a/b\n', { model: 'a/b' }, 5]) {
+      `p/${'m'.repeat(199)}`, 'a/b\n', { model: 'a/b' }, 5, '-a/b', '--config=x/y']) {
       assert.equal(accepts('dreamer.pi.tasks.verify.model', value), false, String(value));
     }
     assert.equal(accepts('historian.omp.fallback_models', []), true);
     assert.equal(accepts('historian.omp.fallback_models', ['a/b', 'c/d']), true);
     assert.equal(accepts('historian.omp.fallback_models', 'a/b'), false);
     assert.equal(accepts('historian.omp.fallback_models', ['a/b', '{env:X}']), false);
+    assert.equal(accepts('historian.omp.fallback_models', ['a/b', '-c/d']), false);
+    // A dash is refused only at the start.
+    assert.equal(accepts('historian.opencode.model', 'a-b/-c-'), true);
     assert.equal(accepts('historian.omp.fallback_models', Array.from({ length: 21 }, () => 'a/b')), false);
     assert.equal(accepts('dreamer.opencode.variant', 'high'), true);
     assert.equal(accepts('dreamer.opencode.variant', '{env:V}'), false);
