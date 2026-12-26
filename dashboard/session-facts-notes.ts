@@ -6,6 +6,7 @@ import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
 import { age } from './age.js';
 import { append, button, fill, node } from './dom.js';
+import { unsavedNotice } from './editing.js';
 import { createEntryWrites, type EditorLabels } from './entry-writes.js';
 import { createPaged, type Paged } from './paged.js';
 import { emptyState, waiting, type SessionPartFactory } from './session-part.js';
@@ -176,7 +177,12 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
       const project = entries.length
         ? [node('h3', 'category-header', fill(t.notesSmart, { count: entries.length })), ...cutNotes(smart, locale), ...entries.map((entry) => smartCard(entry, locale))]
         : !smart.data && smart.failure && !before ? waiting(smart, locale)! : [];
-      return [...orphans(locale), ...session, ...project];
+      // The open field of a session note stands in its card, and without the notes there is none.
+      const kept = !own.data && own.failure && writes.unsaved(keys) ? [unsavedNotice(locale, 'part:notes', () => {
+        writes.discard(keys);
+        page.render();
+      })] : [];
+      return [...orphans(locale), ...session, ...kept, ...project];
     },
     leave: () => {
       writes.leave(keys);

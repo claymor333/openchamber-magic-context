@@ -16,13 +16,14 @@ const open = async ({ editing = true, unread = false } = {}) => {
   let failures = unread ? 1 : 0;
   const state = {
     editing,
+    fail: false,
     notes: [note(5), note(6, { cut: true, editable: false })] as object[],
     smart: [note(7, { type: 'smart', status: 'ready', content: 'Watch it', surfaceCondition: 'the release is out' })] as object[],
   };
   const answers: Answers = {
     '/dashboard/editing': () => failures-- > 0 ? null : { ...envelope, editing: state.editing, copies: 0 },
     '/dashboard/sessions/detail': () => detail({ noteCount: state.notes.length, smartNoteCount: state.smart.length }),
-    '/dashboard/sessions/notes': (query) => ({ ...envelope, offset: 0, hasMore: false, truncated: false, notes: query.smart === '1' ? state.smart : state.notes }),
+    '/dashboard/sessions/notes': (query) => state.fail ? null : ({ ...envelope, offset: 0, hasMore: false, truncated: false, notes: query.smart === '1' ? state.smart : state.notes }),
   };
   const view = await openSession(answers);
   view.asked();
@@ -240,5 +241,53 @@ describe('the confirmations of a note', () => {
     await view.click('close:note:ses_one:5');
     assert.equal(view.text().includes(copy.en.write_changed), false);
     assert.equal(view.byClass('mc-orphan').length, 0);
+  });
+});
+
+describe('unsaved note text where the notes cannot be read', () => {
+  const kept = /changes here that you did not save/i;
+  const comeBack = async (view: Awaited<ReturnType<typeof open>>) => {
+    await view.click('session-back');
+    await view.click(`session:${row.id}`);
+    await view.click('part:notes');
+  };
+
+  test('is said, with Discard changes, and is there again once they are read', async () => {
+    const view = await open();
+    await view.click('edit:note:ses_one:5');
+    view.type('note:ses_one:5', 'typed');
+    view.state.fail = true;
+    await comeBack(view);
+    assert.equal(view.unsaved(), true);
+    assert.equal(view.byTag('textarea').length, 0);
+    assert.match(view.text(), kept);
+    view.state.fail = false;
+    await comeBack(view);
+    assert.equal(view.byFocus('text:note:ses_one:5')!.value, 'typed');
+    assert.doesNotMatch(view.text(), kept);
+  });
+
+  test('is given up with Discard changes, and the focus moves to the Notes tab', async () => {
+    const view = await open();
+    (document.body as unknown as FakeElement).append(view.view.element as unknown as FakeElement);
+    await view.click('edit:note:ses_one:5');
+    view.type('note:ses_one:5', 'typed');
+    view.state.fail = true;
+    await comeBack(view);
+    view.byFocus('unsaved-discard')!.focus();
+    await view.click('unsaved-discard');
+    assert.equal(view.unsaved(), false);
+    assert.doesNotMatch(view.text(), kept);
+    assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'part:notes');
+    view.state.fail = false;
+    await comeBack(view);
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('says nothing without unsaved text', async () => {
+    const view = await open();
+    view.state.fail = true;
+    await comeBack(view);
+    assert.doesNotMatch(view.text(), kept);
   });
 });
