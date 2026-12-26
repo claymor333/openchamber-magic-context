@@ -54,6 +54,15 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
     page.drafts.clear(key);
   };
 
+  /** Closes the field of an entry and draws. Focus that was in the field goes to its Edit button. */
+  const closeEditor = (key: string): void => {
+    const focused = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus');
+    const inside = [`text:${key}`, `save:${key}`, `cancel:${key}`].includes(focused ?? '');
+    close(key);
+    page.render();
+    if (inside) document.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(`edit:${key}`)}"]`)?.focus({ preventScroll: true });
+  };
+
   /** Sends one write for an entry. A second click while it runs sends nothing. */
   const send = async (key: string, name: string, body: object): Promise<void> => {
     if (state.busy.has(key)) return;
@@ -64,8 +73,8 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
     // The entry stays as it is on screen until it was read again.
     await reread();
     state.busy.delete(key);
-    if (result.kind === 'done') close(key);
-    else state.outcomes.set(key, result);
+    if (result.kind === 'done') return closeEditor(key);
+    state.outcomes.set(key, result);
     page.render();
   };
 
@@ -147,9 +156,7 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
         void send(key, write.name, write.body);
       }));
       const cancel = markBusy(key, button('btn sm', t().dialogCancel, `cancel:${key}`, () => {
-        if (state.busy.has(key)) return;
-        close(key);
-        page.render();
+        if (!state.busy.has(key)) closeEditor(key);
       }));
       const effect = entry ? node('p', 'mc-hint', labels.effect) : null;
       const actions = append(node('div', 'mc-write-actions'), saveButton, cancel, effect, alert(messageText(key, labels.empty, page.locale())));

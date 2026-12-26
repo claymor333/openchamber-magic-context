@@ -127,6 +127,17 @@ describe('editing a note', () => {
     assert.ok(view.byFocus('edit:note:ses_one:5'));
   });
 
+  test('puts the focus on Edit after Save and Cancel', async () => {
+    const view = await open();
+    document.body.append(view.root() as unknown as HTMLElement);
+    for (const control of ['save', 'cancel']) {
+      await view.click('edit:note:ses_one:5');
+      view.byFocus(`${control}:note:ses_one:5`)!.focus();
+      await view.click(`${control}:note:ses_one:5`);
+      assert.equal(document.activeElement as unknown as FakeElement, view.byFocus('edit:note:ses_one:5'), control);
+    }
+  });
+
   test('sends nothing for an empty text', async () => {
     const view = await open();
     await view.click('edit:note:ses_one:5');

@@ -47,9 +47,9 @@ describe('directive controls', () => {
   test('stand on each card as in the dashboard', async () => {
     const view = await open();
     assert.deepEqual(view.buttons(), [
-      'edit:directive:1', 'dismiss:1', 'delete:directive:1',
-      'edit:directive:2', 'restore:2', 'delete:directive:2',
-      'edit:directive:3', 'dismiss:3', 'delete:directive:3',
+      'edit:directive:1', 'status:1', 'delete:directive:1',
+      'edit:directive:2', 'status:2', 'delete:directive:2',
+      'edit:directive:3', 'status:3', 'delete:directive:3',
       'promote:21', 'delete:candidate:21',
     ]);
     assert.equal(view.byFocus('edit:directive:3')!.getAttribute('aria-disabled'), 'true', 'a hidden text cannot be edited');
@@ -214,10 +214,38 @@ describe('editing a directive', () => {
     // A refusal whose entry is dismissed elsewhere stays in sight under Active.
     view.writing.reply = { status: 409, body: '{"error":"changed"}' };
     view.state.memories = [memory(1, { status: 'dismissed', version: 'v1b' })];
-    await view.click('dismiss:1');
-    await view.click('dismiss:1');
+    await view.click('status:1');
+    await view.click('status:1');
     assert.ok(view.byFocus('edit:directive:1'));
     assert.ok(view.text().includes(copy.en.write_changed));
+  });
+
+  test('puts the focus on Edit after Save and Cancel, when it was in the editor', async () => {
+    const view = await open();
+    document.body.append(view.view.element);
+    const focused = () => document.activeElement as unknown as FakeElement;
+    for (const control of ['save:directive:1', 'cancel:directive:1', 'text:directive:1']) {
+      await view.click('edit:directive:1');
+      view.byFocus(control)!.focus();
+      await view.click(control === 'text:directive:1' ? 'save:directive:1' : control);
+      assert.equal(focused(), view.byFocus('edit:directive:1'), control);
+    }
+    await view.click('edit:directive:1');
+    view.byFocus('edit:directive:3')!.focus();
+    await view.click('save:directive:1');
+    assert.equal(focused().getAttribute('data-focus'), 'edit:directive:3', 'the focus was elsewhere');
+  });
+
+  test('keeps the focus on the button that dismisses and restores', async () => {
+    const view = await open();
+    document.body.append(view.view.element);
+    view.state.memories = [memory(1)];
+    view.byFocus('status:1')?.focus();
+    await view.click('status:1');
+    view.state.memories = [memory(1, { status: 'dismissed', version: 'v1b' })];
+    await view.click('status:1');
+    assert.equal((document.activeElement as unknown as FakeElement), view.byFocus('status:1'));
+    assert.equal(view.byFocus('status:1')!.textContent, copy.en.directiveRestore);
   });
 
   test('keeps an open text while the view is left and drawn again, and Cancel writes nothing', async () => {
@@ -236,8 +264,8 @@ describe('editing a directive', () => {
 describe('the confirmations of a directive', () => {
   test('ask for a second click to dismiss, restore and promote, and say what follows', async () => {
     for (const [key, name, body, effect] of [
-      ['dismiss:1', 'directive-dismiss', { id: 1, version: 'v1' }, copy.en.directiveDismissEffect],
-      ['restore:2', 'directive-restore', { id: 2, version: 'v2' }, copy.en.directiveRestoreEffect],
+      ['status:1', 'directive-dismiss', { id: 1, version: 'v1' }, copy.en.directiveDismissEffect],
+      ['status:2', 'directive-restore', { id: 2, version: 'v2' }, copy.en.directiveRestoreEffect],
       ['promote:21', 'candidate-promote', { id: 21, version: 'c21' }, copy.en.candidatePromoteEffect],
     ] as const) {
       const view = await open();
@@ -255,9 +283,9 @@ describe('the confirmations of a directive', () => {
     const view = await open();
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
-      view.byFocus('dismiss:1')!.emit('click');
+      view.byFocus('status:1')!.emit('click');
       mock.timers.tick(3_000);
-      assert.equal(view.byFocus('dismiss:1')!.textContent, copy.en.directiveDismiss);
+      assert.equal(view.byFocus('status:1')!.textContent, copy.en.directiveDismiss);
       assert.equal(view.text().includes(copy.en.directiveDismissEffect), false);
     } finally {
       mock.timers.reset();

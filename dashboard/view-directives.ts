@@ -54,9 +54,9 @@ const memoryControls = (memory: Memory, version: string, { writes }: DirectiveEd
     edit.setAttribute('title', t['write_text-not-editable']);
   } else if (writes.busy(key)) edit.setAttribute('aria-disabled', 'true');
   const status = memory.status === 'active'
-    ? writes.twice(key, { className: 'btn sm', label: t.directiveDismiss, focusKey: `dismiss:${memory.id}`, hint: t.directiveDismissEffect, name: 'directive-dismiss', body })
+    ? writes.twice(key, { className: 'btn sm', label: t.directiveDismiss, focusKey: `status:${memory.id}`, hint: t.directiveDismissEffect, name: 'directive-dismiss', body })
     : memory.status === 'dismissed'
-      ? writes.twice(key, { className: 'btn sm', label: t.directiveRestore, focusKey: `restore:${memory.id}`, hint: t.directiveRestoreEffect, name: 'directive-restore', body })
+      ? writes.twice(key, { className: 'btn sm', label: t.directiveRestore, focusKey: `status:${memory.id}`, hint: t.directiveRestoreEffect, name: 'directive-restore', body })
       : [];
   const remove = writes.ask(key, {
     className: 'btn sm danger', label: t.directiveDelete, focusKey: `delete:${key}`, title: fill(t.directiveDeleteTitle, { id: memory.id }),
