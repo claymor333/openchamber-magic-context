@@ -382,8 +382,14 @@ describe('config writer: a file that someone else changes', () => {
     const first = await token(at.target);
     assert.equal(first, await token(at.target));
     assert.notEqual(first, await token(other.target));
+    // Neither a plain hash of the bytes, nor one of where the file is and its bytes, in the form of the token.
+    const location = JSON.stringify([at.file, await fs.realpath(at.file), true]);
     for (const algorithm of ['sha256', 'sha1', 'md5']) {
-      assert.equal(first.includes(createHash(algorithm).update('{"enabled": true}\n').digest('hex')), false);
+      for (const parts of [[await read(at.file)], [location, await read(at.file)]]) {
+        const hash = createHash(algorithm);
+        for (const part of parts) hash.update(part);
+        assert.equal(first.includes(hash.digest('base64url')), false);
+      }
     }
   });
 });
