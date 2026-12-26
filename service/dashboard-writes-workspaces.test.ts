@@ -240,6 +240,20 @@ describe('workspace-save (W3)', () => {
     assert.equal(member(store.rows(), DELTA)!.display_name, 'plain');
   });
 
+  test('refuses a token from before only the categories or only the members changed', async () => {
+    for (const [sql, ...values] of [
+      ['UPDATE workspaces SET share_categories = ? WHERE id = 1', '["NAMING"]'],
+      ['DELETE FROM workspace_members WHERE workspace_id = 1 AND project_path = ?', BETA],
+      ['INSERT INTO workspace_members (workspace_id, project_path, display_name, display_path, added_at) VALUES (1, ?, ?, ?, 8)', DELTA, 'late', '/late'],
+    ] as const) {
+      const { store, write } = await setup();
+      const version = await store.version(1);
+      store.change((database) => database.prepare(sql).run(...values));
+      await refused(store, 409, 'changed', () => write('workspace-save', { id: 1, version, name: 'crew' }));
+      await refused(store, 409, 'changed', () => write('workspace-delete', { id: 1, version }));
+    }
+  });
+
   test('refuses to save over a name that the page did not get whole', async () => {
     const { store, save } = await setup();
     store.change((database) => {
@@ -313,6 +327,20 @@ describe('workspace-move (P1, the menu on a project card)', () => {
     for (const identity of [store.HOME_PROJECT, LINKED, DELTA, `git:${'9'.repeat(40)}`]) {
       const body = await move(store, identity, 2);
       await refused(store, 409, 'not-allowed', () => write('workspace-move', body));
+    }
+  });
+
+  test('refuses a target that has 200 members, and fills it up to 200', async () => {
+    for (const [others, full] of [[199, true], [198, false]] as const) {
+      const { store, write } = await setup();
+      store.change((database) => {
+        for (let at = 0; at < others; at += 1) {
+          insert(database, 'workspace_members', { workspace_id: 2, project_path: `dir:extra${at}`, display_name: `extra ${at}`, display_path: '/x', added_at: 9 });
+        }
+      });
+      const body = await move(store, ALPHA, 2, 1);
+      if (full) await refused(store, 409, 'not-allowed', () => write('workspace-move', body));
+      else assert.deepEqual(await write('workspace-move', body), DONE);
     }
   });
 
