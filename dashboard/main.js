@@ -608,7 +608,7 @@ ${e.id}`:e.id),n("span","cache-chart-steps",a.counted(t.length,o.stepOne,o.stepC
 .mc-config .toggle-slider.on, .mc-config .config-keys-toggle[aria-pressed="true"] .toggle-slider { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .mc-config .toggle-slider.on::before, .mc-config .config-keys-toggle[aria-pressed="true"] .toggle-slider::before { transform: translateX(14px); background: var(--accent); }
 .mc-config .config-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
-.mc-config .config-section-index { display: flex; gap: 2px; overflow-x: auto; }
+.mc-config .config-section-index { display: flex; gap: 2px; overflow-x: auto; padding: 4px; }
 .mc-config .config-index-eyebrow, .mc-config .config-section-index p { display: none; }
 .mc-config .config-section-item { display: flex; flex-shrink: 0; gap: 10px; align-items: baseline; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: transparent; font-family: var(--sans-font); font-size: 12px; text-align: left; color: var(--text-secondary); cursor: pointer; }
 .mc-config .config-section-number { font: 10px var(--mono-font); opacity: 0.7; }
