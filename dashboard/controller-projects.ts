@@ -15,6 +15,7 @@ export const projectsView: ViewFactory = (page) => {
   const search = node('input', 'mc-input') as HTMLInputElement;
   search.type = 'search';
   search.setAttribute('data-focus', 'project-search');
+  search.setAttribute('data-live', '');
   const messages = node('div');
   const results = node('div', 'mc-view');
   const resource = createResource(() => page.get('/dashboard/projects'), (body) => parseDto(projectsSchema, body), () => page.render());

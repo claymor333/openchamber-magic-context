@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
 import { openPage } from './dashboard-page-harness.js';
+import { card } from './dashboard-session-harness.js';
 import type { FakeElement } from './fake-dom.js';
 
 const envelope = { schemaVersion: 1, observedAt: '2026-01-01T00:00:00.000Z', state: 'ready' };
@@ -75,6 +76,22 @@ describe('a drawing while the user is in a text field', () => {
     search.value = 'nothing like it';
     search.emit('input');
     assert.doesNotMatch(page.text(), /alpha entry/);
+  });
+
+  // Its results follow what is typed by themselves; what a read brings must not wait either.
+  test('does not wait in the project search, also for what a read brings', async () => {
+    page = await openPage();
+    page.answers['/dashboard/projects'] = { ...envelope, cards: [card], truncated: false };
+    await page.start();
+    await page.open('projects');
+    const search = page.find('project-search');
+    search.focus();
+    (page.document.listener('compositionstart') as (event: object) => void)({ target: search });
+    page.answers['/dashboard/projects'] = { ...envelope, cards: [{ ...card, name: 'renamed elsewhere' }], truncated: false };
+    await page.visible(false);
+    await page.visible(true);
+    assert.match(page.text(), /renamed elsewhere/);
+    assert.equal(focused(), search);
   });
 
   test('does not wait for an input method whose field no longer has the focus', async () => {
