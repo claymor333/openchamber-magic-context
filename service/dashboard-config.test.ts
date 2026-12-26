@@ -179,6 +179,21 @@ describe('config view', () => {
     }
   });
 
+  test('lists the token threshold, which takes values for single models only, one time', async () => {
+    const { paths, userFile } = await seed();
+    const cases: Array<[string, string[]]> = [
+      ['{}', ['execute_threshold_tokens']],
+      ['{ "execute_threshold_tokens": {} }', ['execute_threshold_tokens']],
+      ['{ "execute_threshold_tokens": { "default": 90000 } }', ['execute_threshold_tokens.default']],
+      ['{ "execute_threshold_tokens": { "a/b": 90000 } }', ['execute_threshold_tokens.a/b', 'execute_threshold_tokens.default']],
+    ];
+    for (const [text, keys] of cases) {
+      await fs.writeFile(userFile, text);
+      const { user } = await readUserConfig(paths);
+      assert.deepEqual(user.rows.map((row) => row.key).filter((key) => key.startsWith('execute_threshold_tokens')), keys, text);
+    }
+  });
+
   test('reports a missing, linked, or broken user file and keeps the project list', async () => {
     const { paths, userFile } = await seed();
     const elsewhere = `${userFile}.real`;

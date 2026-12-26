@@ -159,8 +159,9 @@ describe('config sections of dashboard v0.21.7', () => {
     assert.deepEqual(withClass(view, 'config-section-item').map((item) => item.text), ['01 General', '02 Context window', '03 History',
       '04 Memory & search', '05 Background models', '06 Dreamer schedule', '07 Prompt surface', '08 Smart notes', '09 Advanced', '10 Other settings']);
     assert.deepEqual(sections.General, ['enabled', 'allow_home_project', 'language', 'toast_duration_ms']);
+    // The token threshold has one row, though Magic Context also names its default as a setting.
     assert.deepEqual(sections['Context window'], ['cache_ttl', 'execute_threshold_percentage', 'execute_threshold_tokens',
-      'execute_threshold_tokens.default', 'output_reserve', 'keep_reasoning_tokens', 'protected_tokens', 'compaction.enabled', 'protected_tools']);
+      'output_reserve', 'keep_reasoning_tokens', 'protected_tokens', 'compaction.enabled', 'protected_tools']);
     assert.deepEqual(sections.History, ['history_budget_percentage', 'historian_timeout_ms', 'commit_cluster_trigger.enabled',
       'commit_cluster_trigger.min_clusters', 'temporal_awareness', 'caveman_text_compression.enabled']);
     assert.deepEqual(sections['Memory & search'], ['mural.enabled', 'memory.enabled', 'memory.injection_budget_tokens', 'memory.auto_promote',

@@ -121,6 +121,9 @@ const rowsOf = (config: Record<string, unknown>, defaults: boolean): { rows: Con
     const own = found.filter((entry) => entry.anchor === key);
     rows.push(...own.map(({ row }) => ({ ...row, about: row.key === key ? about : null })));
     if (!defaults || own.length || found.some((entry) => entry.anchor?.startsWith(`${key}.`))) continue;
+    // The default of an open setting is that setting: one row without a value says so.
+    const parent = key.endsWith('.default') ? key.slice(0, -'.default'.length) : '';
+    if (CONFIG_SETTINGS[parent]?.open && rows.some((row) => row.key === parent)) continue;
     rows.push('fallback' in setting
       ? { key, group: groupOf(key), show: 'default', value: format(setting.fallback), about }
       : { key, group: groupOf(key), show: 'unset', value: null, about });
