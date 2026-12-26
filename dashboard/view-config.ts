@@ -12,7 +12,7 @@ const STATE_TEXT: Record<Exclude<ConfigFileState, 'ready'>, keyof Copy> = {
 };
 
 /** What the user chose on this page. It stays when the file is drawn again. */
-export type ConfigPageState = { section: string; keys: boolean; harness?: string; task?: string; taskHarness?: string };
+export type ConfigPageState = { section: string; keys: boolean; harness?: string; task?: string; taskHarness?: string; overrides?: boolean };
 
 const humanize = (name: string): string => {
   const words = name.replace(/[_-]+/g, ' ');
@@ -201,6 +201,50 @@ const scheduleRows = (
     ...each(rows.filter((row) => TASK_KEY.test(row.key) && !table.used.has(row.key)))];
 };
 
+/** The model of a row that is the value of one model only, else null. */
+const singleModel = (key: string): string | null => {
+  const base = PER_MODEL.find((name) => key.startsWith(`${name}.`));
+  const model = base ? key.slice(base.length + 1) : 'default';
+  return model === 'default' ? null : model;
+};
+
+/**
+ * The rows of a section. While the page writes, the values of single models and the fields that add
+ * one stand in one closed line, as in the dashboard.
+ */
+const sectionRows = (
+  rows: ConfigRow[], t: Copy, openUrl: (url: string) => void, form: ConfigForm | null, ui: ConfigPageState,
+): HTMLElement[] => {
+  const shown: HTMLElement[] = [];
+  const inside: HTMLElement[] = [];
+  const singles: string[] = [];
+  const settings: string[] = [];
+  /** Where the line goes: after the last setting that takes values for single models. */
+  let after = 0;
+  rows.forEach((row, index) => {
+    const element = field(row, t, openUrl, form);
+    const add = form?.add(row, rows[index + 1]) ?? null;
+    const single = form && singleModel(row.key) !== null;
+    (single ? inside : shown).push(element);
+    if (single) singles.push(row.key);
+    if (add) inside.push(add);
+    const base = PER_MODEL.find((name) => row.key === name || row.key.startsWith(`${name}.`));
+    if (base) {
+      after = shown.length;
+      if (add) settings.push(base);
+    }
+  });
+  if (!form || !inside.length) return shown;
+  const line = node('details', 'config-overrides') as HTMLDetailsElement;
+  const models = new Set(singles.map(singleModel)).size;
+  line.open = !!ui.overrides;
+  line.addEventListener('toggle', () => { ui.overrides = line.open; });
+  append(line, append(node('summary', '', t.configOverrides),
+    node('span', 'config-inherited', fill(t.configOverridesCount, { count: models }))), ...inside);
+  form.line(line, singles, settings);
+  return [...shown.slice(0, after), line, ...shown.slice(after)];
+};
+
 /** The settings of one file in the sections of the dashboard, with the index at the side. */
 export const renderConfigFile = (
   file: ConfigFileView,
@@ -256,7 +300,7 @@ export const renderConfigFile = (
     const panel = append(node('section', 'config-section-panel'), node('h2', '', name),
       ...section === 'models' && form ? agentCards(rows, t, openUrl, form, ui, scope)
         : section === 'schedule' && form ? scheduleRows(rows, t, openUrl, form, ui)
-          : rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]));
+          : sectionRows(rows, t, openUrl, form, ui));
     panel.setAttribute('aria-label', name);
     const item = button('config-section-item', '', `config-section-${section}`, () => show(section));
     append(item, node('span', 'config-section-number', String(at + 1).padStart(2, '0')), node('span', '', name));

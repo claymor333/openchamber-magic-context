@@ -53,6 +53,9 @@ export const configEditStyles = `
 .mc-config .config-editing .config-task-param > .config-edit { flex: none; }
 .mc-config .config-editing .config-task-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mc-config .config-editing .config-inherited.invalid { color: var(--red); }
+.mc-config .config-editing .config-overrides { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.mc-config .config-editing .config-overrides > summary { font-size: 12px; cursor: pointer; }
+.mc-config .config-editing .config-overrides > summary .config-inherited { margin-left: 8px; }
 @container config-section (min-width: 640px) {
   .mc-config .config-editing .config-field { grid-template-columns: minmax(0, 1fr) minmax(320px, 1.3fr); }
 }

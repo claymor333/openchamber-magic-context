@@ -5,7 +5,7 @@ import { settingsSchema, type PermittedSetting, type Settings } from '../dashboa
 import { parseDto, type ConfigRow } from '../dashboard-shared.js';
 import { copy, type Copy } from './copy.js';
 import { modelName, pickButton, validModel, validVariant } from './model-field.js';
-import { needsRestart } from './config-fields.js';
+import { CONFIG_FIELDS, needsRestart } from './config-fields.js';
 import { taskTable, type TaskTableState } from './config-tasks.js';
 import { LANGUAGE_CODES } from './languages.js';
 import { append, button, fill, node } from './dom.js';
@@ -57,6 +57,8 @@ export type ConfigForm = {
   /** The Dreamer schedules as a table, for the rows of the tasks. Null while the file cannot be changed. */
   tasks: (ui: TaskTableState) => { element: HTMLElement; used: Set<string> } | null;
   section: (item: HTMLElement, rows: ConfigRow[]) => void;
+  /** Opens the closed line of the values for single models while it holds unsaved or refused text. */
+  line: (line: HTMLDetailsElement, singles: string[], settings: string[]) => void;
   /** The status and the buttons for the card of the file, and what the user must know before a change. */
   bar: () => { actions: HTMLElement; notes: HTMLElement };
 };
@@ -351,6 +353,28 @@ export const createConfigEditing = ({ page, changed, find }: {
     return fallback === null || typeof fallback === 'object' ? '' : fill(t().configDefaultValue, { value: String(fallback) });
   };
 
+  /** What an empty control means, in the words of the dashboard, with the default that Magic Context takes. */
+  const hint = (field: Field): string => {
+    const words = t();
+    const byDefault = (value: unknown) => fill(words.configDefaultValue, { value: String(value) });
+    if (scheduleTask(field.path)) return words.dreamerCronEmpty;
+    if (above(field.path)) return inherited(field);
+    // A model without its own value takes the default of the setting.
+    if (field.map && field.path.at(-1) !== 'default') {
+      const base: Field = { ...field, path: [...field.rule.key.split('.'), 'default'] };
+      const value = shownValue(base) || above(base.path)?.value;
+      if (value !== undefined && value !== null && value !== '') return byDefault(value);
+    }
+    const { key, type, fallback } = field.rule;
+    if (fallback !== null && typeof fallback !== 'object') return byDefault(fallback);
+    if (type === 'model') return field.path[2] === 'tasks' ? words.modelUse : words.configFallbackChain;
+    if (type === 'variant') return words.configHarnessDefault;
+    // These settings have no default in the schema: these are the values that Magic Context derives.
+    if (key === 'keep_reasoning_tokens') return byDefault(10_000);
+    if (key === 'execute_threshold_tokens') return words.configUnsetPercentage;
+    return key === 'protected_tokens' || key === 'output_reserve' ? words.configDerivedWindow : '';
+  };
+
   const toggle = (row: ConfigRow, field: Field, name: string): HTMLElement => {
     const inverse = row.key === 'dreamer.disable';
     const element = button('config-switch', '', `config-input:${row.key}`, () => {
@@ -397,9 +421,6 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (field.rule.type === 'number') {
       element.setAttribute('inputmode', 'decimal');
     }
-    const words = t();
-    element.setAttribute('placeholder', scheduleTask(field.path) ? words.dreamerCronEmpty
-      : inherited(field) || (field.rule.type === 'model' && field.path[2] === 'tasks' ? words.modelUse : ''));
     element.value = shownValue(field);
     element.addEventListener('input', () => edit(field, element.value));
     const note = node('span', 'config-inherited');
@@ -419,6 +440,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       const removed = draft(field.path) === REMOVE;
       const value = shownValue(field);
       if (element.value !== value) element.value = value;
+      element.setAttribute('placeholder', hint(field));
       // Text that is typed while a write runs would be lost.
       element.readOnly = writing || removed || !page.editing.allowed() || locked(field);
       const bad = !removed && invalid(field.rule, value);
@@ -471,7 +493,7 @@ export const createConfigEditing = ({ page, changed, find }: {
   const choice = (
     row: ConfigRow, field: Field, name: string,
     values: ReadonlyArray<readonly [string, string]> = (field.rule.values ?? []).map((value) => [value, value] as const),
-    none = inherited(field) || '—',
+    none = inherited(field) || t().configHarnessDefault,
   ): HTMLElement => {
     const element = node('select', 'config-edit') as HTMLSelectElement;
     element.setAttribute('data-focus', `config-input:${row.key}`);
@@ -498,6 +520,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     const items = node('div', 'config-list');
     const key = `config-add:${fileName()}:${row.key}:model`;
     const add = freeField(`config-list-add:${row.key}`, key, `${name}: provider/model`);
+    add.setAttribute('placeholder', words.configAddFallback);
     const list = () => JSON.parse(shownValue(field)) as string[];
     const free = () => !writing && page.editing.allowed();
     const include = (model: string) => {
@@ -552,12 +575,13 @@ export const createConfigEditing = ({ page, changed, find }: {
 
   const adder = (rule: PermittedSetting): HTMLElement => {
     const words = t();
+    const setting = CONFIG_FIELDS[rule.key]?.[0] ?? rule.key;
     const textKey = (part: string) => `config-add:${fileName()}:${rule.key}:${part}`;
     const part = (name: 'model' | 'value', label: string) => {
       const element = node('input', 'config-edit') as HTMLInputElement;
       element.setAttribute('data-focus', `config-add-${name}:${rule.key}`);
-      element.setAttribute('aria-label', `${rule.key}: ${label}`);
-      element.setAttribute('placeholder', label);
+      element.setAttribute('aria-label', `${setting}: ${label}`);
+      element.setAttribute('placeholder', name === 'model' ? words.configSelectModel : label);
       element.setAttribute('spellcheck', 'false');
       element.value = page.drafts.get(textKey(name)) ?? '';
       element.addEventListener('input', () => {
@@ -584,10 +608,13 @@ export const createConfigEditing = ({ page, changed, find }: {
       find(`config-input:${field.path.join('.')}`)?.focus({ preventScroll: true });
     });
     updates.push(() => {
+      value.setAttribute('placeholder', hint({ path: [...rule.key.split('.'), ''], rule, map: true }) || words.configValue);
       model.readOnly = value.readOnly = writing || !page.editing.allowed();
       setAttribute(add, 'aria-disabled', writing || !page.editing.allowed() || !ready());
     });
-    return append(node('div', 'config-add'), node('span', 'config-inherited', fill(words.configAddFor, { name: rule.key })), model, value, add);
+    return append(node('div', 'config-add'),
+      append(node('span', 'config-inherited', fill(words.configAddFor, { name: setting })), node('code', 'config-field-key', rule.key)),
+      model, value, add);
   };
 
   /** The entries that the user added and that the file does not have yet. */
@@ -663,6 +690,16 @@ export const createConfigEditing = ({ page, changed, find }: {
       custom: customSchedules.get(fileName()) ?? customSchedules.set(fileName(), new Set()).get(fileName())!,
       before: schedulesBefore.get(fileName()) ?? schedulesBefore.set(fileName(), new Map()).get(fileName())!,
     }, ui) : null,
+    line: (line, singles, settings) => {
+      const text = (key: string) => {
+        const field = fieldOf(key);
+        return !!field && draft(field.path) !== undefined;
+      };
+      const typed = () => singles.some(text)
+        || settings.some((key) => ['model', 'value'].some((part) => page.drafts.get(`config-add:${fileName()}:${key}:${part}`) !== undefined));
+      if (typed()) line.open = true;
+      updates.push(() => { if (typed()) line.open = true; });
+    },
     section: (item, rows) => {
       updates.push(() => {
         const keys = new Set(rows.flatMap((row) => { const field = fieldOf(row.key); return field ? [draftKey(field.path)] : []; }));

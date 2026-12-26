@@ -748,6 +748,91 @@ describe('config editing: a setting that takes values for single models only', (
   });
 });
 
+describe('config editing: the values for single models', () => {
+  const context = async (over: Over = {}) => {
+    const view = await open(over);
+    await view.go('context');
+    return view;
+  };
+  const box = (view: Awaited<ReturnType<typeof context>>) => {
+    const boxes = view.byClass('config-overrides');
+    assert.equal(boxes.length, 1);
+    return boxes[0]! as FakeElement & { open?: boolean };
+  };
+  const inside = (element: FakeElement, focus: string) => element.findAll((child) => child.getAttribute('data-focus') === focus).length;
+
+  test('stand with the add forms in one closed line with the number of models, as in dashboard v0.21.7', async () => {
+    const view = await context();
+    const line = box(view);
+    assert.equal(line.tagName, 'details');
+    assert.equal(line.open ?? false, false);
+    assert.equal(line.find((element) => element.tagName === 'summary')!.text, 'Per-model overrides 1 models');
+    assert.equal(inside(line, 'config-input:cache_ttl.openai/gpt-5.5'), 1);
+    assert.equal(inside(line, 'config-add:cache_ttl'), 1);
+    assert.equal(inside(line, 'config-add:execute_threshold_tokens'), 1);
+    assert.equal(inside(line, 'config-input:cache_ttl.default'), 0);
+    // The raw key of a setting shows only with "Show config keys".
+    const adder = line.find((element) => element.className === 'config-add' && inside(element, 'config-add:cache_ttl') > 0)!;
+    assert.match(adder.text, /Cache TTL: add a value for one model/);
+    assert.doesNotMatch(adder.findAll((element) => element.className !== 'config-field-key').map((element) => element.textContent).join(' '), /cache_ttl/);
+    assert.equal(adder.find((element) => element.className === 'config-field-key')!.textContent, 'cache_ttl');
+  });
+
+  test('open the line for an unsaved value, and keep it open after the page is drawn again', async () => {
+    const view = await context();
+    await view.type('config-input:cache_ttl.openai/gpt-5.5', 'soon');
+    assert.equal(box(view).open, true);
+    await view.click('config-projects');
+    await view.click('config-user');
+    await settle();
+    await view.go('context');
+    assert.equal(box(view).open, true);
+  });
+
+  test('open the line for a text in an add form', async () => {
+    const view = await context();
+    await view.type('config-add-model:cache_ttl', 'openai/gpt-6');
+    assert.equal(box(view).open, true);
+    // The switch draws the page again.
+    await view.go('general');
+    await view.press('config-input:enabled');
+    await view.go('context');
+    assert.equal(box(view).open, true);
+    assert.equal(view.byFocus('config-add-model:cache_ttl')!.value, 'openai/gpt-6');
+  });
+
+  test('keep the line as the user left it when the page is drawn again', async () => {
+    const view = await context();
+    const line = box(view);
+    line.open = true;
+    line.emit('toggle');
+    await view.go('general');
+    await view.press('config-input:enabled');
+    await view.go('context');
+    assert.notEqual(box(view), line);
+    assert.equal(box(view).open, true);
+  });
+
+  test('show what an empty value means, as the dashboard does', async () => {
+    const permitted = [...PERMITTED,
+      rule('keep_reasoning_tokens', 'number', { min: 0, max: 1_000_000, map: 'value_or_map' }),
+      rule('protected_tokens', 'number', { min: 4_000, max: 1_000_000 }),
+      rule('output_reserve', 'number', { min: 0, map: 'value_or_map_with_default' })];
+    const view = await context({ permitted });
+    const hint = (key: string) => view.input(key)!.getAttribute('placeholder');
+    assert.equal(hint('keep_reasoning_tokens'), 'Default: 10000');
+    assert.equal(view.byFocus('config-add-value:execute_threshold_tokens')!.getAttribute('placeholder'), 'Unset: use percentage');
+    assert.equal(hint('protected_tokens'), 'Derived from model window');
+    assert.equal(hint('output_reserve'), 'Derived from model window');
+    assert.equal(view.byFocus('config-add-model:cache_ttl')!.getAttribute('placeholder'), 'Select or type a model ID');
+    // The value of a new entry: without one, the model takes the default of the setting.
+    assert.equal(view.byFocus('config-add-value:cache_ttl')!.getAttribute('placeholder'), 'Default: 5m');
+    // A cleared value of one model takes the default that the file has.
+    await view.type('config-input:cache_ttl.openai/gpt-5.5', '');
+    assert.equal(hint('cache_ttl.openai/gpt-5.5'), 'Default: 5m');
+  });
+});
+
 describe('config editing: the model settings', () => {
   const model = (key: string, type: string, values: string[] | null = null) => ({ ...rule(key, type, { values }), group: 'model' });
   const LEVELS = ['off', 'low', 'high'];
@@ -831,7 +916,19 @@ describe('config editing: the model settings', () => {
 
   test('says that each control of a model is named', async () => {
     const view = await models();
-    assert.match(view.byFocus('config-list-add:historian.opencode.fallback_models')!.getAttribute('placeholder')!, /provider\/model$/);
+    const add = view.byFocus('config-list-add:historian.opencode.fallback_models')!;
+    assert.match(add.getAttribute('aria-label')!, /provider\/model$/);
+    assert.equal(add.getAttribute('placeholder'), '— Add fallback model —');
+  });
+
+  test('show what an empty model setting means, as the dashboard does', async () => {
+    const view = await models({ rows: USER_ROWS, values: USER_VALUES });
+    const hint = (focus: string) => view.byFocus(focus)!.getAttribute('placeholder');
+    assert.equal(hint('config-input:historian.opencode.model'), '— Use fallback chain —');
+    assert.equal(hint('config-input:historian.opencode.variant'), 'Use harness default');
+    await view.press('config-harness-pi');
+    const level = view.byFocus('config-input:dreamer.pi.thinking_level')!;
+    assert.equal(level.children[0]!.textContent, 'Use harness default');
   });
 
   test('a model is typed, or chosen with the picker of the host', async () => {
