@@ -534,9 +534,12 @@ export const createConfigEditing = ({ page, changed, find }: {
     const addButton = button('btn sm', words.configAdd, `config-list-confirm:${row.key}`, () => include(add.value.trim()));
     const pick = harnessOf(field.rule) === 'opencode' ? picker(`config-pick:${row.key}`, () => add.value.trim(), include) : null;
     const note = node('span', 'config-inherited');
+    // What an empty list means: the list of the other file, else the chain of Magic Context.
+    const none = node('span', 'config-inherited model-chain-empty');
     let drawn: string | null = null;
     updates.push(() => {
       const text = shownValue(field);
+      none.textContent = list().length ? '' : above(field.path) ? inherited(field) : words.configBuiltInChain;
       if (text !== drawn) {
         drawn = text;
         items.replaceChildren(...list().map((model, index) => {
@@ -556,7 +559,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       disable(pick, !free());
       for (const item of Array.from(items.children)) disable(item.children[1] as HTMLElement, !free());
     });
-    return append(node('div', 'config-control config-edited config-wide'), items, add, addButton, pick, note);
+    return append(node('div', 'config-control config-edited config-wide'), none, items, add, addButton, pick, note);
   };
 
   /** A setting inside the task table: its control, or what the file has where the page keeps it. */

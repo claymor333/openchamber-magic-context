@@ -945,6 +945,11 @@ describe('config editing: the model settings', () => {
     const hint = (focus: string) => view.byFocus(focus)!.getAttribute('placeholder');
     assert.equal(hint('config-input:historian.opencode.model'), '— Use fallback chain —');
     assert.equal(hint('config-input:historian.opencode.variant'), 'Use harness default');
+    const empty = () => view.byClass('model-chain-empty').map((element) => element.textContent).filter(Boolean);
+    assert.deepEqual(empty(), ['Using built-in fallback chain']);
+    await view.type('config-list-add:historian.opencode.fallback_models', 'a/two');
+    await view.press('config-list-confirm:historian.opencode.fallback_models');
+    assert.deepEqual(empty(), []);
     await view.press('config-harness-pi');
     const level = view.byFocus('config-input:dreamer.pi.thinking_level')!;
     assert.equal(level.children[0]!.textContent, 'Use harness default');
