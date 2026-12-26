@@ -63,6 +63,25 @@ describe('note controls', () => {
   });
 });
 
+describe('the look of the note controls', () => {
+  test('puts them at the end of the line of the number, with a red text for Delete, as in the dashboard', async () => {
+    const view = await open();
+    for (const key of ['delete:note:ses_one:5', 'delete:note:ses_one:7']) {
+      const control = view.byFocus(key)!;
+      assert.equal(control.className, 'btn sm mc-note-delete');
+      const line = control.parent!.parent!;
+      assert.equal(line.className, 'mc-note-foot');
+    }
+    assert.equal(view.byFocus('delete:note:ses_one:5')!.parent!.parent!.children[0]!.className, 'card-meta');
+    assert.ok(view.byFocus('dismiss:7')!.parent!.parent!.children[0]!.className.includes('mcp-note-state'));
+  });
+
+  test('adds nothing to a card while editing is off', async () => {
+    const view = await open({ editing: false });
+    assert.equal(view.byClass('mc-note-foot').length, 0);
+  });
+});
+
 describe('editing a note', () => {
   test('saves the text as typed with the version of the note, then reads the notes and counts again', async () => {
     const view = await open();

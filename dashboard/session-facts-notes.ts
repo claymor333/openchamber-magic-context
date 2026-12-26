@@ -92,12 +92,14 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
   const deleteButton = (key: string, id: number, version: string, locale: Locale): HTMLElement => {
     const t = copy[locale];
     return writes.ask(key, {
-      className: 'btn sm danger', label: t.directiveDelete, focusKey: `delete:${key}`, title: fill(t.noteDeleteTitle, { id }),
+      className: 'btn sm mc-note-delete', label: t.directiveDelete, focusKey: `delete:${key}`, title: fill(t.noteDeleteTitle, { id }),
       lines: [t.noteNoUndo, t.noteNextRead], name: 'note-delete', body: { id, version },
     });
   };
 
-  const actions = (...controls: HTMLElement[]): HTMLElement => append(node('div', 'card-actions'), ...controls);
+  /** As in the dashboard, the buttons stand at the end of the last line of the card. */
+  const foot = (line: HTMLElement, ...controls: HTMLElement[]): HTMLElement =>
+    append(node('div', 'mc-note-foot'), line, append(node('div', 'card-actions'), ...controls));
 
   const ownCard = (entry: Note, locale: Locale): HTMLElement => {
     const key = `${keys}${entry.id}`;
@@ -109,32 +111,31 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
       return append(node('div', 'card'), ...field, meta, row);
     }
     return append(textCard('card', entry.content, entry.cut, locale),
-      meta,
-      page.editing.allowed() && version ? actions(editButton(key, entry, version, locale), deleteButton(key, entry.id, version, locale)) : null,
+      page.editing.allowed() && version ? foot(meta, editButton(key, entry, version, locale), deleteButton(key, entry.id, version, locale)) : meta,
       writes.message(key));
   };
 
-  const smartControls = (key: string, entry: Note, version: string, locale: Locale): HTMLElement => {
+  const smartControls = (line: HTMLElement, key: string, entry: Note, version: string, locale: Locale): HTMLElement[] => {
     const t = copy[locale];
     const [dismiss, hint] = writes.twice(key, {
       className: 'btn sm', label: t.directiveDismiss, focusKey: `dismiss:${entry.id}`, hint: t.noteDismissEffect,
       name: 'note-dismiss', body: { id: entry.id, version },
     });
-    return actions(dismiss!, deleteButton(key, entry.id, version, locale), hint!);
+    return [foot(line, dismiss!, deleteButton(key, entry.id, version, locale)), hint!];
   };
 
   const smartCard = (entry: Note, locale: Locale): HTMLElement => {
     const ready = entry.status === 'ready';
     const key = `${keys}${entry.id}`;
+    const state = append(node('div', 'mcp-row mcp-note-state'),
+      node('span', ready ? 'pill mcp-status ready' : 'pill mcp-status', entry.status),
+      ready && entry.readyReason ? node('span', 'mcp-reason', entry.readyReason) : null);
     return append(node('div', 'card mcp-smart'),
       node('div', 'card-meta', `#${entry.id}`),
       node('div', 'mcp-text', entry.content),
       entry.cut ? node('div', 'card-meta', copy[locale].textCut) : null,
       append(node('div', 'mcp-trigger'), node('span', 'mcp-trigger-label', copy[locale].noteTrigger), node('span', '', entry.surfaceCondition ?? '—')),
-      append(node('div', 'mcp-row mcp-note-state'),
-        node('span', ready ? 'pill mcp-status ready' : 'pill mcp-status', entry.status),
-        ready && entry.readyReason ? node('span', 'mcp-reason', entry.readyReason) : null),
-      page.editing.allowed() && entry.version ? smartControls(key, entry, entry.version, locale) : null,
+      ...page.editing.allowed() && entry.version ? smartControls(state, key, entry, entry.version, locale) : [state],
       writes.message(key));
   };
 
