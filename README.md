@@ -32,7 +32,7 @@ Source state, last observation, freshness, and compatibility capabilities are re
 
 ## Editing
 
-Editing is off until you turn on **Settings → Extensions → Magic Context → Allow editing**. While it is off, the service refuses every change to Magic Context data and settings. Nothing is written without a press for it: a labelled **Save** or **Create** button, a second click on the same control, or, for a large change, a dialog that names it.
+Editing is off until you turn on **Settings → Extensions → Magic Context → Allow editing**. While it is off, the service refuses every change to Magic Context data and settings. Nothing is written without a press for it: a labelled **Save**, **Create**, or **Apply** button, a second click on the same control, or, for a large change, a dialog that names it.
 
 With editing on, the page can:
 
@@ -55,7 +55,7 @@ Only your user can read them. They hold text as it was, so **they can contain se
 
 ### Who else can write
 
-**Without a UI password, any program on the computer, and a page served from `http://localhost` or `https://localhost`, can turn Allow editing on and then change the data.** OpenChamber accepts their requests to the settings and to the extension. A UI password makes each caller sign in. [The full list of callers](docs/features/editing.md#write-routes) has the cases that open it further, such as OpenChamber listening on the network without a password.
+**Without a UI password, any program on the computer, and a page served from `http://localhost` or `https://localhost`, can turn Allow editing on and then change the data.** OpenChamber accepts their requests to the settings and to the extension. A UI password stops callers that have no session. It does not stop a page served from `http://localhost` or `https://localhost` that you open in a browser where you are signed in to OpenChamber at another `localhost` port. [The full list of callers](docs/features/editing.md#write-routes) has the cases that open it further, such as OpenChamber listening on the network without a password.
 
 ## Compatibility and privacy
 

@@ -31,7 +31,7 @@
           "id": "allow-editing",
           "type": "boolean",
           "label": "Allow editing",
-          "description": "Lets the Magic Context page change and delete Magic Context data and settings. The page asks before each change. Off by default.",
+          "description": "Lets the Magic Context page change and delete Magic Context data and settings. Nothing is changed until you press a button for it, such as Save, or confirm it. Off by default.",
           "default": false
         }]
       }],
