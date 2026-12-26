@@ -59,6 +59,7 @@ When no answer comes, or one that says nothing, the page says that the result is
 - A large change opens a dialog that names it. The focus starts on **Cancel** and stays in the dialog; Escape and a tap beside it cancel. A sandboxed frame has no browser dialogs.
 - A small change asks for a second click within 3 seconds.
 - While a save runs, its text field takes no typing.
+- Leaving the view closes a text field that you did not change. A changed text stays open.
 - While a text is not saved, the page tells OpenChamber, which asks before it closes the page. This works while the page stays open: a reload drops the text.
 - A write goes ahead of the reads that wait, and it is not dropped when the user leaves the view.
 - After a write, `reloadFresh` of a resource reads once more when a read that may be older is still open. A list in pages reads its first pages again. If the user left the view meanwhile, the read is dropped and the list is forgotten.

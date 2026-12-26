@@ -89,8 +89,9 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
 
   return {
     busy: (key: string): boolean => state.busy.has(key),
-    /** For a view that is left: an open text stays, a message does not. */
+    /** For a view that is left: a changed text stays; an unchanged one and a message do not. */
     leave: (prefix: string): void => {
+      for (const [key, open] of [...state.open]) if (key.startsWith(prefix) && !state.busy.has(key) && open.text === open.original) close(key);
       for (const key of [...state.outcomes.keys()]) if (key.startsWith(prefix) && !state.open.has(key)) state.outcomes.delete(key);
     },
     isOpen: (key: string): boolean => state.open.has(key),

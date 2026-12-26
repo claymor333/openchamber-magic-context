@@ -117,6 +117,16 @@ describe('editing a note', () => {
     assert.equal(view.byTag('textarea').length, 0);
   });
 
+  test('drops an open text without a change when the session is left', async () => {
+    const view = await open();
+    await view.click('edit:note:ses_one:5');
+    await view.click('session-back');
+    await view.click(`session:${row.id}`);
+    await view.click('part:notes');
+    assert.equal(view.byTag('textarea').length, 0);
+    assert.ok(view.byFocus('edit:note:ses_one:5'));
+  });
+
   test('sends nothing for an empty text', async () => {
     const view = await open();
     await view.click('edit:note:ses_one:5');

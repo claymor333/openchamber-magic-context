@@ -145,6 +145,39 @@ describe('editing a directive', () => {
     assert.equal(view.byFocus('text:directive:1')!.value, 'typed');
   });
 
+  test('drops an open text without a change when the view is left, and keeps a changed one', async () => {
+    const view = await open();
+    const leave = async () => {
+      view.view.leave!();
+      await view.page.load(view.view);
+      await settle();
+    };
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'typed');
+    view.type('directive:1', 'memory 1');
+    await view.click('edit:directive:2');
+    view.type('directive:2', 'typed');
+    view.state.memories = [memory(1, { content: 'changed elsewhere', version: 'v1b' }), memory(2, { status: 'dismissed' })];
+    await leave();
+    assert.equal(view.byFocus('text:directive:1'), undefined);
+    assert.ok(view.text().includes('changed elsewhere'));
+    assert.equal(view.byFocus('text:directive:2')!.value, 'typed');
+  });
+
+  test('keeps the field of a save that runs when the view is left', async () => {
+    const view = await open();
+    let answer!: (reply: { status: number; body: string }) => void;
+    view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+    await view.click('edit:directive:1');
+    await view.click('save:directive:1');
+    view.view.leave!();
+    answer({ status: 409, body: '{"error":"changed"}' });
+    await settle();
+    await view.page.load(view.view);
+    await settle();
+    assert.equal(view.byFocus('text:directive:1')!.value, 'memory 1');
+  });
+
   test('keeps an open text while the view is left and drawn again, and Cancel writes nothing', async () => {
     const view = await open();
     await view.click('edit:directive:1');
