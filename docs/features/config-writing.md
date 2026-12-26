@@ -1,6 +1,6 @@
 # Changing Magic Context config files
 
-The extension has a module that can change `magic-context.jsonc` files safely. A route calls it through the [gate of editing](editing.md#the-config-write). No route and no page control does yet, so the extension still changes no file.
+The extension has a module that can change `magic-context.jsonc` files safely. The routes `/dashboard/write/config-save` and `/dashboard/write/config-revert` call it through the [gate of editing](editing.md#the-config-write), for the controls of the [Config view and the Dreamer tab](dashboard.md#config). The extension changes a file only while **Allow editing** is on.
 
 ## Permitted settings
 
