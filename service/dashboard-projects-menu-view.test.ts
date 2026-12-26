@@ -222,7 +222,8 @@ describe('card menu', () => {
     await press(item(2));
     const text = dialog()!.text;
     assert.match(text, /Add “alpha” to “other”\?/);
-    assert.match(text, /shares memories with the members of “other” in the categories that the workspace shares/);
+    assert.match(text, /The members of “other” can then see the memories that this project shares in the categories that the workspace shares\./);
+    assert.doesNotMatch(text, /shares memories with the members|share theirs/);
     assert.match(text, /rebuild their memory block on their next turn: one prompt-cache miss each/);
     assert.match(text, /remove it again in Workspaces/);
     assert.doesNotMatch(text, /recovery copy/);
