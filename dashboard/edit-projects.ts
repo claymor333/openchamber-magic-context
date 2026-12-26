@@ -136,8 +136,8 @@ export const createCardMenus = (page: Page, root: HTMLElement, cards: Resource<P
     if (!list) return [note(card, workspaces.failure || workspaces.data ? t.pwFailed : t.wsLoading)];
     if (!list.length) return [note(card, t.pwNone)];
     const current = currentOf(card, list);
-    // A card with a workspace that the list does not have cannot say which one it leaves.
-    const unknown = !current && card.workspace !== null;
+    // A cut list may not have the workspace that the project leaves. A whole list is newer than the card.
+    const unknown = !current && card.workspace !== null && workspaces.data?.truncated === true;
     const name = current?.members.find((member) => member.identity === card.identity)?.name ?? card.name;
     return list.map((workspace) => {
       const here = workspace === current;

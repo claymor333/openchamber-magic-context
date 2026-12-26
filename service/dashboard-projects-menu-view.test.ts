@@ -24,11 +24,12 @@ const open = async (change: { editing?: boolean; cards?: ReturnType<typeof card>
     editing: change.editing ?? true,
     cards: change.cards ?? [card(), card({ identity: 'git:bbbb', name: 'beta', path: '/work/beta', workspace: 'team' })],
     workspaces: (change.workspaces ?? [other]) as object[] | null,
+    cut: false,
   };
   const answer = ({ path }: Ask): object | null => {
     if (path === '/dashboard/editing') return { ...envelope, editing: service.editing, copies: 0 };
     if (path === '/dashboard/projects') return { ...envelope, cards: service.cards, truncated: false };
-    if (path === '/dashboard/workspaces') return service.workspaces && { ...envelope, workspaces: service.workspaces, truncated: false };
+    if (path === '/dashboard/workspaces') return service.workspaces && { ...envelope, workspaces: service.workspaces, truncated: service.cut };
     return null;
   };
   const page = await openView(projectsView, answer);
@@ -165,6 +166,28 @@ describe('card menu', () => {
       await press(item(id));
     }
     assert.equal(page.byFocus(item(2))!.getAttribute('aria-disabled'), 'false');
+    assert.deepEqual(sent(), []);
+  });
+
+  test('offers the targets to a card that is older than the list', async () => {
+    // The card still names a workspace that the project has left.
+    const { page, press, item, sent, dialogAnswer } = await open({ workspaces: [other, team], cards: [card({ identity: 'git:dddd', name: 'delta', workspace: 'team' })] });
+    await press('project-menu:git:dddd');
+    for (const id of [1, 2]) assert.equal(page.byFocus(item(id, 'git:dddd'))!.getAttribute('aria-disabled'), 'false');
+    assert.doesNotMatch(page.text(), /Not all workspaces/);
+    await press(item(2, 'git:dddd'));
+    await dialogAnswer('confirm-yes');
+    assert.deepEqual(sent(), [['workspace-move', { identity: 'git:dddd', to: { id: 2, version: 'v2' } }]]);
+  });
+
+  test('cannot say which workspace a project leaves when the list is cut', async () => {
+    const opened = await open({ workspaces: [other], cards: [card({ workspace: 'team' })] });
+    const { page, press, trigger, item, sent } = opened;
+    opened.service.cut = true;
+    await press(trigger);
+    assert.equal(page.byFocus(item(2))!.getAttribute('aria-disabled'), 'true');
+    assert.match(page.byFocus(item(2))!.text, /Not all workspaces and members are shown\./);
+    await press(item(2));
     assert.deepEqual(sent(), []);
   });
 
