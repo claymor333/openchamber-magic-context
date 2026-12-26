@@ -31,6 +31,11 @@ const entryOf = (rule: PermittedSetting, path: readonly string[]): boolean => {
 };
 const defaultPath = (rule: PermittedSetting): string[] => [...rule.key.split('.'), 'default'];
 
+/** A project can only raise these two. */
+const THRESHOLDS = ['execute_threshold_percentage', 'execute_threshold_tokens'];
+/** `DEFAULT_EXECUTE_THRESHOLD_PERCENTAGE` of Magic Context. */
+const DEFAULT_THRESHOLD = 65;
+
 /** What the Config view needs to draw a file with controls. */
 export type ConfigForm = {
   /** The rows of the file, with one for each listed setting that the file does not set. */
@@ -141,6 +146,36 @@ export const createConfigEditing = ({ page, changed, find }: {
     const value = own(base)?.value ?? above(defaultPath(rule))?.value ?? above(base)?.value ?? rule.fallback;
     return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   };
+  /**
+   * The thresholds of a project that Magic Context 0.49.167 ignores, because they do not raise the
+   * user's (`constrainProjectThresholdOverrides`).
+   */
+  const ignoredThresholds = (): string[] => {
+    if (target?.scope !== 'project') return [];
+    const all = [...data()!.values.map((item) => item.path), ...paths().values()];
+    return [...new Map(all.map((path) => [path.join('.'), path])).values()].filter((path) => {
+      const name = path[0]!;
+      if (!THRESHOLDS.includes(name)) return false;
+      const text = draft(path);
+      const value = text === undefined ? own(path)?.value : text === REMOVE || text.trim() === '' ? undefined : Number(text);
+      if (typeof value !== 'number') return false;
+      const number = (at: string[]): number | undefined => {
+        const found = above(at)?.value;
+        return typeof found === 'number' ? found : undefined;
+      };
+      const whole = number([name]);
+      const fallback = name === THRESHOLDS[0] ? whole ?? number([name, 'default']) ?? DEFAULT_THRESHOLD : number([name, 'default']);
+      const model = path.length > 1 && path[1] !== 'default' ? path.slice(1).join('.') : null;
+      const base = model === null ? fallback : number([name, model]) ?? fallback;
+      // One value of a project raises the default and each model of the user's on its own.
+      if (path.length === 1) {
+        return [base, ...data()!.inherited.filter((item) => item.path[0] === name && item.path.length > 1).map((item) => item.value as number)]
+          .every((other) => other !== undefined && value <= other);
+      }
+      return base === undefined || value <= base;
+    }).map((path) => path.join('.'));
+  };
+
   /** The settings that Save would leave with values for single models and no default. */
   const noDefault = (): string[] => (data()?.permitted ?? []).filter(withDefault).filter((rule) => {
     const touchedHere = [...paths().values()].filter((path) => entryOf(rule, path));
@@ -656,6 +691,7 @@ export const createConfigEditing = ({ page, changed, find }: {
           offered ? words.configDefaultAdded : null,
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
           ...stay.map((path) => fill(words.modelKept, { name: path.join('.') })),
+          ...found ? ignoredThresholds().map((name) => fill(words.configThresholdIgnored, { name })) : [],
           found?.dreamer.legacyOff === 'user' ? words.dreamerOffUser : null,
           !dreamer || turned === true || found!.dreamer.legacyOff === 'user' ? null
             : turned === undefined && found!.dreamer.disabled ? words.dreamerOffNote : !found!.dreamer.block ? words.dreamerTurnsOn : null,

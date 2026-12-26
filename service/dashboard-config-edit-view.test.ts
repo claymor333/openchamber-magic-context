@@ -398,6 +398,28 @@ describe('config editing: what the user is told and shown', () => {
     assert.doesNotMatch(view.text(), /turns the Dreamer on/);
   });
 
+  test('that Magic Context ignores a threshold of a project that does not raise the one of the user', async () => {
+    const PERCENT = 'execute_threshold_percentage';
+    const rules = [...PERMITTED, rule(PERCENT, 'number', { min: 20, max: 90, map: 'value_or_map_with_default', fallback: 65 })];
+    const ignored = async (values: object[], inherited: object[] = []) => {
+      const view = await open({ permitted: rules, values, inherited, rows: USER_ROWS });
+      await view.click('config-projects');
+      await view.click('config-project-aaaa');
+      await settle();
+      return [...view.text().matchAll(/(\S+): Magic Context ignores this value in a project file/g)].map((found) => found[1]);
+    };
+    assert.deepEqual(await ignored([entry(PERCENT, 20)]), [PERCENT]);
+    assert.deepEqual(await ignored([entry(PERCENT, 80)]), []);
+    assert.deepEqual(await ignored([entry(`${PERCENT} default`, 70), entry(`${PERCENT} a/b`, 75)], [entry(PERCENT, 72)]), [`${PERCENT}.default`]);
+    assert.deepEqual(await ignored([entry(`${PERCENT} a/b`, 75)], [entry(`${PERCENT} default`, 60), entry(`${PERCENT} a/b`, 80)]), [`${PERCENT}.a/b`]);
+    const TOKENS = 'execute_threshold_tokens';
+    assert.deepEqual(await ignored([entry(`${TOKENS} a/b`, 90_000)]), [`${TOKENS}.a/b`]);
+    assert.deepEqual(await ignored([entry(`${TOKENS} default`, 90_000), entry(`${TOKENS} a/b`, 90_000)], [entry(`${TOKENS} default`, 50_000)]), []);
+    assert.deepEqual(await ignored([entry(`${TOKENS} default`, 40_000)], [entry(`${TOKENS} default`, 50_000)]), [`${TOKENS}.default`]);
+    const user = await open({ permitted: rules, values: [entry(PERCENT, 20)] });
+    assert.doesNotMatch(user.text(), /ignores this value/);
+  });
+
   test('that the old switch keeps the Dreamer off, and one Save turns it on', async () => {
     for (const values of [[], [entry('dreamer disable', false)]]) {
       const view = await open({ values, dreamer: { disabled: true, legacyOff: 'own' } });
