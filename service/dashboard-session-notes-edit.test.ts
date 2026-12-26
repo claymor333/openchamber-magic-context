@@ -148,6 +148,16 @@ describe('editing a note', () => {
     await view.release();
   });
 
+  test('moves the focus to the next note when a note is deleted', async () => {
+    const view = await open();
+    document.body.append(view.root() as unknown as HTMLElement);
+    view.byFocus('delete:note:ses_one:5')!.focus();
+    await view.click('delete:note:ses_one:5');
+    view.state.notes = view.state.notes.slice(1);
+    await view.answer('confirm-yes');
+    assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'edit:note:ses_one:6');
+  });
+
   test('sends nothing for an empty text', async () => {
     const view = await open();
     await view.click('edit:note:ses_one:5');

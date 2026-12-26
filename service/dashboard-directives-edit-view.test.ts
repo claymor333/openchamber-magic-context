@@ -236,6 +236,22 @@ describe('editing a directive', () => {
     assert.equal(focused().getAttribute('data-focus'), 'edit:directive:3', 'the focus was elsewhere');
   });
 
+  test('moves the focus to the next entry when the entry leaves the list, and to the one before at the end', async () => {
+    const view = await open();
+    document.body.append(view.view.element);
+    const focused = () => (document.activeElement as unknown as FakeElement).getAttribute('data-focus');
+    view.byFocus('delete:directive:1')!.focus();
+    await view.click('delete:directive:1');
+    view.state.memories = view.state.memories.slice(1);
+    await view.answer('confirm-yes');
+    assert.equal(focused(), 'edit:directive:2');
+    view.byFocus('promote:21')!.focus();
+    await view.click('promote:21');
+    view.state.candidates = [];
+    await view.click('promote:21');
+    assert.equal(focused(), 'delete:directive:3');
+  });
+
   test('keeps the focus on the button that dismisses and restores', async () => {
     const view = await open();
     document.body.append(view.view.element);

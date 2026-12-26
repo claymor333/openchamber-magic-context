@@ -43,6 +43,27 @@ export type EditorLabels = { field: string; save: string; empty: string; stored:
 
 export type EntryWrites = ReturnType<typeof createEntryWrites>;
 
+const control = (key: string): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`);
+
+/**
+ * Where the focus is, for after a write that takes its entry off the list. The result puts it on the
+ * next control of the view that is still there, or on the one before at the end of the list.
+ */
+const focusHolder = (): (() => void) => {
+  const focused = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus');
+  if (!focused) return () => undefined;
+  const view = document.body.querySelector<HTMLElement>('.mc-view') ?? document.body;
+  const order = Array.from(view.querySelectorAll<HTMLElement>('[data-focus]'), (element) => element.getAttribute('data-focus')!);
+  const at = order.indexOf(focused);
+  return () => {
+    const active = document.activeElement;
+    // The control is still there, or the user has gone to another one.
+    if (at < 0 || control(focused) || (active && active !== document.body && document.body.contains(active))) return;
+    const next = [...order.slice(at + 1), ...order.slice(0, at).reverse()].find(control);
+    if (next) control(next)!.focus({ preventScroll: true });
+  };
+};
+
 /** `reread` reads again what the view shows, after every write. */
 export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) => {
   const state = stateOf(page);
@@ -60,12 +81,13 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
     const inside = [`text:${key}`, `save:${key}`, `cancel:${key}`].includes(focused ?? '');
     close(key);
     page.render();
-    if (inside) document.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(`edit:${key}`)}"]`)?.focus({ preventScroll: true });
+    if (inside) control(`edit:${key}`)?.focus({ preventScroll: true });
   };
 
   /** Sends one write for an entry. A second click while it runs sends nothing. */
   const send = async (key: string, name: string, body: object): Promise<void> => {
     if (state.busy.has(key)) return;
+    const restoreFocus = focusHolder();
     state.busy.add(key);
     state.outcomes.delete(key);
     page.render();
@@ -73,7 +95,10 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
     // The entry stays as it is on screen until it was read again.
     await reread();
     state.busy.delete(key);
-    if (result.kind === 'done') return closeEditor(key);
+    if (result.kind === 'done') {
+      closeEditor(key);
+      return restoreFocus();
+    }
     state.outcomes.set(key, result);
     page.render();
   };

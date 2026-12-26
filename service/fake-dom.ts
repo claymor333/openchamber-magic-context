@@ -54,8 +54,10 @@ export class FakeElement {
     return this.findAll((candidate) => candidate === element).length > 0;
   }
 
-  querySelectorAll(): FakeElement[] {
-    return [];
+  /** Only a selector of one attribute without a value. */
+  querySelectorAll(selector = ''): FakeElement[] {
+    const [, name] = /^\[([a-z-]+)\]$/.exec(selector) ?? [];
+    return name === undefined ? [] : this.findAll((element) => element.getAttribute(name) !== null);
   }
 
   /** Only a selector of one attribute with its value, which is how the page finds a control again. */

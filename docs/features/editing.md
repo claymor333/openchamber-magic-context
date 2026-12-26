@@ -59,7 +59,7 @@ When no answer comes, or one that says nothing, the page says that the result is
 - A large change opens a dialog that names it. The focus starts on **Cancel** and stays in the dialog; Escape and a tap beside it cancel. A sandboxed frame has no browser dialogs.
 - A small change asks for a second click within 3 seconds.
 - While a save runs, its text field takes no typing.
-- After **Save** and **Cancel**, the focus that was in the text field or on its buttons goes to **Edit**. **Dismiss** and **Restore** keep the focus on the same button.
+- After **Save** and **Cancel**, the focus that was in the text field or on its buttons goes to **Edit**. **Dismiss** and **Restore** keep the focus on the same button. When a delete, a promotion, or the dismissal of a smart note takes the entry off the list, the focus goes to the next control, or to the one before at the end of the list.
 - Leaving the view closes a text field that you did not change. A changed text stays open. The directives are forgotten and read again on return.
 - While a text is not saved, the page tells OpenChamber, which asks before it closes the page. This works while the page stays open: a reload drops the text.
 - A write goes ahead of the reads that wait, and it is not dropped when the user leaves the view.
