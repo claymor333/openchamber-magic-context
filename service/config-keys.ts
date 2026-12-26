@@ -40,7 +40,8 @@ export const PERMITTED_KEYS: readonly PermittedKey[] = [
   general(BOTH, 'toast_duration_ms', range(0, 60_000)),
   general(BOTH, 'mural.enabled'),
   general(BOTH, 'history_budget_percentage', range(0.05, 0.5)),
-  general(BOTH, 'historian_timeout_ms', range(60_000)),
+  // A timer of Node.js fires at once for a longer time than this.
+  general(BOTH, 'historian_timeout_ms', range(60_000, 2_147_483_647)),
   general(BOTH, 'memory.enabled'),
   general(BOTH, 'memory.injection_budget_tokens', range(500, 20_000)),
   general(BOTH, 'memory.auto_promote'),

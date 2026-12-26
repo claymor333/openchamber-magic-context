@@ -82,7 +82,7 @@ describe('permitted config keys', () => {
       ['enabled', [true, false], ['true', 1, null, {}]],
       ['toast_duration_ms', [0, 60000, 1500.5], [-1, 60001, '5', Number.NaN, Number.POSITIVE_INFINITY]],
       ['history_budget_percentage', [0.05, 0.5], [0.04, 0.51]],
-      ['historian_timeout_ms', [60000, 3600000], [59999]],
+      ['historian_timeout_ms', [60000, 3600000, 2147483647], [59999, 2147483648]],
       ['memory.injection_budget_tokens', [500, 20000], [499, 20001]],
       ['memory.retrieval_count_promotion_threshold', [1, 100], [0]],
       ['memory.auto_search.score_threshold', [0.3, 0.95], [0.29, 0.96]],

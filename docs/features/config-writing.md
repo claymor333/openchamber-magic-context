@@ -4,7 +4,7 @@ The extension has a module that can change `magic-context.jsonc` files safely. N
 
 ## Permitted settings
 
-`service/config-keys.ts` holds the fixed list. Every other key is refused. Each new value has the type and range of the Magic Context 0.49.167 schema. A new value or model name with `{env:` or `{file:` is refused, because Magic Context replaces these with a variable or a file of the host.
+`service/config-keys.ts` holds the fixed list. Every other key is refused. Each new value has the type and range of the Magic Context 0.49.167 schema. `historian_timeout_ms` also has a maximum of 2147483647, the longest time of a Node.js timer. A new value or model name with `{env:` or `{file:` is refused, because Magic Context replaces these with a variable or a file of the host.
 
 The list has two groups. **General** settings are switches, numbers, the per-model thresholds, the language, and the Dreamer schedules. **Model** settings are the models, fallback models, and variant or thinking level of the Historian and the Dreamer. A model value is `provider/model`, at most 200 characters, no address, and no `-` at the start.
 
