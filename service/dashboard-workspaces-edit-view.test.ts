@@ -622,6 +622,73 @@ describe('a workspace that is gone', () => {
   });
 });
 
+describe('a member that another program removes', () => {
+  const GONE = /A member is no longer in “team”\. The name that you typed for it was not saved\./;
+  const goes = async (opened: Opened) => {
+    opened.service.workspaces = [team({ members: [member('git:bbbb', 'beta')], version: 'v2' }), other];
+    await Promise.all(opened.page.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+
+  for (const [what, change] of [
+    ['a name that is being typed', async (opened: Opened) => {
+      await press(opened, 'ws-edit:1:git:aaaa');
+      await opened.type('ws-member:1:git:aaaa', 'zz');
+    }],
+    ['a staged name', async (opened: Opened) => {
+      await press(opened, 'ws-edit:1:git:aaaa');
+      await opened.type('ws-member:1:git:aaaa', 'zz');
+      await press(opened, 'ws-member-ok:1:git:aaaa');
+    }],
+  ] as const) {
+    test(`takes ${what} with it, and the page says so and is saved`, async () => {
+      const opened = await open();
+      await change(opened);
+      assert.equal(opened.reports.at(-1), true);
+      await goes(opened);
+      assert.match(opened.page.text(), GONE);
+      assert.equal(opened.reports.at(-1), false);
+      await press(opened, 'ws-dismiss');
+      // The name does not come back with the member.
+      opened.service.workspaces = [team(), other];
+      await Promise.all(opened.page.view.resources().map((resource) => resource.reload()));
+      await settle();
+      assert.equal(opened.page.byFocus('ws-member:1:git:aaaa'), undefined);
+      assert.doesNotMatch(held(opened), /zz/);
+      assert.equal(opened.reports.at(-1), false);
+    });
+  }
+
+  test('keeps the other changes of the workspace', async () => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'typed');
+    await press(opened, 'ws-edit:1:git:aaaa');
+    await opened.type('ws-member:1:git:aaaa', 'zz');
+    await goes(opened);
+    assert.match(opened.page.text(), GONE);
+    assert.equal(opened.page.byFocus('ws-name:1')!.value, 'typed');
+    assert.equal(opened.reports.at(-1), true);
+  });
+
+  test('is saved when the user had staged its removal', async () => {
+    const opened = await open();
+    await press(opened, 'ws-remove:1:git:aaaa');
+    await press(opened, 'ws-remove:1:git:aaaa');
+    assert.equal(opened.reports.at(-1), true);
+    await goes(opened);
+    assert.doesNotMatch(opened.page.text(), GONE);
+    assert.equal(opened.reports.at(-1), false);
+  });
+
+  test('says nothing when nothing was typed for it', async () => {
+    const opened = await open();
+    await press(opened, 'ws-edit:1:git:aaaa');
+    await goes(opened);
+    assert.doesNotMatch(opened.page.text(), GONE);
+    assert.notEqual(opened.reports.at(-1), true);
+  });
+});
+
 describe('a cut project list', () => {
   const CUT = /Not all projects are listed\./;
 

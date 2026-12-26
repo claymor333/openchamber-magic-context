@@ -32,7 +32,7 @@ type Stage = {
 
 type Said =
   | { kind: 'write'; result: WriteResult; added: boolean }
-  | { kind: 'text'; key: 'wsNameEmpty' | 'wsMemberNameEmpty' | 'wsInOther' | 'wsGone'; name?: string };
+  | { kind: 'text'; key: 'wsNameEmpty' | 'wsMemberNameEmpty' | 'wsInOther' | 'wsGone' | 'wsMemberGone'; name?: string };
 
 const newStage = (): Stage => ({ name: null, add: [], remove: [], names: {}, categories: null });
 const isEmpty = (stage: Stage): boolean => stage.name === null && !stage.add.length && !stage.remove.length
@@ -444,6 +444,23 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
           || (adding?.id === id && (adding.project !== '' || adding.name.trim() !== ''));
         forget(id);
         if (changedByUser) said = { kind: 'text', key: 'wsGone' };
+        mark();
+      }
+      // Or a member, with the name that the user typed for it or its staged removal.
+      for (const workspace of data.workspaces) {
+        const stage = stages.get(workspace.id);
+        const here = new Set([...workspace.members, ...stage?.add ?? []].map((member) => member.identity));
+        const named = Object.keys(stage?.names ?? {}).filter((identity) => !here.has(identity));
+        const removing = (stage?.remove ?? []).filter((identity) => !here.has(identity));
+        const opened = renaming?.id === workspace.id && !here.has(renaming.identity) ? renaming : null;
+        if (!named.length && !removing.length && !opened) continue;
+        for (const identity of named) delete stage!.names[identity];
+        if (removing.length) stage!.remove = stage!.remove.filter((identity) => here.has(identity));
+        if (opened) {
+          fields.delete(`ws-member:${workspace.id}:${opened.identity}`);
+          renaming = null;
+        }
+        if (named.length || (opened && opened.value !== opened.from)) said = { kind: 'text', key: 'wsMemberGone', name: workspace.name };
         mark();
       }
       return [
