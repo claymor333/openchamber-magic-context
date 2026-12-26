@@ -6,6 +6,8 @@ The Cache view of the dashboard page copies layout, styles, labels, icons, numbe
 
 The frame and the views of the dashboard page copy layout, styles, labels, and icons from the Magic Context dashboard (`packages/dashboard`): `dashboard/styles-shared.ts`, `dashboard/styles-frame.ts`, `dashboard/icons.ts`, `dashboard/filter-select.ts`, `dashboard/styles-config.ts`, `dashboard/styles-logs.ts`, `dashboard/view-logs.ts`, `dashboard/view-workspaces.ts`, `dashboard/styles-workspaces.ts`, `dashboard/view-config.ts`, `dashboard/view-directives.ts`, `dashboard/view-badges.ts`, the order of the Config sections and settings in `dashboard/config-layout.ts`, and the setting names, descriptions, and help texts in `dashboard/config-fields.ts`. The line forms and component rules of the Logs view in `service/dashboard-logs.ts` follow its `log_parser.rs`. It has the same MIT License and copyright notice as below.
 
+The ranges of the permitted settings in `service/config-keys.ts` come from the Magic Context plugin's schema, and its check of a Dreamer schedule follows the plugin's cron parser (`packages/plugin/src`). The plugin has the same MIT License and copyright notice.
+
     MIT License
     
     Copyright (c) 2025 Ufuk Altinok
