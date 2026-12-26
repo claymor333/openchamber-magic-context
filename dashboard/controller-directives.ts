@@ -18,7 +18,7 @@ export const directivesView: ViewFactory = (page) => {
     if (!resource.data) {
       if (!resource.failure) return element.replaceChildren(...directivesPending(page.locale()));
       // The open fields stand in the cards, which there are none of.
-      return replaceKeepingFocus(element, ...writes.unsaved('directive:') ? [unsavedNotice(page.locale(), 'nav-directives', () => {
+      return replaceKeepingFocus(element, ...writes.unsaved('directive:') ? [unsavedNotice(page.locale(), 'refresh', () => {
         writes.discard('directive:');
         page.render();
       })] : []);

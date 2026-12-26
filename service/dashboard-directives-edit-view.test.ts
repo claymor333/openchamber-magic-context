@@ -383,7 +383,7 @@ describe('unsaved directive text where the view cannot be read', () => {
   };
   const menu = () => {
     const entry = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('button');
-    entry.setAttribute('data-focus', 'nav-directives');
+    entry.setAttribute('data-focus', 'refresh');
     (document as unknown as { body: FakeElement }).body.append(entry);
     return entry;
   };
@@ -407,7 +407,7 @@ describe('unsaved directive text where the view cannot be read', () => {
     assert.doesNotMatch(view.text(), kept);
   });
 
-  test('is given up with Discard changes, and the focus moves to the view in the menu', async () => {
+  test('is given up with Discard changes, and the focus moves to Refresh', async () => {
     const view = await open();
     await view.click('edit:directive:1');
     view.type('directive:1', 'better text');

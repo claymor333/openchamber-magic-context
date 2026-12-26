@@ -762,11 +762,11 @@ describe('unsaved workspace changes where the workspaces cannot be read', () => 
     }
   });
 
-  test('are given up with Discard changes, and the focus moves to Workspaces in the menu', async () => {
+  test('are given up with Discard changes, and the focus moves to Refresh', async () => {
     const opened = await lost(typed);
     const { page } = opened;
     const make = (document as unknown as { createElement: (tag: string) => FakeElement }).createElement('button');
-    make.setAttribute('data-focus', 'nav-workspaces');
+    make.setAttribute('data-focus', 'refresh');
     (document as unknown as { body: FakeElement }).body.append(make);
     await press(opened, 'unsaved-discard');
     assert.equal(opened.reports.at(-1), false);

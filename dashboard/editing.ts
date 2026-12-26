@@ -96,7 +96,8 @@ export const writeMessage = (result: WriteResult, locale: Locale): string | null
 
 /**
  * Stands where unsaved changes cannot be shown where they are edited, with a way to give them up.
- * The button goes with them, so the focus moves to the control `next`, which stays.
+ * The button goes with them, so the focus moves to the control `next`, which stays. It must be one
+ * that a narrow page shows too, which the menu at the left is not.
  */
 export const unsavedNotice = (locale: Locale, next: string, discard: () => void): HTMLElement =>
   append(node('div', 'mc-unsaved'), node('p', 'note', copy[locale].unsavedKept), append(node('div'), button('btn sm', copy[locale].configDiscard, 'unsaved-discard', () => {

@@ -443,7 +443,7 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       if (!data?.workspaces) {
         if (!failure) return [node('div', 'empty-state', t.wsLoading)];
         // What was typed or staged stands in the cards, which there are none of.
-        return [...failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : [], ...isUnsaved() ? [unsavedNotice(locale, 'nav-workspaces', () => {
+        return [...failure === 'unsupported' ? [empty(t.wsNotReady, 'ws-not-ready')] : [], ...isUnsaved() ? [unsavedNotice(locale, 'refresh', () => {
           reset();
           page.render();
         })] : []];
