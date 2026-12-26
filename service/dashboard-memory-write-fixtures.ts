@@ -75,7 +75,7 @@ export const hashOf = (content: string): string =>
   createHash('md5').update(content.toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex');
 
 export type Row = Record<string, unknown>;
-export type Listed = { id: number; version: string; textVersion?: string; content: string; textHidden?: boolean };
+export type Listed = { id: number; version: string; textVersion?: string; content: string; textHidden?: boolean; supersededBy?: number | null };
 
 export const createMemoryStore = async () => {
   const root = await temporaryRoot();

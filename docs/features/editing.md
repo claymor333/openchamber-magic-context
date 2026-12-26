@@ -128,6 +128,7 @@ The rules are those of dashboard v0.21.7. A memory is named by its number and th
 The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The dashboard's bulk **Delete** is not there. A change of a filter clears the selection.
 
 - **Active** removes an expiry date that has passed and keeps one that has not. **Permanent** removes each expiry date. **Archived** keeps it.
+- A memory that a merge replaced stays linked to the memory that replaced it, as in the dashboard, so a restored one can be injected beside that one. The panel names that memory, and the dialogs of **Restore** and **Make permanent** give the number of merged memories.
 - A project's memory epoch, and that of each project in its workspace, goes up only when a memory becomes active or permanent and its status changed or it had expired. Running sessions then rebuild their memory block.
 - A memory that becomes archived gets an `archive` entry in the mutation log, once. Running sessions get it as a small update.
 - The rows that lose an expiry date are kept in a recovery copy.

@@ -31,6 +31,8 @@ const memorySchema = z.object({
   version: z.optional(z.string()),
   // What a new text of it sends: the version of the text alone.
   textVersion: z.optional(z.string()),
+  // The memory that replaced this one in a merge.
+  supersededBy: z.optional(z.nullable(z.number())),
   // A part of the stored text is hidden here, so the text cannot be saved over.
   textHidden: z.optional(z.boolean()),
 });

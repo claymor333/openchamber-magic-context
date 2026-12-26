@@ -11,7 +11,7 @@ export const memory = (id: number, over: object = {}) => ({
   id, project: 'git:abc1234', category: 'CONSTRAINTS', content: `Fact ${id}`, status: 'active', sourceType: 'historian',
   seenCount: 3, retrievalCount: 1, firstSeenAt: null, createdAt: null, updatedAt: null, lastSeenAt: null,
   mergedFrom: [], importance: 85, scope: 'project', shareable: false, hasEmbedding: true, sourceName: null,
-  version: `v${id}`, textVersion: `t${id}`, textHidden: false, ...over,
+  version: `v${id}`, textVersion: `t${id}`, textHidden: false, supersededBy: null, ...over,
 });
 export type FakeMemory = ReturnType<typeof memory>;
 

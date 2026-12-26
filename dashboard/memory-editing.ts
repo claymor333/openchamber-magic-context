@@ -151,11 +151,13 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     const entries = memories.map(named);
     const permanent = memories.filter((memory) => memory.status === 'permanent').length;
     const count = memories.length;
+    const merged = memories.filter((memory) => memory.supersededBy != null).length;
+    const beside = merged ? [fill(t.memoryRestoreMerged, { count: merged })] : [];
     const [title, lines, confirm] = status === 'archived'
       ? [t.memoryArchiveTitle, [t.memoryArchiveText, t.memorySessionsSmall], t.memoryArchive]
       : status === 'active'
-        ? [t.memoryRestoreTitle, [t.memoryRestoreText, ...permanent ? [fill(t.memoryRestorePermanent, { count: permanent })] : [], t.memorySessionsRebuild], t.memoryRestore]
-        : [t.memoryPermanentTitle, [t.memoryPermanentText, t.memorySessionsRebuild], t.memoryMakePermanent];
+        ? [t.memoryRestoreTitle, [t.memoryRestoreText, ...permanent ? [fill(t.memoryRestorePermanent, { count: permanent })] : [], ...beside, t.memorySessionsRebuild], t.memoryRestore]
+        : [t.memoryPermanentTitle, [t.memoryPermanentText, ...beside, t.memorySessionsRebuild], t.memoryMakePermanent];
     if (!await confirmDialog({ title: fill(title, { count }), lines, confirm, cancel: t.dialogCancel })) return;
     await write('memory-status', { status, entries }, null, 'actions', () => selected.clear());
   };
@@ -357,7 +359,9 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         status.append(secondClickButton({
           className: 'btn sm', label: t.memoryApply, again: t.confirmAgain, focusKey: 'memory-apply-status',
           run: () => setStatus(memory, chosen, 'status'),
-        }), ...NOTES[chosen as Status].map((key) => node('p', 'mcp-edit-note', t[key])));
+        }), ...chosen !== 'archived' && memory.supersededBy != null
+          ? [node('p', 'mcp-edit-note', fill(t.memoryMergedNote, { id: memory.supersededBy }))] : [],
+        ...NOTES[chosen as Status].map((key) => node('p', 'mcp-edit-note', t[key])));
       }
       const archive = memory.status === 'archived' ? null : secondClickButton({
         className: 'btn sm', label: t.memoryArchive, again: t.confirmAgain, focusKey: 'memory-archive',

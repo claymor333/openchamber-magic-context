@@ -25,6 +25,17 @@ const refused = async (store: MemoryStore, status: number, code: string, run: ()
 const pastTriggers = (store: MemoryStore) => store.change((database) => database.exec('INSERT INTO context_privilege_state (id, enabled) VALUES (1, 1)'));
 
 describe('the memories that the page reads for editing', () => {
+  test('name the memory that replaced a merged one, which a restore leaves as it is', async () => {
+    const store = await createMemoryStore();
+    const kept = store.memory();
+    const merged = store.memory({ status: 'archived', superseded_by_memory_id: kept });
+    const service = await startMemoryService(store);
+    const listed = await service.listed();
+    assert.deepEqual([listed.get(kept)!.supersededBy, listed.get(merged)!.supersededBy], [null, kept]);
+    assert.deepEqual(await service.write('memory-status', { status: 'active', entries: await service.seen(merged) }), done);
+    assert.equal(store.row(merged)!.superseded_by_memory_id, kept);
+  });
+
   test('each has a version, which no read changes and every shown field does, and says when a part is hidden', async () => {
     const store = await createMemoryStore();
     const plain = store.memory();

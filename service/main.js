@@ -5529,7 +5529,7 @@ var memoryPage = async (database, query) => {
   const embeddings = hasColumns(tableColumns(database, "memory_embeddings"), "memory_id");
   const fields = [
     ...REQUIRED,
-    ...[...OPTIONAL, "expires_at"].map((column) => columns.has(column) ? column : `NULL AS ${column}`),
+    ...[...OPTIONAL, "expires_at", "superseded_by_memory_id"].map((column) => columns.has(column) ? column : `NULL AS ${column}`),
     `${embeddings ? "EXISTS (SELECT 1 FROM memory_embeddings e WHERE e.memory_id = memories.id)" : "NULL"} AS has_embedding`
   ].join(", ");
   const offset = query.offset ?? 0;
@@ -5573,6 +5573,7 @@ var memoryPage = async (database, query) => {
       sourceName: members.get(project) ?? null,
       version: memoryVersion.of(row),
       textVersion: memoryTextVersion.of(row),
+      supersededBy: finiteNumber(row.superseded_by_memory_id),
       textHidden: redactSecretText(stringValue(row.content) ?? "") !== (stringValue(row.content) ?? "")
     };
   }).filter(budget.fits);

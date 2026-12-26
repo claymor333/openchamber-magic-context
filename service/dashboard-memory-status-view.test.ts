@@ -110,6 +110,46 @@ describe('the status of one memory', () => {
   });
 });
 
+describe('a memory that a merge replaced', () => {
+  const merged = [memory(3), memory(2, { status: 'archived', supersededBy: 3 }), memory(1, { status: 'archived', supersededBy: 3 })];
+  const note = /Memory #3 replaced this one in a merge\. Restored, both can be injected\./;
+
+  test('names the one that replaced it before a restore', async () => {
+    const view = await openEditing({ memories: merged });
+    await view.pick('memory-status', 'any');
+    await open(view);
+    assert.doesNotMatch(view.text(), note);
+    for (const status of ['active', 'permanent']) {
+      await view.pick('memory-pick-status', status);
+      assert.match(view.text(), note, status);
+    }
+    await view.pick('memory-pick-status', 'archived');
+    assert.doesNotMatch(view.text(), note);
+    await view.click('memory-close');
+    await open(view, 3);
+    await view.pick('memory-pick-status', 'permanent');
+    assert.doesNotMatch(view.text(), /replaced this one/);
+  });
+
+  test('is counted in the dialogs of Restore and Make permanent', async () => {
+    const view = await openEditing({ memories: merged });
+    await view.pick('memory-status', 'any');
+    await view.check('memory-select-category:CONSTRAINTS');
+    for (const key of ['memory-bulk-restore', 'memory-bulk-permanent']) {
+      await view.click(key);
+      assert.ok(view.asks()!.includes('Merged memories in this selection, each replaced by another memory: 2.'), key);
+      await view.cancel();
+    }
+    await view.click('memory-bulk-archive');
+    assert.doesNotMatch(view.asks()!.join(), /Merged memories/);
+    await view.cancel();
+    await view.click('memory-bulk-clear');
+    await view.check('memory-select:3');
+    await view.click('memory-bulk-restore');
+    assert.doesNotMatch(view.asks()!.join(), /Merged memories/);
+  });
+});
+
 describe('the status of selected memories', () => {
   const pickTwo = async (view: Opened) => {
     await view.check('memory-select:2');

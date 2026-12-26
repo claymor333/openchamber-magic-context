@@ -99,6 +99,8 @@ const en = {
   memoryDeleteText: 'It cannot be undone here. The old entry is kept in a recovery copy.',
   memoryUnsaved: 'Memory #{id} is not saved',
   memoryTextChanged: 'The text of this memory changed after your edit began. Nothing was changed. Copy your text, press Cancel, and edit the memory again.',
+  memoryMergedNote: 'Memory #{id} replaced this one in a merge. Restored, both can be injected.',
+  memoryRestoreMerged: 'Merged memories in this selection, each replaced by another memory: {count}.',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -202,6 +204,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'No se puede deshacer aquí. La entrada anterior se guarda en una copia de recuperación.',
     memoryUnsaved: 'La memoria #{id} no está guardada',
     memoryTextChanged: 'El texto de esta memoria cambió después de empezar a editarlo. No se cambió nada. Copia tu texto, pulsa Cancelar y vuelve a editar la memoria.',
+    memoryMergedNote: 'La memoria n.º {id} sustituyó a esta en una fusión. Si la restauras, pueden inyectarse las dos.',
+    memoryRestoreMerged: 'Memorias fusionadas en esta selección, cada una sustituida por otra: {count}.',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -301,6 +305,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'Cette action ne peut pas être annulée ici. L’ancienne entrée est conservée dans une copie de récupération.',
     memoryUnsaved: 'Le souvenir #{id} n’est pas enregistré',
     memoryTextChanged: 'Le texte de ce souvenir a changé après le début de votre modification. Rien n’a été modifié. Copiez votre texte, appuyez sur Annuler et modifiez à nouveau le souvenir.',
+    memoryMergedNote: 'Le souvenir n° {id} a remplacé celui-ci lors d’une fusion. Une fois restauré, les deux peuvent être injectés.',
+    memoryRestoreMerged: 'Souvenirs fusionnés dans cette sélection, chacun remplacé par un autre : {count}.',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -400,6 +406,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'Das lässt sich hier nicht rückgängig machen. Der alte Eintrag bleibt in einer Wiederherstellungskopie.',
     memoryUnsaved: 'Erinnerung #{id} ist nicht gespeichert',
     memoryTextChanged: 'Der Text dieser Erinnerung hat sich geändert, nachdem du mit dem Bearbeiten begonnen hast. Nichts wurde geändert. Kopiere deinen Text, drücke Abbrechen und bearbeite die Erinnerung erneut.',
+    memoryMergedNote: 'Erinnerung #{id} hat diese bei einer Zusammenführung ersetzt. Nach dem Wiederherstellen können beide eingefügt werden.',
+    memoryRestoreMerged: 'Zusammengeführte Erinnerungen in dieser Auswahl, jede durch eine andere ersetzt: {count}.',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -499,6 +507,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'ここでは取り消せません。以前の内容は復旧用コピーに保存されます。',
     memoryUnsaved: 'メモリ #{id} は未保存です',
     memoryTextChanged: '編集を始めた後に、このメモリの本文が変更されました。何も変更していません。入力した本文をコピーし、キャンセルを押してから、もう一度編集してください。',
+    memoryMergedNote: '統合でメモリ #{id} がこのメモリに置き換わりました。復元すると、両方が挿入される可能性があります。',
+    memoryRestoreMerged: 'この選択に含まれる統合済みメモリ（それぞれ別のメモリに置き換え済み）: {count}。',
   },
   ko: {
     tabMemories: '메모리',
@@ -598,6 +608,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: '여기서는 되돌릴 수 없습니다. 이전 항목은 복구 사본에 보관됩니다.',
     memoryUnsaved: '메모리 #{id}이(가) 저장되지 않았습니다',
     memoryTextChanged: '편집을 시작한 뒤에 이 메모리의 본문이 바뀌었습니다. 아무것도 변경하지 않았습니다. 입력한 본문을 복사하고 취소를 누른 다음 다시 편집하세요.',
+    memoryMergedNote: '병합에서 메모리 #{id}이(가) 이 메모리를 대체했습니다. 복원하면 둘 다 주입될 수 있습니다.',
+    memoryRestoreMerged: '이 선택에 포함된 병합된 메모리(각각 다른 메모리로 대체됨): {count}개.',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -697,6 +709,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'Nie można tego tu cofnąć. Stary wpis jest przechowywany w kopii zapasowej do odzyskania.',
     memoryUnsaved: 'Wspomnienie #{id} nie jest zapisane',
     memoryTextChanged: 'Tekst tego wspomnienia zmienił się po rozpoczęciu edycji. Niczego nie zmieniono. Skopiuj swój tekst, naciśnij Anuluj i edytuj wspomnienie ponownie.',
+    memoryMergedNote: 'Podczas scalania wspomnienie #{id} zastąpiło to wspomnienie. Po przywróceniu mogą zostać wstrzyknięte oba.',
+    memoryRestoreMerged: 'Scalone wspomnienia w tym zaznaczeniu, każde zastąpione innym: {count}.',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -796,6 +810,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'Não é possível desfazer aqui. A entrada antiga é mantida em uma cópia de recuperação.',
     memoryUnsaved: 'A memória #{id} não foi salva',
     memoryTextChanged: 'O texto desta memória mudou depois que você começou a editar. Nada foi alterado. Copie seu texto, pressione Cancelar e edite a memória novamente.',
+    memoryMergedNote: 'A memória nº {id} substituiu esta em uma mesclagem. Se restaurada, as duas podem ser injetadas.',
+    memoryRestoreMerged: 'Memórias mescladas nesta seleção, cada uma substituída por outra: {count}.',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -895,6 +911,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'Bu işlem burada geri alınamaz. Eski kayıt bir kurtarma kopyasında saklanır.',
     memoryUnsaved: '#{id} numaralı anı kaydedilmedi',
     memoryTextChanged: 'Düzenlemeye başladıktan sonra bu anının metni değişti. Hiçbir şey değiştirilmedi. Metninizi kopyalayın, İptal’e basın ve anıyı yeniden düzenleyin.',
+    memoryMergedNote: 'Bir birleştirmede #{id} numaralı anı bunun yerini aldı. Geri yüklenirse ikisi de eklenebilir.',
+    memoryRestoreMerged: 'Bu seçimdeki, her biri başka bir anıyla değiştirilmiş birleştirilmiş anılar: {count}.',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -994,6 +1012,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: 'Тут це не можна скасувати. Старий запис зберігається в копії для відновлення.',
     memoryUnsaved: 'Спогад #{id} не збережено',
     memoryTextChanged: 'Текст цього спогаду змінився після початку редагування. Нічого не змінено. Скопіюйте свій текст, натисніть «Скасувати» та відредагуйте спогад знову.',
+    memoryMergedNote: 'Під час злиття спогад #{id} замінив цей. Після відновлення можуть вставлятися обидва.',
+    memoryRestoreMerged: 'Об’єднані спогади в цьому виборі, кожен замінений іншим: {count}.',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -1093,6 +1113,8 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: '此处无法撤销。旧条目会保存在恢复副本中。',
     memoryUnsaved: '记忆 #{id} 尚未保存',
     memoryTextChanged: '开始编辑后，这条记忆的文本发生了变化。未做任何更改。请复制你的文本，按“取消”，然后重新编辑。',
+    memoryMergedNote: '记忆 #{id} 在合并中取代了这条记忆。恢复后，两条都可能被注入。',
+    memoryRestoreMerged: '所选内容中已被合并、各由另一条记忆取代的记忆：{count} 条。',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1192,5 +1214,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteText: '此處無法復原。舊項目會保存在復原副本中。',
     memoryUnsaved: '記憶 #{id} 尚未儲存',
     memoryTextChanged: '開始編輯後，這則記憶的文字發生了變化。未做任何變更。請複製你的文字，按「取消」，然後重新編輯。',
+    memoryMergedNote: '記憶 #{id} 在合併中取代了這則記憶。還原後，兩則都可能被注入。',
+    memoryRestoreMerged: '所選內容中已被合併、各由另一則記憶取代的記憶：{count} 則。',
   },
 };
