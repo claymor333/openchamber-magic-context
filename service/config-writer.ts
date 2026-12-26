@@ -35,8 +35,11 @@ const BACKUPS = 5;
 const STALE_TEMPORARY_MS = 5 * 60_000;
 // The end of a temporary file's name, after `.<config file name>.`. Another program does not use this end.
 const TEMPORARY_END = /^[0-9a-f]{16}\.openchamber-tmp$/;
-// A page must not get a plain hash of a file that can hold a key.
-const TOKEN_KEY = randomBytes(32);
+// A page must not get a plain hash of a file that can hold a key, so the token is keyed. OpenChamber
+// gives the service a new token at each start, and both threads of the service see it: a token from a
+// read thread is good on the thread that writes, and a restart makes old tokens invalid.
+const serviceToken = process.env.OPENCHAMBER_SERVICE_TOKEN;
+const TOKEN_KEY = serviceToken ? createHmac('sha256', serviceToken).update('magic-context-config').digest() : randomBytes(32);
 
 class Refusal extends Error {
   constructor(readonly code: ConfigRefusal) { super(code); }

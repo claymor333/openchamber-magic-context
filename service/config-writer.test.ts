@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -587,5 +588,27 @@ describe('config writer: refusals', () => {
     assert.equal(result.code, 'write_failed');
     assert.equal(await read(at.file), '{"enabled": true}\n');
     assert.deepEqual(await backups(at), []);
+  });
+});
+
+/** Calls the writer in a process of its own, as a service with this token. */
+const asService = (serviceToken: string, name: 'configToken' | 'writeConfig', argument: object): { code: string; token?: string } => {
+  const writer = JSON.stringify(new URL('./config-writer.ts', import.meta.url).href);
+  const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+    `const writer = await import(${writer}); console.log(JSON.stringify(await writer.${name}(${JSON.stringify(argument)})));`],
+  { encoding: 'utf8', env: { ...process.env, OPENCHAMBER_SERVICE_TOKEN: serviceToken } });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+};
+
+describe('the token of a service that runs more than one thread', () => {
+  test('is accepted by another loaded copy of the writer with the same service token, and by no other', async () => {
+    const at = await stage('user', '{ "enabled": true }');
+    const read = asService('start-one', 'configToken', at.target);
+    assert.equal(read.code, 'ok');
+    const request = { target: at.target, token: read.token, changes: [set('enabled', false)], backupDir: at.backupDir };
+    // After a restart the service has another token.
+    assert.deepEqual(asService('start-two', 'writeConfig', request), { code: 'changed' });
+    assert.deepEqual(asService('start-one', 'writeConfig', request), { code: 'written' });
   });
 });

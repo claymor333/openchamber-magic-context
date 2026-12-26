@@ -12,7 +12,7 @@ A project file cannot change `language`, `smart_notes.enabled`, `protected_token
 
 ## How a file is written
 
-`service/config-writer.ts` has two functions. `configToken(target)` returns a token for the file as it is now. `writeConfig({ target, token, changes, backupDir })` changes it and returns a fixed code. Neither returns text of a file, a value, or a parser message.
+`service/config-writer.ts` has two functions. `configToken(target)` returns a token for the file as it is now. The token is keyed with the token that OpenChamber gives the service at each start, so a read on one thread of the service makes a token that the other thread accepts, and a restart makes old tokens invalid. `writeConfig({ target, token, changes, backupDir })` changes it and returns a fixed code. Neither returns text of a file, a value, or a parser message.
 
 A `target` is the user's file or one project folder. A change is `{ path, value }` or `{ path, remove: true }`. A path is a list of names, so a model name with dots is one part: `['cache_ttl', 'openai/gpt-5.5']`. One request has at most 100 changes. If one of them is refused, nothing is written.
 
