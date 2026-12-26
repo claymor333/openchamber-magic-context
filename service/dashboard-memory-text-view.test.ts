@@ -132,6 +132,26 @@ describe('the text of a memory', () => {
     assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 't2', content: 'A better fact' }]]);
   });
 
+  test('has nothing to save while only the space around the stored text differs', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    for (const typed of ['Fact 2 ', '\n Fact 2']) {
+      await view.type('memory-content', typed);
+      assert.equal(saveOff(view), true, JSON.stringify(typed));
+      await view.click('memory-save');
+    }
+    // The same in the box that stands over the list.
+    await view.pick('memory-category', 'NAMING');
+    assert.equal(view.byFocus('memory-save:2')!.getAttribute('aria-disabled'), 'true');
+    await view.type('memory-content:2', 'Fact 2\n');
+    assert.equal(view.byFocus('memory-save:2')!.getAttribute('aria-disabled'), 'true');
+    await view.click('memory-save:2');
+    assert.deepEqual(view.sent(), []);
+    await view.type('memory-content:2', 'Fact two');
+    assert.equal(view.byFocus('memory-save:2')!.getAttribute('aria-disabled'), 'false');
+  });
+
   test('is given up with Cancel', async () => {
     const view = await openEditing();
     await open(view);

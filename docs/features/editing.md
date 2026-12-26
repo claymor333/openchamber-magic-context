@@ -137,7 +137,7 @@ The row keeps its stored project path. The log and the epochs use the project's 
 
 ### Text and category
 
-**Edit Content** in the panel puts the text in a box, with **Save** and **Cancel**. The text is saved trimmed, and an empty one is refused. There is no edit button for a memory with a hidden credential.
+**Edit Content** in the panel puts the text in a box, with **Save** and **Cancel**. The text is saved trimmed, and an empty one is refused. **Save** is off while the trimmed text is the stored one. There is no edit button for a memory with a hidden credential.
 
 - The rules are those of Magic Context's own update, which does more than the dashboard's: the memory becomes private (not shareable), its classification marker and memory mural cue are cleared, and its file links and embedding are deleted, so that Magic Context makes them again. The log gets an `update` entry. The epoch does not change.
 - The old row and its file links are kept in a recovery copy.

@@ -21,8 +21,8 @@ const CATEGORIES = [
 /** The controls of the panel that send a write. */
 type From = 'category' | 'status' | 'content' | 'actions';
 
-/** A text that is not saved yet, with the version of the stored text that the edit began with. */
-type Draft = { version: string; text: string };
+/** A text that is not saved yet, with the stored text that the edit began with and its version. */
+type Draft = { version: string; was: string; text: string };
 
 /** The memories of each project that have such a text. It outlives the tab, as the texts do. */
 const unsavedOf = new WeakMap<Page, Map<string, Set<number>>>();
@@ -214,8 +214,11 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     box.value = draftOf(id)?.text ?? memory!.content;
     // What is typed while the save runs would be lost with its answer.
     box.readOnly = sending;
-    /** Nothing to save: the text is the old one, or empty. */
-    const off = (): boolean => sending || !draftOf(id)?.text.trim();
+    /** Nothing to save: the text is empty, or the stored one but for the space around it. */
+    const off = (): boolean => {
+      const typed = draftOf(id);
+      return sending || !typed?.text.trim() || typed.text.trim() === typed.was.trim();
+    };
     const save = button('btn sm primary', t.memorySave, `memory-save${suffix}`, () => {
       const typed = draftOf(id);
       if (!typed || off()) return;
@@ -230,7 +233,10 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     // The panel is not drawn again while the user types, so the button follows here.
     box.addEventListener('input', () => {
       if (memory && box.value === memory.content) dropDraft(id);
-      else keepDraft(id, { version: draftOf(id)?.version ?? memory!.textVersion!, text: box.value });
+      else {
+        const began = draftOf(id) ?? { version: memory!.textVersion!, was: memory!.content };
+        keepDraft(id, { version: began.version, was: began.was, text: box.value });
+      }
       save.setAttribute('aria-disabled', String(off()));
     });
     const cancel = button('btn sm', t.dialogCancel, `memory-edit-cancel${suffix}`, () => {
