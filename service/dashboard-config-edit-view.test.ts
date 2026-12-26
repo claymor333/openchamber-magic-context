@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { configView } from '../dashboard/controller-config.js';
 import { validText } from './config-keys.js';
-import type { FakeElement } from './fake-dom.js';
+import { FakeElement } from './fake-dom.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
 
 const row = (key: string, show = 'value', value: string | null = 'x') => ({ key, group: 'general', show, value, about: null });
@@ -66,7 +66,7 @@ const open = async (over: Over = {}) => {
     : path === '/dashboard/config/project'
       ? { ...envelope, project: query!.id, file: { state: 'ready', path: '/work/one/.cortexkit/magic-context.jsonc', rows: [row('toast_duration_ms', 'value', '9000')], truncated: false } }
       : path === '/dashboard/editing' ? { ...envelope, editing: over.editing ?? true, copies: 0 }
-        : path === '/dashboard/settings' ? over.settingsFail ? null : over.settingsWait ? over.settingsWait.then(() => settingsOf(query!)) : settingsOf(query!)
+        : path === '/dashboard/settings' ? over.settingsWait ? over.settingsWait.then(() => over.settingsFail ? null : settingsOf(query!)) : over.settingsFail ? null : settingsOf(query!)
           : null, new Map(), over.picker ? { picker: () => over.picker! } : {});
   await settle();
   const sent = () => view.posted.splice(0).map(({ path, body }) => ({ path, body: JSON.parse(body) as Record<string, any> }));
@@ -196,6 +196,79 @@ describe('config editing: while the settings are not read', () => {
     // The button that is on screen now, not only one of the same name.
     assert.ok(document.activeElement as unknown === view.byFocus('config-section-context'));
     assert.equal(view.flag('config-section-context', 'aria-current'), 'page');
+  });
+
+  // Taken once: a test that lays a page out again must not take its own stand-ins for the originals.
+  const real = {
+    all: FakeElement.prototype.querySelectorAll, one: FakeElement.prototype.querySelector, style: globalThis.getComputedStyle,
+  };
+  /** A page layout on the fake DOM: each row, note and Save line has a height, and the document scrolls. */
+  const layOut = (t: { after: (undo: () => void) => void }, view: Opened, scrolls: 'document' | 'view', scrollTop: number) => {
+    // The view's area may scroll by its style at any width; on a narrow page the document does it.
+    Object.assign(globalThis, { getComputedStyle: () => ({ overflowY: 'auto' }) });
+    const page = { scrollTop: scrolls === 'document' ? scrollTop : 0 };
+    Object.assign(document, { scrollingElement: page });
+    const area = view.byClass('scroll-area')[0]! as FakeElement & { scrollTop: number };
+    area.scrollTop = scrolls === 'view' ? scrollTop : 0;
+    const scroller = scrolls === 'view' ? area : page;
+    const has = (element: FakeElement, name: string) => element.className.split(' ').includes(name);
+    const height = (element: FakeElement) => has(element, 'config-field') ? 100 : has(element, 'note') ? 90 : has(element, 'config-form-bar') ? 40 : 0;
+    const shown = (element: FakeElement): FakeElement[] => element.hidden ? [] : [element, ...element.children.flatMap(shown)];
+    const top = (element: FakeElement) => {
+      if (element === area) return 0;
+      let root = element;
+      while (root.parent) root = root.parent;
+      const all = shown(root);
+      return all.slice(0, all.indexOf(element)).reduce((sum, before) => sum + height(before), 0) - scroller.scrollTop;
+    };
+    const proto = FakeElement.prototype as unknown as Record<string, unknown>;
+    Object.assign(proto, {
+      querySelectorAll(this: FakeElement, selector: string) {
+        return selector.startsWith('.config-field') ? this.findAll((element) => has(element, 'config-field')) : real.all.call(this, selector);
+      },
+      querySelector(this: FakeElement, selector: string) {
+        return selector.startsWith('.') ? this.find((element) => has(element, selector.slice(1))) ?? null : real.one.call(this, selector);
+      },
+      getClientRects(this: FakeElement) { let at: FakeElement | null = this; while (at && !at.hidden) at = at.parent; return at ? [] : [1]; },
+      getBoundingClientRect(this: FakeElement) { return { top: top(this), bottom: top(this) + height(this) }; },
+    });
+    t.after(() => {
+      Object.assign(proto, { querySelectorAll: real.all, querySelector: real.one });
+      delete proto.getClientRects;
+      delete proto.getBoundingClientRect;
+      Object.assign(globalThis, { getComputedStyle: real.style });
+    });
+    return scroller;
+  };
+  /** The first setting that reaches into the screen, and where its row starts. */
+  const reading = (view: Opened) => {
+    const row = view.byClass('config-field').find((element) => (element as unknown as HTMLElement).getBoundingClientRect().bottom > 0)!;
+    // The value of a setting for all models has the key of the setting, with `.default` once the form is there.
+    return { key: row.find((element) => element.className === 'config-field-key')!.textContent.replace(/\.default$/, ''), top: (row as unknown as HTMLElement).getBoundingClientRect().top };
+  };
+
+  test('keeps the setting that the user reads at its place when the settings arrive, or their read fails', async (t) => {
+    for (const [fail, scrolls] of [[false, 'document'], [true, 'document'], [false, 'view'], [true, 'view']] as const) {
+      const settings = gate();
+      const over: Over = { settingsWait: settings.wait };
+      const view = await open(over);
+      await view.go('context');
+      const scroller = layOut(t, view, scrolls, 250);
+      const before = reading(view);
+      over.settingsFail = fail;
+      await settings.open();
+      assert.equal(view.byClass('config-editing').length, fail ? 0 : 1);
+      assert.deepEqual(reading(view), before, `failed: ${fail}, scrolled: ${scrolls}`);
+      assert.notEqual(scroller.scrollTop, 250);
+    }
+  });
+
+  test('leaves a page that is at its top there', async (t) => {
+    const settings = gate();
+    const view = await open({ settingsWait: settings.wait });
+    const scroller = layOut(t, view, 'document', 0);
+    await settings.open();
+    assert.equal(scroller.scrollTop, 0);
   });
 
   test('shows the whole page for reading only after a failed read, with the failure, until a read works', async () => {

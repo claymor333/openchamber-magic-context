@@ -3,6 +3,7 @@ import { createConfigEditing, type ConfigTargetName } from './config-editing.js'
 import { configSchema, parseDto, projectConfigSchema, type ConfigOverview, type ProjectConfig } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, keepingScroll, node, replaceKeepingFocus } from './dom.js';
+import { keepReading } from './keep-reading.js';
 import { createRecoveryCopies } from './recovery-copies.js';
 import { createResource } from './resource.js';
 import { configEditStyles } from './styles-config-edit.js';
@@ -14,6 +15,8 @@ export const configView: ViewFactory = (page) => {
   let target: 'user' | 'projects' = 'user';
   let selected = '';
   let drawn = '';
+  /** The page that is on screen, for which the reading position counts. */
+  let onScreen = '';
   const userState: ConfigPageState = { section: '', keys: false };
   const projectState: ConfigPageState = { section: '', keys: false };
   const element = node('div', 'mc-view mcs mc-config');
@@ -75,20 +78,30 @@ export const configView: ViewFactory = (page) => {
       editing.signature()]);
     if (signature === drawn) return editing.refresh();
     drawn = signature;
-    const draw = (...children: HTMLElement[]): void => {
+    const same = onScreen === `${target}:${selected}`;
+    onScreen = `${target}:${selected}`;
+    if (same) keepReading(content, () => draw(data));
+    else draw(data);
+  };
+
+  const draw = (data: ConfigOverview | null): void => {
+    const t = copy[page.locale()];
+    const file = (project.data as ProjectConfig | null)?.file;
+    /** Replaces the content. The section tabs, which scroll sideways on a narrow page, stay where they are. */
+    const put = (...children: HTMLElement[]): void => {
       const scrolled = keepingScroll(content, 'config-section-index');
       replaceKeepingFocus(content, ...children);
       scrolled();
     };
     const pending = (failure: unknown) => failure ? [] : [node('div', 'empty-state', t.loading)];
-    if (!data) return draw(...pending(overview.failure));
+    if (!data) return put(...pending(overview.failure));
     if (target === 'user') {
-      draw(renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form(), editing.notices()));
+      put(renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form(), editing.notices()));
       return editing.refresh();
     }
-    if (!selected) return draw(renderConfigProjects(data, selected, page.locale(), select));
+    if (!selected) return put(renderConfigProjects(data, selected, page.locale(), select));
     const back = button('btn sm config-back', t.configBack, 'config-back', () => select(''));
-    draw(back, ...file
+    put(back, ...file
       ? [renderConfigFile(file, page.locale(), projectState, 'project', page.openUrl, editing.form(), editing.notices())] : pending(project.failure));
     editing.refresh();
   };
@@ -105,6 +118,7 @@ export const configView: ViewFactory = (page) => {
       editing.leave();
       content.replaceChildren();
       drawn = '';
+      onScreen = '';
     },
     refreshMs: null,
     render,
