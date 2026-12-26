@@ -8966,9 +8966,28 @@ var shown = (scope, config) => settingsOf(scope, config).slice(0, MAX_ENTRIES2).
   const hidden = at.some(holdsSecret) || holdsSecret(value);
   return { path: at.map(redactSecretText), value: hidden ? null : value, hidden };
 });
+var only = (value, names) => {
+  const object = record2(value);
+  return !!object && Object.entries(object).every(([name, part]) => Object.hasOwn(names, name) && names[name](part));
+};
+var text = (value) => typeof value === "string";
+var modelBlock = (qualifier, level) => (value) => {
+  const entry = (item) => text(item) || only(item, { model: text, [qualifier]: level }) && text(record2(item).model);
+  return only(value, { model: entry, fallback_models: (list) => Array.isArray(list) && list.every(entry), [qualifier]: level });
+};
+var PI_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+var agentModels = (value) => only(value, {
+  opencode: modelBlock("variant", text),
+  pi: modelBlock("thinking_level", (level) => PI_LEVELS.includes(level)),
+  omp: modelBlock("thinking_level", (level) => [...PI_LEVELS, "inherit", "auto"].includes(level))
+});
+var profilesOf = (user) => {
+  const profiles = record2(user.profiles);
+  return profiles && Object.entries(profiles).every(([name, profile]) => name.trim() !== "" && only(profile, { historian: agentModels, dreamer: agentModels })) ? profiles : undefined;
+};
 var profileOf = (user, project) => {
   const selected = [project.profile, user.profile].map((value) => typeof value === "string" ? value.trim() : "").find(Boolean);
-  const profiles = record2(user.profiles);
+  const profiles = profilesOf(user);
   const config = selected && profiles && Object.hasOwn(profiles, selected) ? record2(profiles[selected]) : undefined;
   return config ? { name: selected, config } : null;
 };

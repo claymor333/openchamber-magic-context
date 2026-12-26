@@ -215,7 +215,7 @@ While Allow editing is on, the general settings that the [config writer](config-
 - A number outside its range is marked and keeps **Save** off.
 - A switch that shows other settings shows them at once. A setting with unsaved text stays in its section.
 - The page checks a number, model, cache time, language, and schedule with the rules of the service before it sends them. It names a setting that the service would refuse, and **Save** stays off
-- When the selected profile sets a model that the user file also sets, the Config view says that the profile overrides it. A project file's own model wins over the profile. The Dreamer tab of a project does not say this
+- When the selected profile sets a model that the user file also sets, the Config view says that the profile overrides it. A project file's own model wins over the profile. As in Magic Context, one profile that is not valid turns all profiles off, and the page then says nothing about a profile and takes no dreamer block from one. The Dreamer tab of a project does not say this
 - On a project, the page says which `execute_threshold_percentage` and `execute_threshold_tokens` values Magic Context 0.49.167 ignores: a project file can only raise a threshold that the user has (65% when the user sets no percentage). The value can still be saved.
 - The page says beforehand when a change turns the Dreamer on, and keeps the Dreamer tasks read-only while a file has old Dreamer keys. A file that the writer cannot change safely has no controls.
 - While a save runs the fields are read-only, until the file has been read again. When the file changed after it was read, nothing is written and the texts stay; a second **Save** writes them over the new file.

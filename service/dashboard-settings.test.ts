@@ -211,6 +211,30 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     }
   });
 
+  test('knows no profile while one of the profiles is not valid, as Magic Context does', async () => {
+    // Each case was also loaded with Magic Context 0.49.167.
+    const cases: Array<[boolean, string]> = [
+      [true, '"other": {}'],
+      [true, '"other": { "dreamer": { "omp": { "thinking_level": "auto" } } }'],
+      [true, '"other": { "historian": { "opencode": { "fallback_models": [{ "model": "a/b", "variant": "high" }] } } }'],
+      [false, '"other": { "memory": {} }'],
+      [false, '"other": { "dreamer": { "claude": {} } }'],
+      [false, '"other": { "dreamer": { "opencode": { "tasks": {} } } }'],
+      [false, '"other": { "dreamer": { "opencode": { "thinking_level": "low" } } }'],
+      [false, '"other": { "dreamer": { "pi": { "thinking_level": "auto" } } }'],
+      [false, '"other": { "historian": { "opencode": { "model": 1 } } }'],
+      [false, '"other": { "historian": { "opencode": { "fallback_models": [{ "model": "a/b", "thinking_level": "low" }] } } }'],
+      [false, '" ": {}'],
+      [false, '"other": null'],
+    ];
+    for (const [valid, other] of cases) {
+      const at = await setup(`{ "profile": "p", "profiles": { "p": { "dreamer": {} }, ${other} } }`, '{ "dreamer": { "inject_docs": false } }');
+      const { profile, dreamer } = await at.projectSettings();
+      assert.equal(profile?.name, valid ? 'p' : undefined, other);
+      assert.equal(dreamer.inheritedBlock, valid, other);
+    }
+  });
+
   test('refuses the removal of a schedule', async () => {
     const at = await setup('{ "dreamer": { "tasks": { "verify": { "schedule": "" } } } }', null);
     const before = await read(at.userFile);

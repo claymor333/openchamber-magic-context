@@ -85,10 +85,35 @@ const shown = (scope: ConfigScope, config: Config): SettingEntry[] => settingsOf
     return { path: at.map(redactSecretText), value: hidden ? null : value, hidden };
   });
 
+const only = (value: unknown, names: Record<string, (part: unknown) => boolean>): boolean => {
+  const object = record(value);
+  return !!object && Object.entries(object).every(([name, part]) => Object.hasOwn(names, name) && names[name]!(part));
+};
+const text = (value: unknown): boolean => typeof value === 'string';
+
+/** A harness block of a profile, as `ConfigProfileSchema` of Magic Context 0.49.167 allows it. */
+const modelBlock = (qualifier: string, level: (value: unknown) => boolean) => (value: unknown): boolean => {
+  const entry = (item: unknown): boolean => text(item) || only(item, { model: text, [qualifier]: level }) && text(record(item)!.model);
+  return only(value, { model: entry, fallback_models: (list) => Array.isArray(list) && list.every(entry), [qualifier]: level });
+};
+const PI_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const agentModels = (value: unknown): boolean => only(value, {
+  opencode: modelBlock('variant', text),
+  pi: modelBlock('thinking_level', (level) => PI_LEVELS.includes(level as string)),
+  omp: modelBlock('thinking_level', (level) => [...PI_LEVELS, 'inherit', 'auto'].includes(level as string)),
+});
+
+/** Magic Context ignores all profiles when one of them is not valid. */
+const profilesOf = (user: Config): Config | undefined => {
+  const profiles = record(user.profiles);
+  return profiles && Object.entries(profiles).every(([name, profile]) => name.trim() !== ''
+    && only(profile, { historian: agentModels, dreamer: agentModels })) ? profiles : undefined;
+};
+
 /** The profile of the user file that the project, or else the user, selects (`resolveConfigProfile`). */
 const profileOf = (user: Config, project: Config): { name: string; config: Config } | null => {
   const selected = [project.profile, user.profile].map((value) => typeof value === 'string' ? value.trim() : '').find(Boolean);
-  const profiles = record(user.profiles);
+  const profiles = profilesOf(user);
   const config = selected && profiles && Object.hasOwn(profiles, selected) ? record(profiles[selected]) : undefined;
   return config ? { name: selected!, config } : null;
 };
