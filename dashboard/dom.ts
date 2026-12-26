@@ -20,11 +20,24 @@ export const button = (className: string, text: string, focusKey: string, onClic
   return element;
 };
 
-/** Replaces the content and returns the focus to the same control when it was inside. */
+/**
+ * Replaces the content and returns the focus to the same control when it was inside. A field also
+ * keeps its selection and its scroll position, which a new element does not have.
+ */
 export const replaceKeepingFocus = (container: HTMLElement, ...children: HTMLElement[]): void => {
-  const focusKey = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus');
+  const held = document.activeElement as HTMLTextAreaElement | null;
+  const focusKey = held?.getAttribute?.('data-focus');
+  // Read before the redraw. A control that is not a text field has no selection.
+  const { selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = held ?? {} as Partial<HTMLTextAreaElement>;
   container.replaceChildren(...children);
-  if (focusKey) container.querySelector?.<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  const next = focusKey ? container.querySelector?.<HTMLTextAreaElement>(`[data-focus="${CSS.escape(focusKey)}"]`) : null;
+  if (!next) return;
+  next.focus({ preventScroll: true });
+  if (typeof selectionStart !== 'number' || typeof next.selectionStart !== 'number') return;
+  next.setSelectionRange(selectionStart, selectionEnd!, selectionDirection!);
+  // After the selection, which may scroll to the caret.
+  next.scrollTop = scrollTop!;
+  next.scrollLeft = scrollLeft!;
 };
 
 export const fill = (template: string, values: Record<string, string | number>): string =>
