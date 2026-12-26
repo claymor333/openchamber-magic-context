@@ -109,9 +109,13 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
       const { field, actions: row } = writes.editor(key, { version, content: entry.content }, editLabels(locale), saved(entry.id));
       return append(node('div', 'card'), ...field, meta, row);
     }
+    const edit = page.editing.allowed() && version ? editButton(key, entry, version, locale) : null;
+    const why = edit && entry.editable === false ? node('p', 'mc-hint', copy[locale].textNotEditable) : null;
+    why?.setAttribute('id', `why:${key}`);
+    if (why) edit!.setAttribute('aria-describedby', `why:${key}`);
     return append(textCard('card', entry.content, entry.cut, locale),
-      page.editing.allowed() && version ? foot(meta, editButton(key, entry, version, locale), deleteButton(key, entry.id, version, locale)) : meta,
-      page.editing.allowed() && version && entry.editable === false ? node('p', 'mc-hint', copy[locale].textNotEditable) : null,
+      edit ? foot(meta, edit, deleteButton(key, entry.id, version!, locale)) : meta,
+      why,
       writes.message(key));
   };
 

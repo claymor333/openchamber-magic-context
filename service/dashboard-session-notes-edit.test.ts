@@ -74,6 +74,10 @@ describe('note controls', () => {
     assert.equal(view.byFocus('edit:note:ses_one:6')!.getAttribute('aria-disabled'), 'true', 'a cut text cannot be edited');
     // A phone has no hover, so the reason stands on the page, under that row only.
     assert.equal(view.byClass('mcp-part')[0]!.text.split(copy.en.textNotEditable).length, 2);
+    // A screen reader says the reason with the button.
+    const why = view.byClass('mc-hint').find((line) => line.textContent === copy.en.textNotEditable)!;
+    assert.equal(view.byFocus('edit:note:ses_one:6')!.getAttribute('aria-describedby'), why.getAttribute('id'));
+    assert.ok(why.getAttribute('id'));
     await view.click('edit:note:ses_one:6');
     assert.equal(view.byTag('textarea').length, 0);
   });

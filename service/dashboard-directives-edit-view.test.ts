@@ -55,6 +55,10 @@ describe('directive controls', () => {
     assert.equal(view.byFocus('edit:directive:3')!.getAttribute('aria-disabled'), 'true', 'a hidden text cannot be edited');
     // A phone has no hover, so the reason stands on the page, under that row only.
     assert.equal(view.text().split(copy.en.textNotEditable).length, 2);
+    // A screen reader says the reason with the button.
+    const why = view.byClass('mc-hint').find((line) => line.textContent === copy.en.textNotEditable)!;
+    assert.equal(view.byFocus('edit:directive:3')!.getAttribute('aria-describedby'), why.getAttribute('id'));
+    assert.ok(why.getAttribute('id'));
     await view.click('edit:directive:3');
     assert.equal(view.byTag('textarea').length, 0);
   });

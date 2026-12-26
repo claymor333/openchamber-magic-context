@@ -49,9 +49,10 @@ const memoryControls = (memory: Memory, version: string, { writes }: DirectiveEd
   const edit = button('btn sm', t.directiveEdit, `edit:${key}`, () => {
     if (memory.editable !== false && !writes.busy(key)) writes.edit(key, version, memory.content);
   });
-  if (memory.editable === false) {
-    edit.setAttribute('aria-disabled', 'true');
-  } else if (writes.busy(key)) edit.setAttribute('aria-disabled', 'true');
+  if (memory.editable === false || writes.busy(key)) edit.setAttribute('aria-disabled', 'true');
+  const why = memory.editable === false ? node('p', 'mc-hint', t.textNotEditable) : null;
+  why?.setAttribute('id', `why:${key}`);
+  if (why) edit.setAttribute('aria-describedby', `why:${key}`);
   const status = memory.status === 'active'
     ? writes.twice(key, { className: 'btn sm', label: t.directiveDismiss, focusKey: `status:${memory.id}`, hint: t.directiveDismissEffect, name: 'directive-dismiss', body })
     : memory.status === 'dismissed'
@@ -63,7 +64,7 @@ const memoryControls = (memory: Memory, version: string, { writes }: DirectiveEd
   });
   // The hint of a waiting click takes a line of its own under the buttons, as does why Edit is off.
   return actions(edit, ...status.slice(0, 1), remove, ...status.slice(1),
-    ...memory.editable === false ? [node('p', 'mc-hint', t.textNotEditable)] : []);
+    ...why ? [why] : []);
 };
 
 const candidateControls = (candidate: Candidate, version: string, { writes }: DirectiveEditing, t: (typeof copy)[Locale]): HTMLElement => {
