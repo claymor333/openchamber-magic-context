@@ -8,6 +8,7 @@ import { TASKS } from './dreamer-rules.js';
 import { HARNESSES, modelName, pickButton, qualifierOf, validModel, validVariant, type Harness } from './model-field.js';
 import { needsRestart } from './config-fields.js';
 import { append, button, fill, node } from './dom.js';
+import { validText } from '../service/config-keys.js';
 import { writeMessage } from './editing.js';
 import { createResource, type Resource } from './resource.js';
 import type { Page } from './view.js';
@@ -133,6 +134,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (text.trim() === '') return false;
     if (rule.type === 'model') return !validModel(text.trim());
     if (rule.type === 'variant') return !validVariant(text.trim());
+    if (rule.type === 'ttl' || rule.type === 'language' || rule.type === 'schedule') return !validText(rule.type, text.trim());
     if (rule.type !== 'number') return false;
     const value = Number(text);
     return !Number.isFinite(value) || (rule.min !== null && value < rule.min) || (rule.max !== null && value > rule.max)
@@ -389,7 +391,8 @@ export const createConfigEditing = ({ page, changed, find }: {
       element.setAttribute('aria-invalid', String(bad));
       note.textContent = removed ? t().configRemoved : !bad ? ''
         : field.rule.type === 'model' ? t().modelFormat : field.rule.type === 'variant' ? t().variantFormat
-          : fill(t().configRange, { min: field.rule.min ?? '', max: field.rule.max ?? '∞' });
+          : field.rule.type === 'number' ? fill(t().configRange, { min: field.rule.min ?? '', max: field.rule.max ?? '∞' })
+            : fill(t().configRefusedValue, { name: field.path.join('.') });
       disable(pick, writing || !page.editing.allowed());
       if (!remove) return;
       remove.textContent = removed ? t().configKeep : t().configRemove;
@@ -692,6 +695,7 @@ export const createConfigEditing = ({ page, changed, find }: {
           offered ? words.configDefaultAdded : null,
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
           ...stay.map((path) => fill(words.modelKept, { name: path.join('.') })),
+          ...list.filter((entry) => entry.bad).map((entry) => fill(words.configRefusedValue, { name: entry.change.path.join('.') })),
           ...found ? ignoredThresholds().map((name) => fill(words.configThresholdIgnored, { name })) : [],
           found?.dreamer.legacyOff === 'user' ? words.dreamerOffUser : null,
           !dreamer || turned === true || found!.dreamer.legacyOff === 'user' ? null

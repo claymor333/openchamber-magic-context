@@ -1,6 +1,7 @@
 // Changes of a project's Dreamer tasks, as in the dashboard's DreamerPanel.tsx (the switch of a card)
 // and DreamerProjectConfigPanel.tsx (the schedules). The settings are written to the project's
 // magic-context.jsonc. The editor is in the page here, not in a window of its own.
+import { validText } from '../service/config-keys.js';
 import { settingsSchema, type Settings } from '../dashboard-settings-shared.js';
 import { parseDto, type ProjectCard } from '../dashboard-shared.js';
 import { needsRestart } from './config-fields.js';
@@ -196,10 +197,13 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     }, savedText(), undefined, task);
   };
 
-  const bad = (): boolean => Object.keys(TASKS).some((task) => MODEL_FIELDS.some((field) => {
-    const text = draft(task, field);
-    return text !== undefined && invalid(field, text);
-  }));
+  const bad = (): boolean => Object.keys(TASKS).some((task) => {
+    const schedule = draft(task, 'schedule');
+    return schedule !== undefined && !validText('schedule', schedule.trim()) || MODEL_FIELDS.some((field) => {
+      const text = draft(task, field);
+      return text !== undefined && invalid(field, text);
+    });
+  });
 
   const save = (): void => {
     if (writing || !writable() || bad()) return;
@@ -415,8 +419,10 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       controls.select.value = preset ? value : CUSTOM;
       if (controls.cron.value !== value) controls.cron.value = value;
       const shaped = value.trim() === '' || value.trim().split(/\s+/).length === 5;
-      controls.words.textContent = shaped ? describeCron(value, page.locale()) : words.dreamerCronInvalid;
-      controls.words.className = shaped ? 'dreamer-cron-human' : 'dreamer-cron-human invalid';
+      const taken = validText('schedule', value.trim());
+      controls.words.textContent = !shaped ? words.dreamerCronInvalid
+        : !taken ? fill(words.configRefusedValue, { name: `dreamer.tasks.${task}.schedule` }) : describeCron(value, page.locale());
+      controls.words.className = shaped && taken ? 'dreamer-cron-human' : 'dreamer-cron-human invalid';
       // Text that is typed while a write runs would be lost.
       controls.select.disabled = writing;
       controls.cron.readOnly = writing;

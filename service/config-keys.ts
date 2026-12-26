@@ -169,6 +169,9 @@ const scalar = (rule: ValueRule, value: unknown): boolean => {
   }
 };
 
+/** Whether the writer takes this text. The page asks before it sends one, so that it can name the setting. */
+export const validText = (type: 'ttl' | 'language' | 'schedule', value: string): boolean => scalar({ type }, value);
+
 /** Whether a new value may be written: for the whole setting, or for the entry of one model. */
 export const validValue = (key: PermittedKey, model: string | null, value: unknown): boolean => {
   if (model !== null || !key.map) return scalar(key.value, value);

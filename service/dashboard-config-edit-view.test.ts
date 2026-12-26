@@ -433,6 +433,20 @@ describe('config editing: what the user is told and shown', () => {
     assert.deepEqual(await view.changes(), [gone(`${PERCENT} a/b`)]);
   });
 
+  test('keeps Save off and names the setting for a cache time or a language that Magic Context does not accept', async () => {
+    const view = await open({ values: USER_VALUES, rows: USER_ROWS });
+    for (const [tab, name, text] of [['context', 'cache_ttl.openai/gpt-5.5', '5 minutes'], ['general', 'language', 'xx']] as const) {
+      await view.go(tab);
+      await view.type(`config-input:${name}`, text);
+      assert.equal(view.flag(`config-input:${name}`, 'aria-invalid'), 'true');
+      assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+      assert.ok(view.text().includes(`${name}: Magic Context does not accept this value`), name);
+      await view.press('config-discard');
+    }
+    await view.type('config-input:language', 'ja');
+    assert.equal(view.flag('config-save', 'aria-disabled'), null);
+  });
+
   test('that the old switch keeps the Dreamer off, and one Save turns it on', async () => {
     for (const values of [[], [entry('dreamer disable', false)]]) {
       const view = await open({ values, dreamer: { disabled: true, legacyOff: 'own' } });

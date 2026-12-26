@@ -247,6 +247,16 @@ describe('dreamer editing: the schedules', () => {
     assert.equal(view.focused(), 'dream-save');
   });
 
+  test('keeps Save off for a schedule that Magic Context does not accept, and says so on its task', async () => {
+    const view = await edit();
+    await view.type('dream-cron:curate', '99 * * * *');
+    assert.equal(view.flag('dream-save', 'aria-disabled'), 'true');
+    assert.match(view.text(), /Magic Context does not accept this value/);
+    await view.type('dream-cron:curate', '0 5 * * *');
+    assert.equal(view.flag('dream-save', 'aria-disabled'), null);
+    assert.doesNotMatch(view.text(), /does not accept/);
+  });
+
   test('reads nothing for a tab that was left when the answer of a write comes late', async () => {
     const view = await edit();
     await view.type('dream-cron:curate', '0 5 * * *');
