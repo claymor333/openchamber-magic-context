@@ -24,6 +24,21 @@ const stateOf = (page: Page): State => {
 /** How long `secondClickButton` waits for the second click. */
 const ARMED_MS = 3_000;
 
+/** The styles of the controls below `scope`. The buttons themselves are those of the view. */
+export const entryWriteStyles = (scope: string): string => `
+${scope} .card-actions, ${scope} .mc-write-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+${scope} .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+${scope} .btn.danger { background: #dc2626; border-color: var(--red); color: #fff; }
+:root[data-theme="light"] ${scope} .btn.danger { background: #991b1b; }
+${scope} .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+${scope} .code-editor { display: block; width: 100%; min-height: 80px; margin: 4px 0 8px; padding: 12px; background: var(--bg-base); border: 1px solid var(--border-control); border-radius: var(--radius-md); font-family: var(--mono-font); font-size: 12px; line-height: 1.6; color: var(--text-primary); resize: vertical; }
+${scope} .mc-hint { flex-basis: 100%; font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
+${scope} .mc-hint:empty { display: none; }
+${scope} .mc-stored { margin: 4px 0; padding: 6px 8px; border-left: 3px solid var(--amber); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+${scope} .mc-write-message { flex-basis: 100%; margin-top: 6px; font-size: 12px; color: var(--red); overflow-wrap: anywhere; }
+${scope} .mc-orphan { margin-bottom: 12px; }
+`;
+
 export type EditorLabels = { field: string; save: string; empty: string; stored: string; gone: string; effect: string };
 
 export type EntryWrites = ReturnType<typeof createEntryWrites>;

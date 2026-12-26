@@ -29,7 +29,8 @@ describe('dashboard session facts and notes', () => {
     await view.click('part:facts');
     assert.deepEqual(reads(view.asked()), ['facts']);
     await view.click('part:notes');
-    assert.deepEqual(reads(view.asked()), ['notes', 'notes?smart']);
+    // The notes have edit controls, so the editing setting is read with them.
+    assert.deepEqual(reads(view.asked()), ['notes', 'notes?smart', '/dashboard/editing']);
     await view.click('part:facts');
     assert.deepEqual(view.asked(), [], 'a part that was read stays while the session is open');
   });
@@ -80,6 +81,6 @@ describe('dashboard session facts and notes', () => {
     view.asked();
     await view.click(`session:${row.id}`);
     await view.click('part:notes');
-    assert.deepEqual(reads(view.asked()), ['detail', 'compartments', 'notes', 'notes?smart']);
+    assert.deepEqual(reads(view.asked()), ['detail', 'compartments', 'notes', 'notes?smart', '/dashboard/editing']);
   });
 });

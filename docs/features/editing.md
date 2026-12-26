@@ -77,6 +77,16 @@ The controls of the [User Directives](dashboard.md#user-directives) page. The st
 
 All but `candidate-delete` raise the version of the global user profile (`__global__` in `project_state`), which tells running sessions that the profile changed.
 
+## Notes of a session
+
+The controls of the **Notes** part of an [opened session](dashboard.md#sessions). The statements are the ones of dashboard v0.21.7. Each takes the number of the note and the version that the page read; the version covers its type, status, content, session, project, and trigger, and not the times that a smart-note check moves. A note of a [managed project](#the-database-write), by its own project or by the project of its session, is refused.
+
+| Write | What it changes | Recovery copy |
+|---|---|---|
+| `note-edit` | The content, as typed, and the update time of an active session note. An empty text is refused, and so is a note whose content is cut or has a hidden part. | the old row |
+| `note-delete` | Removes a session note or a smart note that is listed. | the old row |
+| `note-dismiss` | Sets a smart note to dismissed, with the update time. No control brings it back. | the old row |
+
 ## Recovery copies
 
 A write that deletes an entry or changes stored text keeps the old rows first.

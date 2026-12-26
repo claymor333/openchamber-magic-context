@@ -1,4 +1,6 @@
 // Styles of the Sessions tab. The shared parts of the project page are in styles-project.ts.
+import { entryWriteStyles } from './entry-writes.js';
+
 export const sessionStyles = `
 .mcp .mcp-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); cursor: pointer; white-space: nowrap; user-select: none; }
 .mcp .mcp-session { display: block; width: 100%; text-align: left; font: inherit; color: inherit; }
@@ -34,6 +36,7 @@ export const sessionStyles = `
 .mcp .mcp-trigger { margin-top: 8px; font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .mcp .mcp-trigger-label { font-weight: 500; margin-right: 4px; }
 .mcp .mcp-note-state { margin-top: 6px; flex-wrap: wrap; }
+${entryWriteStyles('.mcp .mcp-part')}
 .mcp .mcp-status { text-transform: uppercase; background: var(--badge-neutral-bg); color: var(--badge-neutral-text); }
 .mcp .mcp-status.ready { background: var(--success); color: var(--on-accent); }
 .mcp .mcp-reason { font-size: 11px; font-style: italic; color: var(--text-secondary); overflow-wrap: anywhere; }

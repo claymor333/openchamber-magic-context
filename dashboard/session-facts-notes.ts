@@ -1,11 +1,12 @@
-// The Facts and Notes parts of a session, as in the dashboard's SessionViewer.tsx. The dashboard's
-// Edit, Delete, and Dismiss buttons are not here, because this page does not edit.
+// The Facts and Notes parts of a session, as in the dashboard's SessionViewer.tsx. A note has the
+// dashboard's Edit, Delete, and Dismiss buttons while editing is allowed; a fact has none.
 import { sessionFactsSchema, sessionNotesSchema, type SessionFacts, type SessionNotes } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
 import { age } from './age.js';
-import { append, fill, node } from './dom.js';
+import { append, button, fill, node } from './dom.js';
+import { createEntryWrites, type EditorLabels } from './entry-writes.js';
 import { createPaged, type Paged } from './paged.js';
 import { emptyState, waiting, type SessionPartFactory } from './session-part.js';
 
@@ -52,7 +53,7 @@ export const factsPart: SessionPartFactory = ({ page, session, detail }) => {
   };
 };
 
-export const notesPart: SessionPartFactory = ({ page, session, detail }) => {
+export const notesPart: SessionPartFactory = ({ page, session, header, detail }) => {
   const notes = (smart: boolean): Paged<Note, SessionNotes> => createPaged<Note, SessionNotes>({
     request: (offset) => page.get('/dashboard/sessions/notes', { session, offset: offset ?? '0', ...smart ? { smart: '1' } : {} }),
     parse: (body) => parseDto(sessionNotesSchema, body),
@@ -63,12 +64,64 @@ export const notesPart: SessionPartFactory = ({ page, session, detail }) => {
   }, () => page.render());
   const own = notes(false);
   const smart = notes(true);
+  // The counts in the header and in the tab change with a delete and a dismiss.
+  const writes = createEntryWrites(page, () => Promise.all([own.reloadFresh(), smart.reloadFresh(), header.reloadFresh()]));
+  const keys = `note:${session}:`;
 
-  const ownCard = (entry: Note, locale: Locale): HTMLElement => append(textCard('card', entry.content, entry.cut, locale),
-    node('div', 'card-meta', `#${entry.id} · ${age(entry.createdAt, locale)}`));
+  const editLabels = (locale: Locale): EditorLabels => {
+    const t = copy[locale];
+    return { field: t.noteField, save: t.directiveSave, empty: t.noteEmpty, stored: t.directiveStored, gone: t.directiveGone, effect: t.noteEditEffect };
+  };
+  /** As typed, as the dashboard saves it. Null: there is nothing to save. */
+  const saved = (id: number) => (text: string, version: string) =>
+    text.trim() === '' ? null : { name: 'note-edit', body: { id, version, content: text } };
+
+  const editButton = (key: string, entry: Note, version: string, locale: Locale): HTMLElement => {
+    const control = button('btn sm', copy[locale].directiveEdit, `edit:${key}`, () => {
+      if (entry.editable !== false && !writes.busy(key)) writes.edit(key, version, entry.content);
+    });
+    if (entry.editable === false || writes.busy(key)) control.setAttribute('aria-disabled', 'true');
+    if (entry.editable === false) control.setAttribute('title', copy[locale]['write_text-not-editable']);
+    return control;
+  };
+
+  const deleteButton = (key: string, id: number, version: string, locale: Locale): HTMLElement => {
+    const t = copy[locale];
+    return writes.ask(key, {
+      className: 'btn sm danger', label: t.directiveDelete, focusKey: `delete:${key}`, title: fill(t.noteDeleteTitle, { id }),
+      lines: [t.noteNoUndo, t.noteNextRead], name: 'note-delete', body: { id, version },
+    });
+  };
+
+  const actions = (...controls: HTMLElement[]): HTMLElement => append(node('div', 'card-actions'), ...controls);
+
+  const ownCard = (entry: Note, locale: Locale): HTMLElement => {
+    const key = `${keys}${entry.id}`;
+    const { version } = entry;
+    const meta = node('div', 'card-meta', `#${entry.id} · ${age(entry.createdAt, locale)}`);
+    if (writes.isOpen(key) && version) {
+      // As in the dashboard, the field stands in the place of the text.
+      const { field, actions: row } = writes.editor(key, { version, content: entry.content }, editLabels(locale), saved(entry.id));
+      return append(node('div', 'card'), ...field, meta, row);
+    }
+    return append(textCard('card', entry.content, entry.cut, locale),
+      meta,
+      page.editing.allowed() && version ? actions(editButton(key, entry, version, locale), deleteButton(key, entry.id, version, locale)) : null,
+      writes.message(key));
+  };
+
+  const smartControls = (key: string, entry: Note, version: string, locale: Locale): HTMLElement => {
+    const t = copy[locale];
+    const [dismiss, hint] = writes.twice(key, {
+      className: 'btn sm', label: t.directiveDismiss, focusKey: `dismiss:${entry.id}`, hint: t.noteDismissEffect,
+      name: 'note-dismiss', body: { id: entry.id, version },
+    });
+    return actions(dismiss!, deleteButton(key, entry.id, version, locale), hint!);
+  };
 
   const smartCard = (entry: Note, locale: Locale): HTMLElement => {
     const ready = entry.status === 'ready';
+    const key = `${keys}${entry.id}`;
     return append(node('div', 'card mcp-smart'),
       node('div', 'card-meta', `#${entry.id}`),
       node('div', 'mcp-text', entry.content),
@@ -76,7 +129,22 @@ export const notesPart: SessionPartFactory = ({ page, session, detail }) => {
       append(node('div', 'mcp-trigger'), node('span', 'mcp-trigger-label', copy[locale].noteTrigger), node('span', '', entry.surfaceCondition ?? '—')),
       append(node('div', 'mcp-row mcp-note-state'),
         node('span', ready ? 'pill mcp-status ready' : 'pill mcp-status', entry.status),
-        ready && entry.readyReason ? node('span', 'mcp-reason', entry.readyReason) : null));
+        ready && entry.readyReason ? node('span', 'mcp-reason', entry.readyReason) : null),
+      page.editing.allowed() && entry.version ? smartControls(key, entry, entry.version, locale) : null,
+      writes.message(key));
+  };
+
+  /** Open texts and messages of notes that are no longer listed. Only known once both lists are read. */
+  const orphans = (locale: Locale): HTMLElement[] => {
+    if (!own.data || !smart.data) return [];
+    const listed = new Set([...own.data.items, ...smart.data.items].map((entry) => `${keys}${entry.id}`));
+    return writes.orphans(keys, listed).map((key) => {
+      const id = Number(key.slice(keys.length));
+      const heading = node('div', 'card-meta', `#${id}`);
+      if (!writes.isOpen(key)) return append(node('div', 'card mc-orphan'), heading, writes.message(key));
+      const { field, actions: row } = writes.editor(key, null, editLabels(locale), saved(id));
+      return append(node('div', 'card mc-orphan'), heading, ...field, row);
+    });
   };
 
   return {
@@ -86,7 +154,7 @@ export const notesPart: SessionPartFactory = ({ page, session, detail }) => {
       const known = counts && counts.noteCount !== null && counts.smartNoteCount !== null;
       return fill(copy[page.locale()].sessionNotes, { count: known ? counts.noteCount! + counts.smartNoteCount! : '—' });
     },
-    resources: () => [own, smart],
+    resources: () => [own, smart, page.editing.state],
     render: () => {
       const locale = page.locale();
       const t = copy[locale];
@@ -99,9 +167,10 @@ export const notesPart: SessionPartFactory = ({ page, session, detail }) => {
       const project = entries.length
         ? [node('h3', 'category-header', fill(t.notesSmart, { count: entries.length })), ...cutNotes(smart, locale), ...entries.map((entry) => smartCard(entry, locale))]
         : !smart.data && smart.failure && !before ? waiting(smart, locale)! : [];
-      return [...session, ...project];
+      return [...orphans(locale), ...session, ...project];
     },
     leave: () => {
+      writes.leave(keys);
       own.reset();
       smart.reset();
     },

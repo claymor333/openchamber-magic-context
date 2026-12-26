@@ -72,7 +72,12 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
     element,
     // The read time line of the page takes the first one. A part is read when it is first shown and the
     // header may be read again later, so the data that was read longest ago goes first.
-    resources: () => [header, ...active.resources()].sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
+    // The editing setting stays last, so that the line shows the read time of the data.
+    resources: () => {
+      const data = [header, ...active.resources()].filter((resource) => resource !== page.editing.state)
+        .sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE));
+      return active.resources().includes(page.editing.state) ? [...data, page.editing.state] : data;
+    },
     open: load,
     render,
     leave: (): void => {

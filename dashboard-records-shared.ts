@@ -368,6 +368,10 @@ export const sessionNotesSchema = z.object({
   notes: z.nullable(z.array(z.object({
     id: z.number(), type: z.string(), status: z.string(), content: z.string(), surfaceCondition: text,
     createdAt: text, updatedAt: text, lastCheckedAt: text, readyAt: text, readyReason: text, cut: z.boolean(),
+    // The token that a write of this note sends back.
+    version: z.optional(z.string()),
+    // False when the content is cut or has something hidden, so the page cannot save over it.
+    editable: z.optional(z.boolean()),
   }))),
 });
 export type SessionNotes = z.infer<typeof sessionNotesSchema>;

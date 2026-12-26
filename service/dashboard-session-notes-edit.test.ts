@@ -1,0 +1,161 @@
+// The edit controls of the notes of a session, on the fake DOM.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { copy } from '../dashboard/copy.js';
+import { detail, openSession, row, type Answers } from './dashboard-session-harness.js';
+import { envelope } from './dashboard-view-harness.js';
+import type { FakeElement } from './fake-dom.js';
+
+const note = (id: number, over: object = {}) => ({
+  id, type: 'session', status: 'active', content: `Note ${id}`, surfaceCondition: null, createdAt: null,
+  updatedAt: null, lastCheckedAt: null, readyAt: null, readyReason: null, cut: false, version: `v${id}`, editable: true, ...over,
+});
+
+const open = async ({ editing = true } = {}) => {
+  const state = {
+    editing,
+    notes: [note(5), note(6, { cut: true, editable: false })] as object[],
+    smart: [note(7, { type: 'smart', status: 'ready', content: 'Watch it', surfaceCondition: 'the release is out' })] as object[],
+  };
+  const answers: Answers = {
+    '/dashboard/editing': () => ({ ...envelope, editing: state.editing, copies: 0 }),
+    '/dashboard/sessions/detail': () => detail({ noteCount: state.notes.length, smartNoteCount: state.smart.length }),
+    '/dashboard/sessions/notes': (query) => ({ ...envelope, offset: 0, hasMore: false, truncated: false, notes: query.smart === '1' ? state.smart : state.notes }),
+  };
+  const view = await openSession(answers);
+  view.asked();
+  await view.click('part:notes');
+  const body = () => document.body as unknown as FakeElement;
+  const dialogText = () => body().find((element) => element.getAttribute('role') === 'dialog')?.text ?? '';
+  const answer = async (key: 'confirm-yes' | 'confirm-no') => {
+    body().find((element) => element.getAttribute('data-focus') === key)!.emit('click');
+    for (let turn = 0; turn < 8; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const type = (key: string, text: string) => {
+    const field = view.byFocus(`text:${key}`)!;
+    field.value = text;
+    field.emit('input');
+  };
+  const writes = () => view.posted.map((post) => ({ name: post.path.replace('/dashboard/write/', ''), body: JSON.parse(post.body) }));
+  const buttons = () => view.byClass('mcp-part')[0]!.findAll((element) => element.tagName === 'button').map((button) => button.getAttribute('data-focus'));
+  return { ...view, state, answer, dialogText, type, writes, buttons };
+};
+
+const paths = (asked: Array<{ path: string; query: Record<string, string> }>) => asked.map((ask) => `${ask.path.replace('/dashboard/', '')}${ask.query.smart ? '?smart' : ''}`);
+
+describe('note controls', () => {
+  test('are not there while editing is off, and the setting is read with the notes', async () => {
+    const view = await open({ editing: false });
+    assert.ok(paths(view.asked()).includes('editing'));
+    assert.deepEqual(view.buttons(), []);
+  });
+
+  test('stand on each card as in the dashboard', async () => {
+    const view = await open();
+    assert.deepEqual(view.buttons(), [
+      'edit:note:ses_one:5', 'delete:note:ses_one:5',
+      'edit:note:ses_one:6', 'delete:note:ses_one:6',
+      'dismiss:7', 'delete:note:ses_one:7',
+    ]);
+    assert.equal(view.byFocus('edit:note:ses_one:6')!.getAttribute('aria-disabled'), 'true', 'a cut text cannot be edited');
+    await view.click('edit:note:ses_one:6');
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+});
+
+describe('editing a note', () => {
+  test('saves the text as typed with the version of the note, then reads the notes and counts again', async () => {
+    const view = await open();
+    await view.click('edit:note:ses_one:5');
+    assert.equal(view.byFocus('text:note:ses_one:5')!.value, 'Note 5');
+    assert.ok(view.text().includes(copy.en.noteEditEffect));
+    view.type('note:ses_one:5', ' better\n');
+    view.asked();
+    await view.click('save:note:ses_one:5');
+    assert.deepEqual(view.writes(), [{ name: 'note-edit', body: { id: 5, version: 'v5', content: ' better\n' } }]);
+    const asked = paths(view.asked());
+    for (const path of ['sessions/notes', 'sessions/notes?smart', 'sessions/detail']) assert.ok(asked.includes(path), path);
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('keeps the typed text on a refusal or an unknown result, also after the session was left', async () => {
+    for (const [status, body, message] of [
+      [409, '{"error":"changed"}', copy.en.write_changed],
+      [409, '{"error":"managed-project"}', copy.en['write_managed-project']],
+      [503, '{"error":"busy"}', copy.en.write_busy],
+      [500, '', copy.en.write_unknown],
+    ] as const) {
+      const view = await open();
+      view.writing.reply = { status, body };
+      await view.click('edit:note:ses_one:5');
+      view.type('note:ses_one:5', 'typed');
+      await view.click('save:note:ses_one:5');
+      assert.equal(view.byFocus('text:note:ses_one:5')!.value, 'typed', message);
+      assert.ok(view.text().includes(message), message);
+      await view.click('session-back');
+      await view.click(`session:${row.id}`);
+      await view.click('part:notes');
+      assert.equal(view.byFocus('text:note:ses_one:5')!.value, 'typed', message);
+      await view.click('cancel:note:ses_one:5');
+    }
+  });
+
+  test('shows a changed note and saves against it, and keeps the text of a note that is gone', async () => {
+    const view = await open();
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await view.click('edit:note:ses_one:5');
+    view.type('note:ses_one:5', 'typed');
+    view.state.notes = [note(5, { content: 'changed elsewhere', version: 'v5b' })];
+    await view.click('save:note:ses_one:5');
+    assert.ok(view.text().includes('changed elsewhere'));
+    view.state.notes = [];
+    await view.click('save:note:ses_one:5');
+    assert.equal(view.writes().at(-1)!.body.version, 'v5b');
+    assert.equal(view.byFocus('text:note:ses_one:5')!.value, 'typed');
+    assert.equal(view.byFocus('save:note:ses_one:5'), undefined);
+    await view.click('cancel:note:ses_one:5');
+    assert.equal(view.byTag('textarea').length, 0);
+  });
+
+  test('sends nothing for an empty text', async () => {
+    const view = await open();
+    await view.click('edit:note:ses_one:5');
+    view.type('note:ses_one:5', ' \n ');
+    await view.click('save:note:ses_one:5');
+    assert.deepEqual(view.writes(), []);
+    assert.ok(view.text().includes(copy.en.noteEmpty));
+  });
+});
+
+describe('the confirmations of a note', () => {
+  test('ask in a dialog before a delete, and send nothing on Cancel', async () => {
+    for (const [key, id] of [['delete:note:ses_one:5', 5], ['delete:note:ses_one:7', 7]] as const) {
+      const view = await open();
+      await view.click(key);
+      for (const line of [copy.en.noteNoUndo, copy.en.noteNextRead]) assert.ok(view.dialogText().includes(line), line);
+      await view.answer('confirm-no');
+      assert.deepEqual(view.writes(), []);
+      await view.click(key);
+      await view.answer('confirm-yes');
+      assert.deepEqual(view.writes(), [{ name: 'note-delete', body: { id, version: `v${id}` } }]);
+    }
+  });
+
+  test('ask for a second click to dismiss a smart note, and say what follows', async () => {
+    const view = await open();
+    await view.click('dismiss:7');
+    assert.deepEqual(view.writes(), []);
+    assert.ok(view.text().includes(copy.en.noteDismissEffect));
+    await view.click('dismiss:7');
+    assert.deepEqual(view.writes(), [{ name: 'note-dismiss', body: { id: 7, version: 'v7' } }]);
+  });
+
+  test('show the refusal of a delete at the top when the note is gone', async () => {
+    const view = await open();
+    view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+    await view.click('delete:note:ses_one:5');
+    view.state.notes = [];
+    await view.answer('confirm-yes');
+    assert.ok(view.text().includes(copy.en.write_changed));
+  });
+});

@@ -12,6 +12,7 @@ import { compareText, identityOf, isProjectId, readProjectIndex, shortIdentity, 
 import { readSessions, STORES, type SessionRow } from './dashboard-sessions.js';
 import { finiteNumber, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
+import { entryVersion } from './write-version.js';
 
 type Paths = { magicContextDatabase: string; openCodeDatabase: string };
 
@@ -138,6 +139,8 @@ const count = (database: DatabaseSync, sql: string, ...values: string[]): number
   finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get(...values)?.count) ?? 0;
 
 const NOTE_COLUMNS = ['id', 'type', 'status', 'content', 'session_id', 'project_path', 'surface_condition', 'created_at', 'updated_at'] as const;
+/** The stored fields that a write of a note depends on. A check of a smart note moves only times. */
+export const noteVersion = entryVersion('note', ['id', 'type', 'status', 'content', 'session_id', 'project_path', 'surface_condition']);
 const notesReadable = (database: DatabaseSync): boolean => hasColumns(tableColumns(database, 'notes'), ...NOTE_COLUMNS);
 
 const META_COLUMNS = {
@@ -448,7 +451,7 @@ export const readSessionNotes = async (paths: Paths, sessionId: string, options:
   const select = (magicContext: DatabaseSync, where: string, values: string[], order: 'ASC' | 'DESC') => {
     const columns = tableColumns(magicContext, 'notes');
     const late = ['last_checked_at', 'ready_at', 'ready_reason'].map((name) => columns.has(name) ? name : `NULL AS ${name}`);
-    return magicContext.prepare(`SELECT id, type, status, content, surface_condition, created_at, updated_at, ${late.join(', ')}
+    return magicContext.prepare(`SELECT id, type, status, content, session_id, project_path, surface_condition, created_at, updated_at, ${late.join(', ')}
       FROM notes WHERE ${where} ORDER BY created_at ${order}, id LIMIT ? OFFSET ?`).all(...values, RECORD_PAGE + 1, offset);
   };
   const { state, value } = options.smart
@@ -479,6 +482,8 @@ export const readSessionNotes = async (paths: Paths, sessionId: string, options:
       readyAt: timestamp(row.ready_at),
       readyReason,
       cut: content.cut,
+      version: noteVersion.of(row),
+      editable: !content.cut && redactSecretText(stringValue(row.content) ?? '') === (stringValue(row.content) ?? ''),
     };
   });
   return answer(state, { notes: page?.items ?? null, ...envelopeOf(page, offset) }, now);

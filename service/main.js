@@ -6656,6 +6656,7 @@ var readSessionList = async (paths, query = {}, now = () => new Date) => {
 };
 var count = (database, sql, ...values) => finiteNumber(database.prepare(`SELECT COUNT(*) AS count FROM ${sql}`).get(...values)?.count) ?? 0;
 var NOTE_COLUMNS = ["id", "type", "status", "content", "session_id", "project_path", "surface_condition", "created_at", "updated_at"];
+var noteVersion = entryVersion("note", ["id", "type", "status", "content", "session_id", "project_path", "surface_condition"]);
 var notesReadable = (database) => hasColumns(tableColumns(database, "notes"), ...NOTE_COLUMNS);
 var META_COLUMNS = {
   counter: "counter",
@@ -6962,7 +6963,7 @@ var readSessionNotes = async (paths, sessionId, options = {}, now = () => new Da
   const select = (magicContext, where, values, order) => {
     const columns = tableColumns(magicContext, "notes");
     const late = ["last_checked_at", "ready_at", "ready_reason"].map((name) => columns.has(name) ? name : `NULL AS ${name}`);
-    return magicContext.prepare(`SELECT id, type, status, content, surface_condition, created_at, updated_at, ${late.join(", ")}
+    return magicContext.prepare(`SELECT id, type, status, content, session_id, project_path, surface_condition, created_at, updated_at, ${late.join(", ")}
       FROM notes WHERE ${where} ORDER BY created_at ${order}, id LIMIT ? OFFSET ?`).all(...values, RECORD_PAGE + 1, offset);
   };
   const { state, value } = options.smart ? await readBoth(paths, (magicContext, openCode) => {
@@ -6988,7 +6989,9 @@ var readSessionNotes = async (paths, sessionId, options = {}, now = () => new Da
       lastCheckedAt: timestamp(row.last_checked_at),
       readyAt: timestamp(row.ready_at),
       readyReason,
-      cut: content.cut
+      cut: content.cut,
+      version: noteVersion.of(row),
+      editable: !content.cut && redactSecretText(stringValue(row.content) ?? "") === (stringValue(row.content) ?? "")
     };
   });
   return answer2(state, { notes: page?.items ?? null, ...envelopeOf(page, offset) }, now);
@@ -7953,9 +7956,46 @@ var directiveWrites = {
   "candidate-delete": removeCandidate
 };
 
+// service/dashboard-writes-notes.ts
+var sent2 = { id: int(), version: string2() };
+var sentBody2 = strictObject(sent2);
+var editBody2 = strictObject({ ...sent2, content: string2().check(refine((text) => text.trim() !== "")) });
+var COLUMNS = ["id", "type", "status", "content", "session_id", "project_path", "surface_condition", "created_at", "updated_at"];
+var LISTED = {
+  any: "((type = 'session' AND status = 'active') OR (type = 'smart' AND status != 'dismissed'))",
+  session: "type = 'session' AND status = 'active'",
+  smart: "type = 'smart' AND status != 'dismissed'"
+};
+var note2 = (database, id, listed = "any") => database.get(`SELECT * FROM notes WHERE id = ? AND ${LISTED[listed]}`, id);
+var projectsOf = (row) => ({
+  projects: row?.project_path ? [String(row.project_path)] : [],
+  sessions: row?.session_id ? [String(row.session_id)] : []
+});
+var write = (body, listed, text, apply) => ({
+  body,
+  tables: { notes: COLUMNS },
+  entries: (database, input) => [{ row: note2(database, input.id, listed), version: noteVersion, sent: input.version }],
+  touches: (database, input) => projectsOf(note2(database, input.id, listed)),
+  text,
+  recovery: (database, input) => [{ table: "notes", rows: [note2(database, input.id, listed)] }],
+  apply
+});
+var noteWrites = {
+  "note-edit": write(editBody2, "session", (database, input) => [{ stored: String(note2(database, input.id).content), next: input.content, limit: RECORD_CHARACTERS }], (database, input, { now }) => {
+    database.run("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?", input.content, now, input.id);
+  }),
+  "note-delete": write(sentBody2, "any", () => [], (database, input) => {
+    database.run("DELETE FROM notes WHERE id = ?", input.id);
+  }),
+  "note-dismiss": write(sentBody2, "smart", () => [], (database, input, { now }) => {
+    database.run("UPDATE notes SET status = 'dismissed', updated_at = ? WHERE id = ?", now, input.id);
+  })
+};
+
 // service/dashboard-writes.ts
 var dashboardWrites = {
-  ...directiveWrites
+  ...directiveWrites,
+  ...noteWrites
 };
 
 // service/recovery.ts

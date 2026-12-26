@@ -2,7 +2,9 @@
 // Each view with writes has its own dashboard-writes-<view>.ts file. To add one, spread it here.
 import type { Write } from './dashboard-write.js';
 import { directiveWrites } from './dashboard-writes-directives.js';
+import { noteWrites } from './dashboard-writes-notes.js';
 
 export const dashboardWrites: Record<string, Write> = {
   ...directiveWrites,
+  ...noteWrites,
 };
