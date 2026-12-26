@@ -159,4 +159,13 @@ describe('permitted config keys', () => {
     assert.equal(accepts('dreamer.omp.tasks.curate.thinking_level', 'auto'), true);
     assert.equal(accepts('dreamer.omp.tasks.curate.thinking_level', 'huge'), false);
   });
+
+  test('refuse the mark of a hidden value, which the page can have in place of a name', () => {
+    for (const mark of ['<REDACTED:long-string>', '<REDACTED>', '<API_KEY_REDACTED>']) {
+      assert.equal(accepts('historian.opencode.model', `anthropic/${mark}`), false, `model ${mark}`);
+      assert.equal(accepts('historian.omp.fallback_models', ['a/b', `c/${mark}`]), false, `list ${mark}`);
+      assert.equal(entry('cache_ttl', mark, '5m'), false, `map key ${mark}`);
+      assert.equal(accepts('cache_ttl', { default: '5m', [mark]: '1h' }), false, `map key in a map ${mark}`);
+    }
+  });
 });

@@ -105,9 +105,12 @@ const MAX_SCHEDULE = 100;
 /** Magic Context expands these in the user file: they read a variable or a file of the host. */
 const hasToken = (value: string): boolean => value.includes('{env:') || value.includes('{file:');
 
-/** A name without spaces or control characters, that is no address and no token. */
-const plainName = (value: string): boolean =>
-  value.length > 0 && value.length <= MAX_NAME && !/[\s\p{C}]/u.test(value) && !value.includes('://') && !hasToken(value);
+/** What redaction leaves in place of a secret, as in `service/dashboard-write.ts`. Saving it would store the mark. */
+const HIDDEN_MARK = /<(?:REDACTED|[A-Z0-9_]+_REDACTED)/;
+
+/** A name without spaces or control characters, that is no address, no token, and no mark of a hidden value. */
+const plainName = (value: string): boolean => value.length > 0 && value.length <= MAX_NAME && !/[\s\p{C}]/u.test(value)
+  && !value.includes('://') && !hasToken(value) && !HIDDEN_MARK.test(value);
 
 // A leading dash would read as an option where a name is passed to a command.
 const modelName = (value: unknown): boolean => typeof value === 'string' && plainName(value) && !value.startsWith('-')
