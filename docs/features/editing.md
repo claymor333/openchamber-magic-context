@@ -207,7 +207,7 @@ The writes are built in lines, each in its own clone:
 | Directives | `service/dashboard-writes-directives.ts`, `service/dashboard-directives.ts`, `dashboard-directives-shared.ts`, and in `dashboard/` the `*-directives.ts` files, with `entry-writes.ts`, which the notes use too |
 | Notes | `service/dashboard-writes-notes.ts`, `service/dashboard-session-detail.ts`, and in `dashboard/` `session-facts-notes.ts`, `controller-session.ts`, `copy-sessions.ts`, `styles-sessions.ts` |
 | Memories | `service/dashboard-writes-memories.ts`, `service/dashboard-memories.ts`, and in `dashboard/` `memory-editing.ts`, `controller-memories.ts`, `view-memories.ts`, `memory-detail.ts`, `copy-memories.ts`, `styles-memories.ts` |
-| Settings | `service/dashboard-writes-settings.ts`, `service/dashboard-settings.ts`, `service/dashboard-routes-settings.ts`, `service/dreamer-schedules.ts`, `dashboard-settings-shared.ts`, and in `dashboard/` `dreamer-editing.ts`, `config-editing.ts`, `model-field.ts` |
+| Settings | `service/dashboard-writes-settings.ts`, `service/dashboard-settings.ts`, `service/dashboard-routes-settings.ts`, `service/dreamer-schedules.ts`, `dashboard-settings-shared.ts`, and in `dashboard/` `dreamer-editing.ts`, `config-editing.ts`, `model-field.ts`, `copy-models.ts` |
 | Workspaces and project cards | `service/dashboard-writes-workspaces.ts`, `service/dashboard-workspaces.ts`, `service/dashboard-projects.ts`, `dashboard-projects-shared.ts`, and in `dashboard/` the `*-workspaces.ts` and `*-projects.ts` files |
 
 Shared by all of them:
