@@ -2,6 +2,7 @@
 import { configSchema, parseDto, projectConfigSchema, type ConfigOverview, type ProjectConfig } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, node, replaceKeepingFocus } from './dom.js';
+import { createRecoveryCopies } from './recovery-copies.js';
 import { createResource } from './resource.js';
 import { configStyles } from './styles-config.js';
 import { renderConfigFile, renderConfigProjects, type ConfigPageState } from './view-config.js';
@@ -30,7 +31,8 @@ export const configView: ViewFactory = (page) => {
   const title = node('h1', 'section-title');
   const userChoice = button('tab-pill', '', 'config-user', () => choose('user'));
   const projectsChoice = button('tab-pill', '', 'config-projects', () => choose('projects'));
-  element.append(append(node('div', 'section-header'), title), append(node('div', 'tab-pills'), userChoice, projectsChoice), content);
+  const copies = createRecoveryCopies(page);
+  element.append(append(node('div', 'section-header'), title), append(node('div', 'tab-pills'), userChoice, projectsChoice), content, copies.element);
 
   const select = (id: string): void => {
     if (id === selected) return;
@@ -47,6 +49,7 @@ export const configView: ViewFactory = (page) => {
   };
 
   const render = (): void => {
+    copies.render();
     const t = copy[page.locale()];
     const data = overview.data as ConfigOverview | null;
     title.textContent = t.configTitle;
@@ -71,7 +74,7 @@ export const configView: ViewFactory = (page) => {
     id: 'config',
     label: () => copy[page.locale()].tabConfig,
     element,
-    resources: () => target === 'projects' && selected ? [overview, project] : [overview],
+    resources: () => [overview, ...target === 'projects' && selected ? [project] : [], copies.resource],
     refreshMs: null,
     render,
     styles: configStyles,

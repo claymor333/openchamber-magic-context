@@ -172,6 +172,8 @@ Other differences from the dashboard: lists, per-model tables, and the Dreamer t
 
 The settings table is `service/config-settings.ts`. After a Magic Context upgrade, generate it again with `node scripts/generate-config-settings.mjs <magic-context.schema.json> <version>`. Until then, a new setting shows as unknown.
 
+While the extension keeps [recovery copies or config backups](editing.md#recovery-copies), a line at the bottom says how many there are, with **Delete recovery copies**. Without any, the view is as before.
+
 ## User directives
 
 The page looks like the **User Memories** page of the Magic Context dashboard v0.21.7: the two counts, a status picker (All status, Active, Dismissed), the **Stable User Memories**, and the **Candidates**. Both are the global directives that Magic Context learned about the user (`user_memories` and `user_memory_candidates`), newest first. Items with the same creation time stand as in the dashboard, which sorts by that time only.

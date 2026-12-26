@@ -48,7 +48,7 @@ This is not a complete OpenCode or Magic Context event stream. Cache samples are
 
 For the Cache view it also reads the session files of Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`), and keeps only IDs, times, folder names, models, token counts, and finish reasons from them. The one thing the page stores is the **Show unmanaged** choice of that view, which OpenChamber keeps in its extension storage.
 
-The service does not start the Dashboard binary, call its HTTP server, or execute shell commands. It writes to the Magic Context database only through the fixed write routes while **Allow editing** is on, and never to OpenCode's. All reads open SQLite read-only. If `node:sqlite` is unavailable in the server runtime, database providers are marked unsupported while the RPC/log providers can still operate.
+The service does not start the Dashboard binary, call its HTTP server, or execute shell commands. It writes to the Magic Context database only through the fixed write routes while **Allow editing** is on, and never to OpenCode's. All reads open SQLite read-only. Before a write deletes or changes stored text, the old rows are kept in [private recovery copies](docs/features/editing.md#recovery-copies) in the extension's data folder, which the Config view can delete. If `node:sqlite` is unavailable in the server runtime, database providers are marked unsupported while the RPC/log providers can still operate.
 
 ## Paths and configuration
 

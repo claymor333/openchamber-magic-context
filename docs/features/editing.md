@@ -27,7 +27,7 @@ A write runs in one transaction. It opens its own connection, closes it at once,
 2. Every table and column that the statements use exists.
 3. The entry that the write changes is the one the page read. A read gives each entry a version token: a keyed hash over the stored fields that the page showed and the write changes. It has no time field, so an agent that only reads a memory does not cause a conflict. A restart of the service makes every token old.
 4. Magic Context's Rust module does not manage the project (`authority_managed`, `authority_repair_pending`), also when an old row names it by its folder.
-5. The old values that the write would lose are kept. See [Recovery copies](#recovery-copies).
+5. The old values that the write would lose are kept on disk. See [Recovery copies](#recovery-copies).
 
 A failed check, a failed statement, and a failed commit all roll back. The service also refuses every write when its SQLite is older than 3.51.3, which can lose a part of a commit of a database in WAL mode.
 
@@ -35,7 +35,7 @@ A write refuses to save over a text that the service had hidden on its way to th
 
 ## Answers
 
-A write answers `{ "done": true }`, or `{ "error": "<code>" }` when nothing was changed. The page has a text for each code in all 12 languages: editing is off, the setting cannot be read, the request was not accepted, the text is too long, editing is unavailable, this SQLite cannot write safely, the database is missing, the schema is not supported, Magic Context manages the project, the entry changed, the text is not whole, the name is in use, the change is not allowed, the database is busy, the recovery copy failed, the change failed, or the service is busy.
+A write answers `{ "done": true }`, or `{ "error": "<code>" }` when nothing was changed. The page has a text for each code in all 12 languages: editing is off, the setting cannot be read, the request was not accepted, the text is too long, editing is unavailable, this SQLite cannot write safely, the database is missing, the schema is not supported, Magic Context manages the project, the entry changed, the text is not whole, the name is in use, the change is not allowed, the database is busy, the recovery copy failed, the change failed, or the service is busy. Clearing the copies has one more: not all copies could be deleted.
 
 When no answer comes, or one that says nothing, the page says that the result is unknown. It never sends a write a second time.
 
@@ -48,7 +48,19 @@ When no answer comes, or one that says nothing, the page says that the result is
 
 ## Recovery copies
 
-A write that deletes an entry or changes stored text must keep the old rows first. This part is not built yet, so such a write is refused.
+A write that deletes an entry or changes stored text keeps the old rows first.
+
+- One JSON file for each action in `recovery/` in the extension's service data folder, with the action, the time, and the complete old rows. A bytes column is kept as base64.
+- The folder has mode 0700 and each file mode 0600. A link in the place of the folder is refused.
+- The file is written and synced to disk inside the transaction, before the commit. If it cannot be written, the write is refused. If the write then fails, the file is removed.
+- After a commit, only the last 100 actions are kept. A crash between the copy and the commit can leave the copy of a write that did not happen.
+- **Restoring is by hand.**
+
+The copies hold stored text as it is, so **they can contain a secret**, and config backups in `config-backups/` in the same folder can contain keys. OpenChamber deletes the folder when the extension is removed.
+
+### Deleting the copies
+
+While something is kept, the **Config** view says how many copies there are and offers **Delete recovery copies**. It asks first, then removes `recovery/` and `config-backups/`. It works while editing is off, and it changes no Magic Context data. It is `POST /dashboard/write/recovery-clear` with `{}`, which removes only those two folders. If something cannot be removed, the page says that not all copies are gone.
 
 ## For a new write
 

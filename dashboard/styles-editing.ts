@@ -5,4 +5,7 @@ export const editingStyles = `
 .mc-dialog p { margin: 0; font-size: 13px; }
 .mc-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .mc-dialog-actions .mc-danger { color: var(--chart-bad); border-color: var(--chart-bad); }
+.mc-copies { flex-shrink: 0; border-top: 1px solid var(--border); }
+.mc-copies-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 20px; font-size: 12px; color: var(--text-secondary); }
+.mc-copies-failed { color: var(--chart-bad); }
 `;

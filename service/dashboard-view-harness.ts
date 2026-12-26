@@ -58,10 +58,13 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   const held: Array<() => void> = [];
   let holding = false;
   let view: View;
+  /** The writes that the page sent, and what the service answers to the next ones. */
+  const posted: Array<{ path: string; body: string }> = [];
+  const writing = { reply: { status: 200, body: '{"done":true}' } };
   const page: Page = {
     editing: createEditing({
       get: (path) => page.get(path),
-      post: async () => ({ status: 200, body: '{"done":true}' }),
+      post: async (path, body) => { posted.push({ path, body }); return writing.reply; },
       onChange: () => view?.render(),
     }),
     drafts: createDrafts(() => undefined),
@@ -97,6 +100,8 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   return {
     view,
     root,
+    posted,
+    writing,
     byFocus,
     byClass,
     byTag: (name: string) => all().filter((element) => element.tagName === name),

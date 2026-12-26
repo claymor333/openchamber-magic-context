@@ -1041,6 +1041,18 @@ var $ZodBigInt = /* @__PURE__ */ $constructor("$ZodBigInt", (inst, def) => {
     return payload;
   };
 });
+var $ZodNever = /* @__PURE__ */ $constructor("$ZodNever", (inst, def) => {
+  $ZodType.init(inst, def);
+  inst._zod.parse = (payload, _ctx) => {
+    payload.issues.push({
+      expected: "never",
+      code: "invalid_type",
+      input: payload.value,
+      inst
+    });
+    return payload;
+  };
+});
 function handleArrayResult(result, final, index) {
   if (result.issues.length) {
     final.issues.push(...prefixIssues(index, result.issues));
@@ -1414,6 +1426,12 @@ function _bigint(Class, params) {
     ...normalizeParams(params)
   });
 }
+function _never(Class, params) {
+  return new Class({
+    type: "never",
+    ...normalizeParams(params)
+  });
+}
 function _minLength(minimum, params) {
   return new $ZodCheckMinLength({
     check: "min_length",
@@ -1508,6 +1526,13 @@ var ZodMiniBigInt = /* @__PURE__ */ $constructor("ZodMiniBigInt", (inst, def) =>
 function bigint2(params) {
   return _bigint(ZodMiniBigInt, params);
 }
+var ZodMiniNever = /* @__PURE__ */ $constructor("ZodMiniNever", (inst, def) => {
+  $ZodNever.init(inst, def);
+  ZodMiniType.init(inst, def);
+});
+function never(params) {
+  return _never(ZodMiniNever, params);
+}
 var ZodMiniArray = /* @__PURE__ */ $constructor("ZodMiniArray", (inst, def) => {
   $ZodArray.init(inst, def);
   ZodMiniType.init(inst, def);
@@ -1531,6 +1556,14 @@ function object(shape, params) {
     ...normalizeParams(params)
   };
   return new ZodMiniObject(def);
+}
+function strictObject(shape, params) {
+  return new ZodMiniObject({
+    type: "object",
+    shape,
+    catchall: never(),
+    ...normalizeParams(params)
+  });
 }
 var ZodMiniUnion = /* @__PURE__ */ $constructor("ZodMiniUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
@@ -7628,8 +7661,92 @@ var runDataWrite = async ({ name, write, input, filePath, recovery }) => {
 // service/dashboard-writes.ts
 var dashboardWrites = {};
 
+// service/recovery.ts
+import { randomBytes } from "node:crypto";
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync, writeFileSync, chmodSync } from "node:fs";
+import fs7 from "node:fs/promises";
+import path10 from "node:path";
+var ROWS = "recovery";
+var CONFIG_BACKUPS = "config-backups";
+var KEPT_ACTIONS = 100;
+var COPY_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-\d{8}-[0-9a-f]{8}\.json$/;
+var saved = 0;
+var rowFolder = (dataDirectory) => {
+  const folder = path10.join(dataDirectory, ROWS);
+  mkdirSync(folder, { recursive: true, mode: 448 });
+  if (!lstatSync(folder).isDirectory())
+    throw new Error("Not a folder");
+  chmodSync(folder, 448);
+  return folder;
+};
+var sync = (file) => {
+  const handle = openSync(file, "r");
+  try {
+    fsyncSync(handle);
+  } finally {
+    closeSync(handle);
+  }
+};
+var remove = (file) => {
+  try {
+    unlinkSync(file);
+  } catch {}
+};
+var json = (value) => JSON.stringify(value, (_key, part) => typeof part === "bigint" ? String(part) : part instanceof Uint8Array ? { base64: Buffer.from(part).toString("base64") } : part);
+var createRecoveryStore = (dataDirectory) => ({
+  save: (action, kept) => {
+    const folder = rowFolder(dataDirectory);
+    const time = new Date().toISOString();
+    saved += 1;
+    const file = path10.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes(4).toString("hex")}.json`);
+    const handle = openSync(file, "wx", 384);
+    try {
+      writeFileSync(handle, json({ action, time, kept }));
+      fsyncSync(handle);
+      sync(folder);
+    } catch (error) {
+      remove(file);
+      throw error;
+    } finally {
+      closeSync(handle);
+    }
+    return {
+      discard: () => remove(file),
+      done: () => {
+        try {
+          const copies = readdirSync(folder).filter((name) => COPY_NAME.test(name)).sort();
+          for (const name of copies.slice(0, -KEPT_ACTIONS))
+            remove(path10.join(folder, name));
+        } catch {}
+      }
+    };
+  }
+});
+var countCopies = async (dataDirectory) => {
+  let count = 0;
+  for (const name of [ROWS, CONFIG_BACKUPS]) {
+    try {
+      const folder = path10.join(dataDirectory, name);
+      if (!(await fs7.lstat(folder)).isDirectory())
+        continue;
+      const found = await fs7.readdir(folder, { recursive: true, withFileTypes: true });
+      count += found.filter((entry) => entry.isFile()).length;
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        return null;
+    }
+  }
+  return count;
+};
+var clearCopies = async (dataDirectory) => {
+  const results = await Promise.allSettled([ROWS, CONFIG_BACKUPS].map((name) => fs7.rm(path10.join(dataDirectory, name), { recursive: true, force: true })));
+  if (results.some((result) => result.status === "rejected"))
+    throw new Error("Not all copies were removed");
+};
+
 // service/dashboard-editing.ts
 var SETTING = "allow-editing";
+var CLEAR = "recovery-clear";
 var MAX_BODY_BYTES = 64 * 1024;
 var SETTING_TIMEOUT_MS = 5000;
 var STATUS = {
@@ -7649,7 +7766,8 @@ var STATUS = {
   busy: 503,
   "copy-failed": 500,
   "write-failed": 500,
-  "service-busy": 429
+  "service-busy": 429,
+  "clear-failed": 500
 };
 var refused = (code, status = STATUS[code]) => ({ status, body: { error: code } });
 var notFound = { status: 404, body: { error: "not-found" } };
@@ -7693,6 +7811,8 @@ var sqliteVersionHere = async () => {
 };
 var createEditing = (config, options = {}) => {
   const writes = options.writes ?? dashboardWrites;
+  const recovery = options.dataDirectory ? createRecoveryStore(options.dataDirectory) : null;
+  const known = (name) => name === CLEAR || Object.hasOwn(writes, name);
   const allowed = async () => {
     if (!options.readSettings)
       throw new Error("no host");
@@ -7706,15 +7826,29 @@ var createEditing = (config, options = {}) => {
       clearTimeout(timer);
     }
   };
+  const clear = async (bytes) => {
+    if (!strictObject({}).safeParse(parseJson(bytes)).success)
+      return refused("invalid-request");
+    if (!options.dataDirectory)
+      return refused("unavailable");
+    try {
+      await clearCopies(options.dataDirectory);
+    } catch {
+      return refused("clear-failed");
+    }
+    return { status: 200, body: { done: true } };
+  };
   const run = async (name, request) => {
-    const write = Object.hasOwn(writes, name) ? writes[name] : null;
-    if (!write)
+    if (!known(name))
       return notFound;
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers["content-type"] ?? ""))
       return refused("invalid-request", 415);
     const bytes = await readBody(request);
     if (!bytes)
       return refused("too-large");
+    if (name === CLEAR)
+      return clear(bytes);
+    const write = writes[name];
     let on;
     try {
       on = await allowed();
@@ -7731,7 +7865,7 @@ var createEditing = (config, options = {}) => {
     if (config.state === "invalid")
       return refused("unavailable");
     try {
-      await runDataWrite({ name, write, input: input.data, filePath: config.paths.magicContextDatabase, recovery: null });
+      await runDataWrite({ name, write, input: input.data, filePath: config.paths.magicContextDatabase, recovery });
     } catch (error) {
       return refused(error instanceof WriteRefused ? error.code : "write-failed");
     }
@@ -7742,11 +7876,12 @@ var createEditing = (config, options = {}) => {
       schemaVersion: 1,
       observedAt: new Date().toISOString(),
       state: "ready",
-      editing: await allowed().catch(() => false)
+      editing: await allowed().catch(() => false),
+      copies: options.dataDirectory ? await countCopies(options.dataDirectory) : 0
     }),
     write: async (url, request) => {
       const name = url.pathname.slice("/dashboard/write/".length);
-      const reply = await (url.search ? Promise.resolve(Object.hasOwn(writes, name) ? refused("invalid-request") : notFound) : run(name, request));
+      const reply = await (url.search ? Promise.resolve(known(name) ? refused("invalid-request") : notFound) : run(name, request));
       request.resume();
       return reply;
     }
@@ -7754,8 +7889,8 @@ var createEditing = (config, options = {}) => {
 };
 
 // service/log-tail.ts
-import { createHash as createHash6, randomBytes } from "node:crypto";
-import fs7 from "node:fs/promises";
+import { createHash as createHash6, randomBytes as randomBytes2 } from "node:crypto";
+import fs8 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES2 = 64 * 1024;
 var MAX_LINE_BYTES = 8 * 1024;
@@ -7939,7 +8074,7 @@ class MagicContextLogTailProvider {
     const uid = process.getuid?.();
     const found = [];
     for (const filePath of this.candidates) {
-      const info = await fs7.stat(filePath).catch(() => null);
+      const info = await fs8.stat(filePath).catch(() => null);
       if (info?.isFile() && (uid === undefined || info.uid === uid))
         found.push({ filePath, modified: info.mtimeMs });
     }
@@ -7975,7 +8110,7 @@ class MagicContextLogTailProvider {
           gaps.add("rotation");
         }
       }
-      handle = await fs7.open(filePath, "r");
+      handle = await fs8.open(filePath, "r");
       const info = await handle.stat();
       if (!info.isFile()) {
         this.setFailure("unsupported", observedAt, now);
@@ -8096,7 +8231,7 @@ class MagicContextLogTailProvider {
       this.gapHistory.shift();
   }
   createCursor(sequence, now) {
-    const cursor = randomBytes(18).toString("base64url");
+    const cursor = randomBytes2(18).toString("base64url");
     this.cursors.set(cursor, { sequence, gapVersion: this.gapVersion, createdAt: now });
     while (this.cursors.size > MAX_CURSORS) {
       const oldest = this.cursors.keys().next().value;

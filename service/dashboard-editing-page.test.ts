@@ -54,7 +54,7 @@ describe('the answer to a write', () => {
   const editing = (post: (path: string, body: string) => Promise<Reply>) => {
     const reads: string[] = [];
     const made = createEditing({
-      get: async (path) => { reads.push(path); return { status: 200, body: JSON.stringify({ schemaVersion: 1, observedAt: '', state: 'ready', editing: true }) }; },
+      get: async (path) => { reads.push(path); return { status: 200, body: JSON.stringify({ schemaVersion: 1, observedAt: '', state: 'ready', editing: true, copies: 0 }) }; },
       post,
       onChange: () => undefined,
     });

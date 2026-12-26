@@ -7,6 +7,8 @@ export const WRITE_CODES = [
   'editing-off', 'setting-unreadable', 'invalid-request', 'too-large', 'unavailable', 'sqlite-unsupported',
   'database-missing', 'schema-unsupported', 'managed-project', 'changed', 'text-not-editable', 'name-taken',
   'not-allowed', 'busy', 'copy-failed', 'write-failed', 'service-busy',
+  // Only for clearing the kept copies: some of them may be gone.
+  'clear-failed',
 ] as const;
 export type WriteCode = (typeof WRITE_CODES)[number];
 
@@ -16,5 +18,7 @@ export const editingSchema = z.object({
   ...envelope,
   /** The Allow editing setting. False also when it cannot be read. */
   editing: z.boolean(),
+  /** Recovery copies and config backups that are kept. Null when they cannot be listed. */
+  copies: z.nullable(z.number()),
 });
 export type EditingDto = z.infer<typeof editingSchema>;
