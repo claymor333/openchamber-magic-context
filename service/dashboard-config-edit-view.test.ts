@@ -647,7 +647,6 @@ describe('config editing: the Dreamer schedule table of dashboard v0.21.7', () =
     const heads = view.root().findAll((element) => element.tagName === 'th').map((element) => element.textContent);
     assert.deepEqual(heads, ['Task', 'Schedule', 'Model override', 'On/off']);
     assert.deepEqual(NAMES.map((name) => view.byFocus(`config-task:${name}`)!.getAttribute('aria-expanded')), NAMES.map(() => 'false'));
-    // The table of dashboard v0.21.7 shows the time of day with 24 hours.
     assert.equal(summary(view, 'verify'), 'Every day at 03:00');
     assert.equal(summary(view, 'curate'), 'Disabled');
     assert.equal(view.flag('config-task-switch:verify', 'aria-checked'), 'true');
@@ -812,6 +811,25 @@ describe('config editing: the values for single models', () => {
     await view.go('context');
     assert.notEqual(box(view), line);
     assert.equal(box(view).open, true);
+  });
+
+  test('keep a field for the default outside the line, also where no default is set, as the dashboard does', async () => {
+    const permitted = [...PERMITTED, rule('keep_reasoning_tokens', 'number', { min: 0, max: 1_000_000, map: 'value_or_map' })];
+    const view = await context({
+      permitted,
+      rows: [...USER_ROWS, row('keep_reasoning_tokens.openai/gpt-5.5', 'value', '20000')],
+      values: [...USER_VALUES, entry('keep_reasoning_tokens openai/gpt-5.5', 20_000)],
+    });
+    // Without an entry for every model, and with entries for single models only.
+    for (const [key, text] of [['execute_threshold_tokens', 'Unset: use percentage'], ['keep_reasoning_tokens', 'Default: 10000']]) {
+      const field = view.input(`${key}.default`)!;
+      assert.ok(field, key);
+      assert.equal(field.getAttribute('placeholder'), text);
+      assert.equal(view.byClass('config-overrides')[0]!.findAll((element) => element === field).length, 0);
+      assert.equal(view.byFocus(`config-input:${key}`), undefined);
+    }
+    await view.type('config-input:execute_threshold_tokens.default', '100000');
+    assert.deepEqual(await view.changes(), [{ path: ['execute_threshold_tokens', 'default'], value: 100_000 }]);
   });
 
   test('show what an empty value means, as the dashboard does', async () => {

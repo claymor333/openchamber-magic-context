@@ -633,9 +633,17 @@ export const createConfigEditing = ({ page, changed, find }: {
         if (listed && !has(rule.key)) more(rule.key);
       }
       for (const path of added()) if (!list.some((row) => row.key === path.join('.'))) more(path.join('.'));
-      // A setting that takes values for single models only has its row for the default, as in the dashboard.
+      // A setting with a value for each model has a field for its default also where the file sets
+      // none, as in the dashboard. A setting that takes values for single models only has no other.
+      for (const rule of data()!.permitted) {
+        if (!rule.map || !has(rule.key)) continue;
+        const plain = list.find((row) => row.key === rule.key);
+        // One value for all models has its own field, which is then the field of the default.
+        if ((plain && plain.show !== 'unset') || (rule.map !== 'map' && !list.some((row) => row.key.startsWith(`${rule.key}.`)))) continue;
+        if (!list.some((row) => row.key === `${rule.key}.default`)) more(`${rule.key}.default`);
+      }
       const beside = (row: ConfigRow) => row.show === 'unset' && has(`${row.key}.default`)
-        && data()!.permitted.some((rule) => rule.key === row.key && rule.map === 'map');
+        && data()!.permitted.some((rule) => rule.key === row.key && !!rule.map);
       // A switch that the user turned shows the settings below it at once.
       return list.filter((row) => !beside(row)).map((row) => {
         const field = fieldOf(row.key);
@@ -656,7 +664,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       // One value for all models cannot stand beside the entries that the user just added.
       if (!field.map && field.rule.map && addedTo(field.rule)) return null;
       // A setting with one value for each model can also hold one value; then there is no entry to change.
-      if (field.map && !own(field.path) && !added().some((path) => path.join('.') === row.key) && !above(field.path)) return null;
+      if (field.map && field.path.at(-1) !== 'default' && !own(field.path) && !added().some((path) => path.join('.') === row.key) && !above(field.path)) return null;
       if (field.rule.type === 'boolean') return toggle(row, field, label);
       if (field.rule.type === 'choice') return choice(row, field, label);
       if (field.rule.type === 'language') return choice(row, field, label, languageOptions(), t().configNoOverride);
