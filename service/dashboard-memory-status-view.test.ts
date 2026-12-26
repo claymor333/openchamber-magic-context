@@ -39,7 +39,7 @@ describe('the status of one memory', () => {
     assert.match(view.text(), /Permanent removes the expiry date, which cannot be restored here\. You can change the status back\./);
     assert.match(view.text(), /rebuild their memory block on the next turn \(one prompt cache miss\)/);
     await view.pick('memory-pick-status', 'archived');
-    assert.match(view.text(), /You can restore it later\. Running sessions get a small update on their next turn\./);
+    assert.match(view.text(), /You can restore it later\. Running sessions get a small update the next time they renew their prompt cache\./);
     await view.pick('memory-pick-status', 'active');
     assert.equal(view.byFocus('memory-apply-status'), undefined, 'the status that it has');
     await view.pick('memory-pick-status', 'permanent');
@@ -211,7 +211,7 @@ describe('the status of selected memories', () => {
     await view.click('memory-bulk-archive');
     assert.deepEqual(view.asks(), ['Archive selected memories: 2',
       'Archived memories are hidden from injection and can be restored later.',
-      'Running sessions get a small update on their next turn.']);
+      'Running sessions get a small update the next time they renew their prompt cache.']);
     await view.cancel();
     assert.deepEqual(view.sent(), []);
     assert.match(view.text(), /2 selected/);
@@ -269,7 +269,7 @@ describe('the status of selected memories', () => {
     }
   });
 
-  const small = 'Running sessions get a small update on their next turn.';
+  const small = 'Running sessions get a small update the next time they renew their prompt cache.';
 const effect = 'This page cannot undo the delete. A recovery copy of each memory is kept in the data folder of the service.';
   const rebuild = 'Running sessions of this project and its workspace rebuild their memory block on the next turn (one prompt cache miss).';
 
@@ -304,6 +304,17 @@ const effect = 'This page cannot undo the delete. A recovery copy of each memory
     await view.check('memory-select-category:CONSTRAINTS');
     await view.click('memory-bulk-delete');
     assert.deepEqual(view.asks(), ['Delete selected memories: 4', 'api: 1', 'web: 2', 'git:def5678: 1', effect, small]);
+  });
+
+  test('says it for the archiving of more than 40 as well, counting no archived one', async () => {
+    for (const [active, more] of [[40, []], [41, ['A session that has more than 40 of them in its memory block then rebuilds that block.']]] as const) {
+      const view = await openEditing({ memories: Array.from({ length: 42 }, (_, at) => memory(at + 1, at < active ? {} : { status: 'archived' })) });
+      await view.pick('memory-status', 'any');
+      await view.check('memory-select-category:CONSTRAINTS');
+      await view.click('memory-bulk-archive');
+      assert.deepEqual(view.asks().slice(-1 - more.length),
+        ['Running sessions get a small update the next time they renew their prompt cache.', ...more]);
+    }
   });
 
   test('says that a session with more than 40 of them rebuilds its block, counting no archived one', async () => {

@@ -34,6 +34,9 @@ const NOTES = {
   archived: ['memoryStatusNoteArchived', 'memorySessionsSmall'],
 } as const;
 
+/** Magic Context builds a session's memory block again when it has more than 40 changes to take in. */
+const manyChanges = (t: (typeof copy)[keyof typeof copy], count: number): string[] => count > 40 ? [t.memorySessionsMany] : [];
+
 export type Selecting = {
   has: (id: number) => boolean;
   toggle: (id: number) => void;
@@ -161,9 +164,11 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     const permanent = memories.filter((memory) => memory.status === 'permanent').length;
     const count = memories.length;
     const merged = memories.filter((memory) => memory.supersededBy != null).length;
+    // An archived memory was taken out of the blocks when it was archived.
+    const inBlocks = memories.filter((memory) => memory.status !== 'archived').length;
     const beside = merged ? [fill(t.memoryRestoreMerged, { count: merged })] : [];
     const [title, lines, confirm] = status === 'archived'
-      ? [t.memoryArchiveTitle, [t.memoryArchiveText, t.memorySessionsSmall], t.memoryArchive]
+      ? [t.memoryArchiveTitle, [t.memoryArchiveText, t.memorySessionsSmall, ...manyChanges(t, inBlocks)], t.memoryArchive]
       : status === 'active'
         ? [t.memoryRestoreTitle, [t.memoryRestoreText, ...permanent ? [fill(t.memoryRestorePermanent, { count: permanent })] : [], ...beside, t.memorySessionsRebuild], t.memoryRestore]
         : [t.memoryPermanentTitle, [t.memoryPermanentText, ...beside, t.memorySessionsRebuild], t.memoryMakePermanent];
@@ -189,9 +194,8 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         t.memoryBulkDeleteText,
         ...memories.some((memory) => unsaved.has(memory.id)) ? [t.memoryBulkDeleteDrafts] : [],
         t.memorySessionsSmall,
-        // Magic Context builds a session's memory block again when it has more than 40 changes to
-        // take in. An archived memory was taken out of the blocks when it was archived.
-        ...memories.filter((memory) => memory.status !== 'archived').length > 40 ? [t.memorySessionsMany] : [],
+        // As for the bulk archive, an archived memory is in no block that was built since.
+        ...manyChanges(t, memories.filter((memory) => memory.status !== 'archived').length),
       ],
       confirm: fill(t.memoryBulkDeleteCount, { count }),
       cancel: t.dialogCancel,

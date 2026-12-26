@@ -130,7 +130,7 @@ The panel offers **active**, **permanent**, and **archived** with **Apply**, and
 - **Active** removes an expiry date that has passed and keeps one that has not. **Permanent** removes each expiry date. **Archived** keeps it.
 - A memory that a merge replaced stays linked to the memory that replaced it, as in the dashboard, so a restored one can be injected beside that one. The panel names that memory, and the dialogs of **Restore** and **Make permanent** give the number of merged memories.
 - A project's memory epoch, and that of each project in its workspace, goes up only when a memory becomes active or permanent and its status changed or it had expired. Running sessions then rebuild their memory block.
-- A memory that becomes archived gets an `archive` entry in the mutation log, once. Running sessions get it as a small update.
+- A memory that becomes archived gets an `archive` entry in the mutation log, once. Running sessions get it as a small update the next time they renew their prompt cache.
 - The rows that lose an expiry date are kept in a recovery copy.
 - Several memories change in one transaction: all of them or none.
 
@@ -164,7 +164,7 @@ The message that says why a write was not made stands beside the control that se
 
 The write `memory-bulk-delete` takes up to 200 memories, each with its version, and deletes them in one transaction: all of them, or none when one changed, is gone, or is managed. Each is deleted as one alone is, with its own `delete` log entry, and as with one and with the dashboard no memory epoch changes. One recovery copy holds all their rows and file links.
 
-A running session takes in the log entries the next time it renews its prompt cache. When it then has more than 40 changes to take in, Magic Context 0.49.167 builds its memory block again; the dialog says so when more than 40 memories that are not archived are selected.
+A running session takes in the log entries the next time it renews its prompt cache. When it then has more than 40 changes to take in, Magic Context 0.49.167 builds its memory block again; the dialogs of the bulk **Archive** and **Delete** say so when more than 40 memories that are not archived are changed.
 
 The write runs on the service's main thread. 200 memories of 500 characters stop it for 0.1–0.2 s, of 100,000 characters for about 3 s (synthetic store). Live memory texts were at most 1,434 characters, and a write thread would change the shared write gate, which is more risk than this delay.
 

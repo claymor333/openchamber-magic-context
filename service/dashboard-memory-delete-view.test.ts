@@ -22,7 +22,7 @@ describe('deleting a memory', () => {
     await view.click('memory-delete');
     assert.deepEqual(view.asks(), ['Delete memory #2',
       'It cannot be undone here. The old entry is kept in a recovery copy.',
-      'Running sessions get a small update on their next turn.']);
+      'Running sessions get a small update the next time they renew their prompt cache.']);
     await view.cancel();
     assert.deepEqual(view.sent(), []);
     assert.equal(view.byClass('slide-panel').length, 1);
