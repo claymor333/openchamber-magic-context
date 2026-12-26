@@ -61,6 +61,14 @@ describe('dashboard config rows with editing on', () => {
     assert.match(rule(configEditStyles, '.mc-config .config-editing .config-task-param > .config-edit'), /flex: none;/);
   });
 
+  test('leave the raw keys hidden until Show config keys is on', () => {
+    // A rule for every `code` of the table would show the keys although the switch is off.
+    for (const [, selectors, body] of configEditStyles.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/display:/.test(body!)) continue;
+      assert.doesNotMatch(selectors!, /(?:^|[\s>])code(?![\w-])|\.config-field-key/, selectors);
+    }
+  });
+
   test('change nothing of the page with editing off', () => {
     for (const found of configEditStyles.matchAll(/^\s*([^@{}\n][^{}\n]*)\{/gm)) {
       for (const selector of found[1]!.split(/,(?![^()]*\))/)) assert.match(selector.trim(), /^\.mc-config \.config-editing\b/, selector);

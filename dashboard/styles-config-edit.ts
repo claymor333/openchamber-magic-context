@@ -40,7 +40,6 @@ export const configEditStyles = `
 .mc-config .config-editing .config-task-table th:last-child { width: 60px; }
 .mc-config .config-editing .config-task-table td { padding: 8px; border-bottom: 1px solid var(--border); font-size: 11px; vertical-align: top; overflow-wrap: anywhere; }
 .mc-config .config-editing .config-task-table tr[hidden] { display: none; }
-.mc-config .config-editing .config-task-table code { display: block; }
 .mc-config .config-editing .config-task-table .config-field-desc { display: block; margin-top: 4px; font-size: 10px; }
 .mc-config .config-editing .config-task-table .config-control { display: flex; flex-wrap: wrap; min-width: 0; }
 .mc-config .config-editing .config-task-table .config-edit { width: 100%; min-width: 0; }
