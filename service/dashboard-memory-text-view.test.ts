@@ -206,3 +206,58 @@ describe('the text of a memory', () => {
     assert.ok(view.byFocus('memory-pick-category'), 'the category and status can still change');
   });
 });
+
+describe('unsaved memory text while editing is off', () => {
+  const kept = /changes here that you did not save/i;
+  const reread = async (view: Opened) => {
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+  const comeBack = async (view: Opened) => {
+    view.view.leave!();
+    view.view.render();
+    await reread(view);
+    await view.click('project:git:abc1234');
+    await view.click('project-tab:memories');
+  };
+  const typed = async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'A better fact');
+    view.stored.editing = false;
+    await reread(view);
+    await comeBack(view);
+    return view;
+  };
+
+  test('is said, with Discard changes, and is there again once editing is on', async () => {
+    const view = await typed();
+    assert.equal(view.dirty(), true);
+    assert.equal(box(view), undefined);
+    assert.match(view.text(), kept);
+    view.stored.editing = true;
+    await reread(view);
+    assert.doesNotMatch(view.text(), kept);
+    await open(view);
+    assert.equal(box(view)!.value, 'A better fact');
+  });
+
+  test('is given up with Discard changes, and the focus moves to the Memories tab', async () => {
+    const view = await typed();
+    (document as unknown as { body: { append: (child: unknown) => void } }).body.append(view.view.element);
+    await view.press('unsaved-discard');
+    assert.equal(view.dirty(), false);
+    assert.doesNotMatch(view.text(), kept);
+    assert.equal(view.focused(), 'project-tab:memories');
+    view.stored.editing = true;
+    await reread(view);
+    await open(view);
+    assert.equal(box(view), undefined);
+  });
+
+  test('says nothing without unsaved text', async () => {
+    const view = await openEditing({ editing: false });
+    assert.doesNotMatch(view.text(), kept);
+  });
+});

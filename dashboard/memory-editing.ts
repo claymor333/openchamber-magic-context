@@ -5,7 +5,7 @@ import type { MemoryRecord } from '../dashboard-records-shared.js';
 import { confirmDialog, secondClickButton } from './confirm.js';
 import { copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
-import { writeMessage, type WriteResult } from './editing.js';
+import { unsavedNotice, writeMessage, type WriteResult } from './editing.js';
 import type { Page } from './view.js';
 
 /** The most memories that the service changes at once. */
@@ -387,7 +387,13 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
      * a filter or a closed category does not hide it. `open` is the memory of the panel.
      */
     unsaved: (visible: Set<number>, open: number | null, settled: boolean): HTMLElement[] => {
-      if (!page.editing.allowed()) return [];
+      // With editing off there is no box for a text that was typed, so it is said here.
+      if (!page.editing.allowed()) return !unsaved.size ? [] : [unsavedNotice(page.locale(), 'project-tab:memories', () => {
+        for (const id of [...unsaved]) dropDraft(id);
+        editingText = null;
+        failed = null;
+        page.render();
+      })];
       // While a list is read, what was shown stays.
       if (settled) hidden = [...unsaved].filter((id) => !visible.has(id));
       const t = copy[page.locale()];
