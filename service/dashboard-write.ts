@@ -6,6 +6,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type * as z from 'zod/mini';
 import type { WriteCode } from '../dashboard-editing-shared.js';
+import type { WriteResult } from './config-writer.js';
 import { fileState, loadSqlite, type DataPaths } from './diagnostics.js';
 import { identityOf } from './dashboard-memories.js';
 import { redactSecretText } from './redaction.js';
@@ -88,12 +89,8 @@ export type DataWrite<Input = any, Prepared = any> = {
   apply: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => void;
 };
 
-/**
- * The answers of the config writer, `writeConfig` of config-writer.ts.
- */
-export type ConfigWriteCode = 'written' | 'unchanged' | 'invalid_request' | 'key_refused' | 'value_refused' | 'changed'
-  | 'unreadable' | 'too_large' | 'unparsable' | 'duplicate_key' | 'shape_mismatch' | 'link_refused' | 'legacy_config'
-  | 'backup_failed' | 'write_failed';
+/** The answers of the config writer. */
+export type ConfigWriteCode = WriteResult['code'];
 
 /** One write of a config file. The config writer checks the file, keeps its backup, and replaces it. */
 export type ConfigWrite<Input = any> = {
