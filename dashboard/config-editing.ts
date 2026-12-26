@@ -24,6 +24,7 @@ type Field = { path: string[]; rule: PermittedSetting; map: boolean };
 /** A change of Save, with the drafts that it comes from. */
 type Planned = { change: Change; from: Array<{ key: string; text: string }>; bad: boolean };
 
+const VARIANTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const languages = new Intl.DisplayNames(['en'], { type: 'language' });
 /** The list of dashboard v0.21.7: every language by its name. */
 const languageOptions = (): Array<readonly [string, string]> => LANGUAGE_CODES
@@ -372,6 +373,19 @@ export const createConfigEditing = ({ page, changed, find }: {
     return append(node('div', 'config-control config-switched'), element, source ? node('span', 'config-inherited', source) : null);
   };
 
+  /** The variants that the dashboard offers for an OpenCode model that it has no list of; other text is taken too. */
+  const variantList = (row: ConfigRow, element: HTMLElement): HTMLElement => {
+    const list = node('datalist', '');
+    list.setAttribute('id', `mc-variants-${row.key}`);
+    list.append(...VARIANTS.map((value) => {
+      const option = node('option', '') as HTMLOptionElement;
+      option.value = value;
+      return option;
+    }));
+    element.setAttribute('list', `mc-variants-${row.key}`);
+    return list;
+  };
+
   const input = (row: ConfigRow, field: Field, name: string): HTMLElement => {
     const element = node('input', 'config-edit') as HTMLInputElement;
     element.setAttribute('data-focus', `config-input:${row.key}`);
@@ -414,7 +428,8 @@ export const createConfigEditing = ({ page, changed, find }: {
       setAttribute(remove, 'aria-disabled', writing || !page.editing.allowed());
     });
     const width = field.rule.type === 'number' ? ' config-numeric' : '';
-    return append(node('div', `config-control config-edited${width}`), element, pick, remove, note);
+    const variants = field.rule.type === 'variant' ? variantList(row, element) : null;
+    return append(node('div', `config-control config-edited${width}`), element, variants, pick, remove, note);
   };
 
   /** A text field for a text that is kept until it is added to the file's texts. */
@@ -513,7 +528,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       disable(pick, !free());
       for (const item of Array.from(items.children)) disable(item.children[1] as HTMLElement, !free());
     });
-    return append(node('div', 'config-control config-edited'), items, add, addButton, pick, note);
+    return append(node('div', 'config-control config-edited config-wide'), items, add, addButton, pick, note);
   };
 
   /** Sets the model of one task, which has no row until the file sets it. */

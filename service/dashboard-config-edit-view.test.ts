@@ -643,10 +643,60 @@ describe('config editing: the model settings', () => {
     return view;
   };
 
-  test('names the Historian and the Dreamer apart, and each harness', async () => {
+  const cards = (view: Awaited<ReturnType<typeof models>>) => view.byClass('config-agent-card').map((card) => ({
+    agent: card.find((element) => element.tagName === 'h3')!.textContent,
+    labels: card.findAll((element) => element.className === 'config-field-label').map((element) => element.textContent),
+  }));
+
+  test('has the harness tabs of dashboard v0.21.7, each with a Historian card and a Dreamer card', async () => {
     const view = await models();
-    assert.match(view.text(), /Historian · OpenCode · Model/);
-    assert.match(view.text(), /Dreamer · Pi · Model/);
+    const tabs = ['opencode', 'pi', 'omp'].map((harness) => view.byFocus(`config-harness-${harness}`)!);
+    assert.deepEqual(tabs.map((tab) => [tab.textContent, tab.getAttribute('aria-pressed')]), [['OpenCode', 'true'], ['Pi', 'false'], ['OMP', 'false']]);
+    assert.deepEqual(cards(view), [
+      { agent: 'Historian', labels: ['Model', 'Default variant', 'Fallback Models'] },
+      { agent: 'Dreamer', labels: ['Model'] },
+    ]);
+    assert.equal(view.byFocus('config-input:dreamer.pi.model'), undefined);
+    await view.press('config-harness-pi');
+    assert.equal(view.byFocus('config-harness-pi')!.getAttribute('aria-pressed'), 'true');
+    assert.equal(view.byFocus('config-input:historian.opencode.model'), undefined);
+    assert.deepEqual(cards(view), [{ agent: 'Dreamer', labels: ['Model', 'Default thinking level'] }]);
+    // A control keeps its full name, which says which agent and harness it changes.
+    assert.equal(view.byFocus('config-input:dreamer.pi.model')!.getAttribute('aria-label'), 'Dreamer · Pi · Model');
+    assert.equal(view.flag('config-harness-pi', 'data-unsaved'), null);
+  });
+
+  test('marks the tab that holds unsaved text, and stays on it after a save', async () => {
+    const view = await models();
+    await view.press('config-harness-pi');
+    await view.type('config-input:dreamer.pi.model', 'c/typed');
+    await view.press('config-harness-opencode');
+    assert.equal(view.byFocus('config-harness-pi')!.getAttribute('data-unsaved'), 'true');
+    assert.equal(view.flag('config-harness-opencode', 'data-unsaved'), null);
+    await view.press('config-harness-pi');
+    assert.equal(view.input('dreamer.pi.model')!.value, 'c/typed');
+    await view.press('config-save');
+    await view.again();
+    assert.equal(view.byFocus('config-harness-pi')!.getAttribute('aria-pressed'), 'true');
+  });
+
+  test('suggests the variants of dashboard v0.21.7 for OpenCode, where the host gives none', async () => {
+    const view = await models();
+    const field = view.byFocus('config-input:historian.opencode.variant')!;
+    assert.equal(field.tagName, 'input');
+    const list = view.root().find((element) => element.tagName === 'datalist' && element.getAttribute('id') === field.getAttribute('list'))!;
+    assert.deepEqual(list.children.map((option) => option.value), ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  });
+
+  test('with editing off has no tabs and no cards', async () => {
+    const view = await models({ editing: false });
+    assert.equal(view.byClass('config-agent-card').length, 0);
+    assert.equal(view.byFocus('config-harness-pi'), undefined);
+    assert.ok(view.text().includes('Historian · OpenCode · Model'));
+  });
+
+  test('says that each control of a model is named', async () => {
+    const view = await models();
     assert.match(view.byFocus('config-list-add:historian.opencode.fallback_models')!.getAttribute('placeholder')!, /provider\/model$/);
   });
 
@@ -658,6 +708,7 @@ describe('config editing: the model settings', () => {
     assert.deepEqual(asked, ['a/one']);
     assert.equal(view.input('historian.opencode.model')!.value, 'b/chosen');
     assert.match(view.text(), /sends memory and conversation history/);
+    await view.press('config-harness-pi');
     await view.type('config-input:dreamer.pi.model', 'c/typed');
     assert.equal(view.byFocus('config-pick:dreamer.pi.model'), undefined);
     assert.deepEqual(await view.changes(), [set('historian opencode model', 'b/chosen'), set('dreamer pi model', 'c/typed')]);
@@ -702,6 +753,7 @@ describe('config editing: the model settings', () => {
 
   test('a thinking level is chosen from its list', async () => {
     const view = await models();
+    await view.press('config-harness-pi');
     const select = view.byFocus('config-input:dreamer.pi.thinking_level')!;
     assert.equal(select.tagName, 'select');
     assert.deepEqual(select.children.map((option) => option.value), ['', ...LEVELS]);
@@ -793,6 +845,8 @@ describe('config editing: the model settings', () => {
   test('a project has no field for a Historian model, and shows what it inherits', async () => {
     const view = await project();
     assert.equal(view.anywhere('config-input:historian.opencode.model'), undefined);
+    assert.deepEqual(view.byClass('config-agent-card').map((card) => card.find((element) => element.tagName === 'h3')!.textContent), ['Dreamer']);
+    assert.ok(view.text().includes('Historian model settings are user-config only.'));
     assert.equal(view.input('dreamer.opencode.model')!.value, '');
     await view.type('config-input:dreamer.opencode.model', 'b/mine');
     assert.deepEqual(await view.changes(), [set('dreamer opencode model', 'b/mine')]);

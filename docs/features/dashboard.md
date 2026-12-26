@@ -195,7 +195,7 @@ The service parses each file and sends only settings:
 
 A file that cannot be parsed, or is larger than 256 KiB, shows that and nothing else. A project file is not read when it or its `.cortexkit` folder is a symbolic link. The user's own file may be a link.
 
-Other differences from the dashboard: lists, per-model tables, and the Dreamer task schedules show as settings with their keys and values, without the dashboard's tables and harness tabs. **Background models** lists the OpenCode, Pi, and OMP settings one after another, where the dashboard has a tab for each. The settings that the dashboard leaves to its raw view are in **Other settings**.
+Other differences from the dashboard: lists, per-model tables, and the Dreamer task schedules show as settings with their keys and values, without the dashboard's tables and harness tabs. While editing is off, **Background models** lists the OpenCode, Pi, and OMP settings one after another, where the dashboard has a tab for each; see [Model choices](#model-choices) for the form with editing on. The settings that the dashboard leaves to its raw view are in **Other settings**.
 
 The settings table is `service/config-settings.ts`. After a Magic Context upgrade, generate it again with `node scripts/generate-config-settings.mjs <magic-context.schema.json> <version>`. Until then, a new setting shows as unknown.
 
@@ -223,6 +223,8 @@ While Allow editing is on, the general settings that the [config writer](config-
 The settings are written to `~/.config/cortexkit/magic-context.jsonc` or the project's `.cortexkit/magic-context.jsonc`; a file that does not exist yet is created, unless only an old legacy file has the settings.
 
 #### Model choices
+
+**Background models** has a tab for OpenCode, Pi, and OMP, as on the dashboard. Each tab holds a **Historian** card and a **Dreamer** card with **Model**, **Default variant** (**Default thinking level** for Pi and OMP), and **Fallback Models**. A tab with unsaved text has a dot, and the chosen tab stays after a save. A project has only the Dreamer card and says that the Historian's models are user settings. Differences from the dashboard: there is no **Primary variant**, which is stored on a model entry with its own settings and the page does not write such entries. OpenChamber gives an extension no list of a model's variants, so the OpenCode variant is a text field that suggests the dashboard's common names. The Pi thinking levels are not narrowed to those of the chosen model.
 
 The model settings have the same kind of controls: a model as `provider/model` (with **Choose…** for OpenCode, where the host has a model picker), the variant or thinking level, and the fallback list, where **Remove** takes a model out and **Add** puts one at the end. An emptied list removes the setting. Below the Dreamer schedules, a form sets the model of one task for one harness. The Historian's models are in the user file only, because Magic Context reads them from there only. A choice of a model sends memory and conversation history to that model's provider; the page says this before **Save**.
 

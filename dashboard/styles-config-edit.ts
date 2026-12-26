@@ -16,6 +16,16 @@ export const configEditStyles = `
 .mc-config .config-editing .config-field > details.config-help { grid-column: 1; grid-row: 3; }
 .mc-config .config-editing .config-field > .config-control { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
 .mc-config .config-editing .config-field > :is(.config-switched, .config-numeric) { width: 156px; justify-self: end; }
+.mc-config .config-editing .config-field > .config-control.config-wide { grid-column: 1 / -1; grid-row: auto; }
+.mc-config .config-editing .config-harness-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 12px; }
+.mc-config .config-editing .config-harness-tab { padding: 4px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text-secondary); font: 500 12px var(--sans-font); cursor: pointer; }
+.mc-config .config-editing .config-harness-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+.mc-config .config-editing .config-harness-tab[aria-pressed="true"] { background: var(--bg-active); color: var(--accent); font-weight: 600; }
+.mc-config .config-editing .config-harness-tab[data-unsaved]::after { content: "•"; padding-left: 4px; color: var(--accent); }
+.mc-config .config-editing .config-agent-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 14px 0; }
+.mc-config .config-editing .config-agent-grid[hidden] { display: none; }
+.mc-config .config-editing .config-agent-card { min-width: 0; padding: 4px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); }
+.mc-config .config-editing .config-agent-card h3 { margin: 0; padding-top: 12px; font-size: 12px; }
 .mc-config .config-editing .config-switched { flex-direction: column; align-items: flex-start; gap: 0; }
 .mc-config .config-editing .config-switched > .config-inherited { padding-left: 40px; font-size: 10px; color: var(--text-secondary); }
 .mc-config .config-editing .config-edit { font-family: var(--mono-font); }

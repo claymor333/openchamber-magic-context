@@ -12,7 +12,7 @@ const STATE_TEXT: Record<Exclude<ConfigFileState, 'ready'>, keyof Copy> = {
 };
 
 /** What the user chose on this page. It stays when the file is drawn again. */
-export type ConfigPageState = { section: string; keys: boolean };
+export type ConfigPageState = { section: string; keys: boolean; harness?: string };
 
 const humanize = (name: string): string => {
   const words = name.replace(/[_-]+/g, ' ');
@@ -117,19 +117,73 @@ const details = (t: Copy): HTMLElement => append(node('details', 'config-help'),
   node('p', '', PROTECTED_TOOLS_DETAILS.text),
   append(node('ul'), ...PROTECTED_TOOLS_DETAILS.points.map((point) => node('li', '', point))));
 
-const field = (row: ConfigRow, t: Copy, openUrl: (url: string) => void, form: ConfigForm | null): HTMLElement => {
+const field = (
+  row: ConfigRow, t: Copy, openUrl: (url: string) => void, form: ConfigForm | null,
+  /** The shorter name and text that a setting has inside an agent card. */
+  card?: { label: string; about: string },
+): HTMLElement => {
   const restart = RESTART_SETTINGS[row.key] ?? (row.show !== 'unknown' && needsRestart(row.key) ? 'restart' : undefined);
   // The dashboard's text, else the one from the schema. Both are English.
-  const about = fieldOf(row.key)?.[1] || row.about;
+  const about = card?.about ?? (fieldOf(row.key)?.[1] || row.about);
   return append(node('div', row.show === 'default' || row.show === 'unset' ? 'config-field unset' : 'config-field'),
     append(node('div', 'config-field-header'),
-      node('span', 'config-field-label', labelOf(row.key)),
+      node('span', 'config-field-label', card?.label ?? labelOf(row.key)),
       help(row.key, t, openUrl),
       restart ? node('span', 'config-restart-badge', restart === 'reload' ? t.configReload : t.configRestart) : null,
       node('span', 'config-field-key', row.key)),
     form?.control(row, labelOf(row.key)) ?? control(row, t),
     about ? node('p', 'config-field-desc', about) : null,
     row.key === 'protected_tools' ? details(t) : null);
+};
+
+const HARNESS_TABS = [['opencode', 'OpenCode'], ['pi', 'Pi'], ['omp', 'OMP']] as const;
+const AGENTS = [['historian', 'Historian'], ['dreamer', 'Dreamer']] as const;
+
+/** The name and the text of a model setting, as `HarnessModelFields.tsx` of the dashboard has them. */
+const cardText = (agent: string, harness: string, name: string): { label: string; about: string } => {
+  const level = harness === 'opencode' ? 'variant' : 'thinking level';
+  if (name === 'model') return { label: 'Model', about: `Primary model for the ${agent} ${harness} harness` };
+  if (name === 'fallback_models') return { label: 'Fallback Models', about: `Fallback entries keep their own ${level} and never inherit the primary entry's value.` };
+  return { label: `Default ${level}`, about: 'Used when the primary entry does not specify its own qualifier.' };
+};
+
+/**
+ * The model settings as the dashboard arranges them: a tab for each harness, and in it a card for
+ * the Historian and one for the Dreamer.
+ */
+const agentCards = (
+  rows: ConfigRow[], t: Copy, openUrl: (url: string) => void, form: ConfigForm,
+  ui: ConfigPageState, scope: 'user' | 'project',
+): HTMLElement[] => {
+  const tabs = node('div', 'config-harness-tabs');
+  const parts = HARNESS_TABS.map(([harness, name]) => {
+    const tab = button('config-harness-tab', name, `config-harness-${harness}`, () => {
+      ui.harness = harness;
+      mark();
+    });
+    const own = rows.filter((row) => row.key.split('.')[1] === harness);
+    form.section(tab, own);
+    tabs.append(tab);
+    const grid = node('div', 'config-agent-grid');
+    for (const [agent, title] of AGENTS) {
+      const list = own.filter((row) => row.key.startsWith(`${agent}.`));
+      if (!list.length) continue;
+      const card = append(node('div', 'config-agent-card'), node('h3', '', title),
+        ...list.map((row) => field(row, t, openUrl, form, cardText(agent, harness, row.key.split('.')[2]!))));
+      grid.append(card);
+    }
+    return { harness, tab, grid };
+  });
+  const mark = (): void => {
+    const chosen = ui.harness ?? HARNESS_TABS[0][0];
+    for (const part of parts) {
+      part.grid.hidden = part.harness !== chosen;
+      part.tab.setAttribute('aria-pressed', String(part.harness === chosen));
+    }
+  };
+  mark();
+  return [tabs, ...parts.map((part) => part.grid),
+    ...scope === 'project' ? [node('p', 'note', t.configHistorianUserOnly)] : []];
 };
 
 /** The settings of one file in the sections of the dashboard, with the index at the side. */
@@ -185,7 +239,9 @@ export const renderConfigFile = (
   const parts = present.map(({ section, rows }, at) => {
     const name = t[`group_${section}`];
     const panel = append(node('section', 'config-section-panel'), node('h2', '', name),
-      ...rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]), form?.extra(section) ?? null);
+      ...section === 'models' && form ? agentCards(rows, t, openUrl, form, ui, scope)
+        : rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]),
+      form?.extra(section) ?? null);
     panel.setAttribute('aria-label', name);
     const item = button('config-section-item', '', `config-section-${section}`, () => show(section));
     append(item, node('span', 'config-section-number', String(at + 1).padStart(2, '0')), node('span', '', name));
