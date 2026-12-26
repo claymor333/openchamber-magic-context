@@ -319,5 +319,15 @@ describe('the confirmations of a directive', () => {
     view.state.memories = [];
     await view.answer('confirm-yes');
     assert.ok(view.text().includes(copy.en.write_changed));
+    await view.click('close:directive:1');
+    assert.equal(view.text().includes(copy.en.write_changed), false);
+    assert.equal(view.byClass('mc-orphan').length, 0);
+  });
+
+  test('call a dismissed memory what the Dismiss button does, in Korean and Turkish', () => {
+    for (const [locale, stem] of [['ko', '기각'], ['tr', 'oksay']] as const) {
+      const t = copy[locale];
+      for (const text of [t.directiveDismiss, t.statusDismissed, t.filterDismissed, t.directiveCounts]) assert.ok(text.includes(stem), `${locale}: ${text}`);
+    }
   });
 });

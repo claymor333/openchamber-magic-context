@@ -56,7 +56,7 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   Object.assign(globalThis, { IntersectionObserver: FakeObserver, CSS: { escape: (value: string) => value } });
   const asked: Ask[] = [];
   const held: Array<() => void> = [];
-  let holding = false;
+  let holding: boolean | string = false;
   let view: View;
   /** The writes that the page sent, and what the service answers to the next ones. */
   const posted: Array<{ path: string; body: string }> = [];
@@ -74,7 +74,7 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
         const body = answer({ path, query });
         resolve(body ? { status: 200, body: JSON.stringify(body) } : { status: 500, body: '' });
       };
-      if (holding) held.push(reply);
+      if (holding === true || holding === path) held.push(reply);
       else reply();
     }),
     storage: {
@@ -115,7 +115,8 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
       element.emit('click');
       await settle();
     },
-    hold: () => { holding = true; },
+    /** With a path, only its requests wait. */
+    hold: (only: string | true = true) => { holding = only; },
     release: async () => { holding = false; for (const reply of held.splice(0)) reply(); await settle(); },
     /** The user scrolls the end of the list into view, or away from it. */
     scrollToEnd: async (shown = true) => {

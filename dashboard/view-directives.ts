@@ -83,7 +83,7 @@ const orphans = (data: DirectiveData, { writes }: DirectiveEditing, t: (typeof c
   return [...writes.orphans('directive:', listed), ...writes.orphans('candidate:', listed)].map((key) => {
     const number = key.slice(key.indexOf(':') + 1);
     const heading = node('div', 'card-title mono muted', `#${number}`);
-    if (!writes.isOpen(key)) return append(node('article', 'card mc-orphan'), heading, writes.message(key));
+    if (!writes.isOpen(key)) return append(node('article', 'card mc-orphan'), heading, ...writes.closable(key));
     const { field, actions: row } = writes.editor(key, null, editLabels(t), saved(Number(number)));
     return append(node('article', 'card mc-orphan'), heading, ...field, row);
   });

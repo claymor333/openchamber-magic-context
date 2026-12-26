@@ -108,6 +108,14 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
     holds: (key: string): boolean => state.open.has(key) || state.outcomes.has(key),
     /** Why the last write of an entry did not happen. */
     message: (key: string): HTMLElement | null => alert(messageText(key, '', page.locale())),
+    /** The message of an entry that is gone, which only the user can remove. */
+    closable: (key: string): HTMLElement[] => {
+      const shown = alert(messageText(key, '', page.locale()));
+      return shown ? [shown, button('btn sm', t().memoryClose, `close:${key}`, () => {
+        state.outcomes.delete(key);
+        page.render();
+      })] : [];
+    },
     /** The keys with an open text or a message whose entry is not in `listed`. */
     orphans: (prefix: string, listed: ReadonlySet<string>): string[] =>
       [...new Set([...state.open.keys(), ...state.outcomes.keys()])].filter((key) => key.startsWith(prefix) && !listed.has(key)),

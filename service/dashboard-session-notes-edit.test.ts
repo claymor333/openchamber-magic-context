@@ -138,6 +138,16 @@ describe('editing a note', () => {
     }
   });
 
+  test('closes the field without waiting for the session header', async () => {
+    const view = await open();
+    await view.click('edit:note:ses_one:5');
+    view.type('note:ses_one:5', 'typed');
+    view.hold('/dashboard/sessions/detail');
+    await view.click('save:note:ses_one:5');
+    assert.equal(view.byTag('textarea').length, 0);
+    await view.release();
+  });
+
   test('sends nothing for an empty text', async () => {
     const view = await open();
     await view.click('edit:note:ses_one:5');
@@ -178,5 +188,8 @@ describe('the confirmations of a note', () => {
     view.state.notes = [];
     await view.answer('confirm-yes');
     assert.ok(view.text().includes(copy.en.write_changed));
+    await view.click('close:note:ses_one:5');
+    assert.equal(view.text().includes(copy.en.write_changed), false);
+    assert.equal(view.byClass('mc-orphan').length, 0);
   });
 });

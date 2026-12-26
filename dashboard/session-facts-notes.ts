@@ -65,7 +65,11 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
   const own = notes(false);
   const smart = notes(true);
   // The counts in the header and in the tab change with a delete and a dismiss.
-  const writes = createEntryWrites(page, () => Promise.all([own.reloadFresh(), smart.reloadFresh(), header.reloadFresh()]));
+  const writes = createEntryWrites(page, () => {
+    // A save does not wait for the header, which only holds the counts.
+    void header.reloadFresh();
+    return Promise.all([own.reloadFresh(), smart.reloadFresh()]);
+  });
   const keys = `note:${session}:`;
 
   const editLabels = (locale: Locale): EditorLabels => {
@@ -141,7 +145,7 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
     return writes.orphans(keys, listed).map((key) => {
       const id = Number(key.slice(keys.length));
       const heading = node('div', 'card-meta', `#${id}`);
-      if (!writes.isOpen(key)) return append(node('div', 'card mc-orphan'), heading, writes.message(key));
+      if (!writes.isOpen(key)) return append(node('div', 'card mc-orphan'), heading, ...writes.closable(key));
       const { field, actions: row } = writes.editor(key, null, editLabels(locale), saved(id));
       return append(node('div', 'card mc-orphan'), heading, ...field, row);
     });
