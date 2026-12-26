@@ -51,7 +51,18 @@ Before a change deletes or replaces stored text, the old rows are kept, and a co
 - `recovery/`: one JSON file for each action, the last 100 actions;
 - `config-backups/`: the last five of each config file.
 
-Only your user can read them. They hold text as it was, so **they can contain secrets and keys**. Restoring is by hand. To delete them, open the page's **Config** view and choose **Delete recovery copies**, which also works while editing is off. Removing the extension in OpenChamber deletes the folder too.
+Only your user can read them. They hold text as it was, so **they can contain secrets and keys**. Restoring is by hand. To delete them, open the page's **Config** view and choose **Delete recovery copies**, which also works while editing is off. **Removing the extension in OpenChamber removes the copies and backups together with it, and OpenChamber does not ask first.**
+
+### Going back to 1.3.0
+
+Going back to an older version in place undoes nothing:
+
+- data that was changed stays changed;
+- the recovery copies and config backups stay in the data folder;
+- 1.3.0 has no button to delete them. Delete `recovery/` and `config-backups/` by hand, or delete them in the **Config** view before you go back;
+- **Allow editing** stays stored in OpenChamber. 1.3.0 changes no data, and editing is on again when a version with editing returns.
+
+Removing the extension first, then adding 1.3.0, deletes the copies and backups.
 
 ### Who else can write
 
