@@ -17,7 +17,9 @@ A write is `POST /dashboard/write/<name>` with a JSON body. Each name is a funct
 
 The service refuses a request without its token, a content type other than `application/json`, a body over 64 KiB, a query string, text that is not UTF-8 JSON, a field that is unknown or has the wrong type, and a name that is not registered. A page cannot send a body over 64,000 characters.
 
-OpenChamber refuses a write from another website or origin before it reaches the service, and the service is reached only with a token that pages never see.
+OpenChamber refuses a write from another website or origin before it reaches the service, and the service is reached only with a token that pages never see. This was checked in an isolated OpenChamber 2.11.1 on both routes that reach an extension service, `service/request` and `service/transfer`, and on the settings route.
+
+OpenChamber without a UI password trusts two callers, so with editing on they can write: a program on the same computer that sends no origin (also one of another user), and a page served from `http://localhost` or `https://localhost` (port 80 or 443). Another extension's frame is refused, but another extension's service is such a local program; it runs with your full access and can change the files directly.
 
 ## The database write
 
