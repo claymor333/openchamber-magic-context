@@ -83,13 +83,13 @@ export const configView: ViewFactory = (page) => {
     const pending = (failure: unknown) => failure ? [] : [node('div', 'empty-state', t.loading)];
     if (!data) return draw(...pending(overview.failure));
     if (target === 'user') {
-      draw(renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form()));
+      draw(renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form(), editing.notices()));
       return editing.refresh();
     }
     if (!selected) return draw(renderConfigProjects(data, selected, page.locale(), select));
     const back = button('btn sm config-back', t.configBack, 'config-back', () => select(''));
     draw(back, ...file
-      ? [renderConfigFile(file, page.locale(), projectState, 'project', page.openUrl, editing.form())] : pending(project.failure));
+      ? [renderConfigFile(file, page.locale(), projectState, 'project', page.openUrl, editing.form(), editing.notices())] : pending(project.failure));
     editing.refresh();
   };
 

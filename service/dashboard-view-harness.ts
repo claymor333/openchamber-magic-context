@@ -45,8 +45,8 @@ export const settle = async (): Promise<void> => {
 export const observerOptions = (): object | undefined => FakeObserver.options;
 
 /**
- * `answer` gives the body for a request, or null for a failed read. A test that sets `hold` answers
- * later, with `release`. `kept` is what OpenChamber keeps for the extension; null is a host that
+ * `answer` gives the body for a request, or null for a failed read; a promise delays that one
+ * answer. A test that sets `hold` answers later, with `release`. `kept` is what OpenChamber keeps for the extension; null is a host that
  * refuses.
  */
 export const openView = async (
@@ -75,9 +75,11 @@ export const openView = async (
     drafts: createDrafts(() => undefined),
     get: (path, query = {}) => new Promise<Reply>((resolve) => {
       asked.push({ path, query });
+      const send = (body: object | null) => resolve(body ? { status: 200, body: JSON.stringify(body) } : { status: 500, body: '' });
       const reply = () => {
         const body = answer({ path, query });
-        resolve(body ? { status: 200, body: JSON.stringify(body) } : { status: 500, body: '' });
+        if (body instanceof Promise) void body.then(send);
+        else send(body);
       };
       if (holding === true || holding === path) held.push(reply);
       else reply();

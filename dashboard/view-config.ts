@@ -254,13 +254,15 @@ export const renderConfigFile = (
   openUrl: (url: string) => void = () => undefined,
   /** The controls, while the page can change the file. */
   form: ConfigForm | null = null,
+  /** Why it cannot, where the user expects controls. */
+  notices: HTMLElement[] = [],
 ): HTMLElement => {
   const t = copy[locale];
   // With controls, the page takes the arrangement of the dashboard; without them it stays as it was.
   const classes = (): string => ['config-editor', ...form ? ['config-editing'] : [], ...ui.keys ? ['show-config-keys'] : []].join(' ');
   const editor = node('div', classes());
   if (file.state === 'absent' && scope === 'user' && !form) {
-    return append(editor, emptyState('⚙️', file.path ? fill(t.configNoUser, { path: file.path }) : t.configAbsent, t.configSetupHint));
+    return append(editor, ...notices, emptyState('⚙️', file.path ? fill(t.configNoUser, { path: file.path }) : t.configAbsent, t.configSetupHint));
   }
   const path = node('code', '', file.path);
   path.setAttribute('title', file.path);
@@ -268,7 +270,7 @@ export const renderConfigFile = (
     file.path ? path : null,
     node('span', '', scope === 'user' ? t.configSharedScope : t.configProjectScope));
   const bar = append(node('div', 'config-action-bar'), meta);
-  editor.append(bar);
+  editor.append(bar, ...notices);
   // A file that does not exist yet is created by the first change.
   if (file.state !== 'ready' && !(file.state === 'absent' && form)) return append(editor, node('p', 'note', t[STATE_TEXT[file.state]]));
 

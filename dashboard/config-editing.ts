@@ -799,11 +799,19 @@ export const createConfigEditing = ({ page, changed, find }: {
       settings.reset();
     },
     resources: (): Resource<Settings>[] => target && page.editing.allowed() ? [settings] : [],
-    /** The form to draw, or null for a page that only shows values. */
+    /**
+     * The form to draw, or null for a page that only shows values: while editing is off, while the
+     * settings are not read, and for a file that cannot be changed.
+     */
     form: (): ConfigForm | null => {
       updates = [];
-      return target && (page.editing.allowed() || changes().length) ? form : null;
+      return target && open() ? form : null;
     },
+    /** Why a page that only shows values has no controls, while editing is on. */
+    notices: (): HTMLElement[] => !target || open() || !page.editing.allowed() ? [] : [
+      settings.failure ? t().dreamerSettingsFailed : null,
+      data()?.blocked ? t().dreamerBlocked : null,
+    ].filter((text): text is string => text !== null).map((text) => node('p', 'note', text)),
     /** Changes when the controls must be drawn again. */
     signature: (): unknown => [page.editing.allowed(), settings.failure, data() && { ...data()!, observedAt: '' }, added(),
       // A turned switch shows or hides the settings below it.

@@ -34,6 +34,8 @@ const USER_VALUES = [
 ];
 
 type Over = {
+  settingsFail?: boolean;
+  settingsWait?: Promise<void>;
   editing?: boolean;
   rows?: object[];
   values?: object[];
@@ -64,7 +66,7 @@ const open = async (over: Over = {}) => {
     : path === '/dashboard/config/project'
       ? { ...envelope, project: query!.id, file: { state: 'ready', path: '/work/one/.cortexkit/magic-context.jsonc', rows: [row('toast_duration_ms', 'value', '9000')], truncated: false } }
       : path === '/dashboard/editing' ? { ...envelope, editing: over.editing ?? true, copies: 0 }
-        : path === '/dashboard/settings' ? settingsOf(query!)
+        : path === '/dashboard/settings' ? over.settingsFail ? null : over.settingsWait ? over.settingsWait.then(() => settingsOf(query!)) : settingsOf(query!)
           : null, new Map(), over.picker ? { picker: () => over.picker! } : {});
   await settle();
   const sent = () => view.posted.splice(0).map(({ path, body }) => ({ path, body: JSON.parse(body) as Record<string, any> }));
@@ -154,6 +156,72 @@ describe('config editing: which settings have a control', () => {
     const view = await open({ blocked: 'link_refused' });
     assert.equal(view.root().find((element) => element.tagName === 'input'), undefined);
     assert.match(view.text(), /cannot be changed safely/);
+  });
+});
+
+describe('config editing: while the settings are not read', () => {
+  type Opened = Awaited<ReturnType<typeof open>>;
+  /** Everything that the file's part of the page says, also in the sections that are not on screen. */
+  const said = (view: Opened) => view.byClass('config-editor')[0]!.findAll(() => true).map((element) => element.textContent).filter(Boolean);
+  const readingOnly = (view: Opened) => {
+    assert.equal(view.byClass('config-editing').length, 0);
+    assert.equal(view.byFocus('config-save'), undefined);
+    assert.equal(view.byFocus('config-discard'), undefined);
+    assert.equal(view.byClass('config-overrides').length, 0);
+    assert.equal(view.root().find((element) => element.tagName === 'input'), undefined);
+  };
+  const gate = () => {
+    let open_ = (): void => undefined;
+    const wait = new Promise<void>((resolve) => { open_ = resolve; });
+    return { wait, open: async () => { open_(); await settle(); } };
+  };
+
+  test('shows the page for reading only, and the controls when the settings arrive', async () => {
+    const reading = said(await open({ editing: false }));
+    const settings = gate();
+    const view = await open({ settingsWait: settings.wait });
+    readingOnly(view);
+    assert.deepEqual(said(view), reading);
+    await settings.open();
+    assert.equal(view.byClass('config-editing').length, 1);
+    assert.ok(view.byFocus('config-save'));
+  });
+
+  test('keeps the focus and the chosen section when the settings arrive', async () => {
+    const settings = gate();
+    const view = await open({ settingsWait: settings.wait });
+    await view.press('config-section-context');
+    await settings.open();
+    assert.ok(view.byFocus('config-save'));
+    // The button that is on screen now, not only one of the same name.
+    assert.ok(document.activeElement as unknown === view.byFocus('config-section-context'));
+    assert.equal(view.flag('config-section-context', 'aria-current'), 'page');
+  });
+
+  test('shows the whole page for reading only after a failed read, with the failure, until a read works', async () => {
+    const over: Over = { settingsFail: true };
+    const reading = said(await open({ editing: false }));
+    const view = await open(over);
+    readingOnly(view);
+    assert.match(view.text(), /settings could not be read/);
+    assert.deepEqual(said(view).filter((text) => !/settings could not be read/.test(text)), reading);
+    over.settingsFail = false;
+    await view.again();
+    assert.ok(view.byFocus('config-save'));
+    assert.doesNotMatch(view.text(), /settings could not be read/);
+  });
+
+  test('shows the page for reading only for a file that cannot be changed, and says so', async () => {
+    const reading = said(await open({ editing: false }));
+    const view = await open({ blocked: 'link_refused' });
+    readingOnly(view);
+    assert.match(view.text(), /cannot be changed safely/);
+    assert.deepEqual(said(view).filter((text) => !/cannot be changed safely/.test(text)), reading);
+  });
+
+  test('says nothing about the settings while editing is off', async () => {
+    const view = await open({ editing: false, settingsFail: true });
+    assert.doesNotMatch(view.text(), /could not be read|cannot be changed safely/);
   });
 });
 
