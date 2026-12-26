@@ -14,7 +14,7 @@ import {
 import { readBoth } from './dashboard-db.js';
 import { readProjectIndex } from './dashboard-memories.js';
 import { WriteRefused, type ConfigWriteCode, type PrepareContext } from './dashboard-write.js';
-import { combinedConfig as combined, effectiveSchedule, oldDreamerKeys, TASK_DEFAULTS, withSchedulePairs, withVerifyBroad } from './dreamer-schedules.js';
+import { combinedConfig as combined, effectiveSchedule, oldDreamerKeys, oldKeysChangedByUserTasks, TASK_DEFAULTS, withSchedulePairs, withVerifyBroad } from './dreamer-schedules.js';
 import { redactSecretText } from './redaction.js';
 
 const MAX_ENTRIES = 1_000;
@@ -53,7 +53,7 @@ const directoryOf = async (paths: ConfigPaths, at: { id?: string; project?: stri
 /**
  * The file with a setting of the old form, because of which a change of a task would change more
  * than it says, or null. For the user file, a project matters only while the user file has no tasks
- * of its own.
+ * of its own, and only when its first task would change how that project's old form is read.
  */
 const oldForm = async (paths: ConfigPaths, user: Side, project: Side | null): Promise<string | null> => {
   if (oldDreamerKeys(user.config)) return user.path;
@@ -61,7 +61,7 @@ const oldForm = async (paths: ConfigPaths, user: Side, project: Side | null): Pr
   if (record(tasksOf(user.config))) return null;
   for (const directory of await projectDirectories(paths) ?? []) {
     const other = await loadProject(directory);
-    if (oldDreamerKeys(other.config)) return other.path;
+    if (oldKeysChangedByUserTasks(other.config)) return other.path;
   }
   return null;
 };

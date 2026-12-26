@@ -87,6 +87,14 @@ export const oldDreamerKeys = (config: unknown): boolean => {
   return OLD_TASKS.some((task) => Object.hasOwn(record(dreamer.tasks) ?? {}, task));
 };
 
+/**
+ * Whether the first task entry of the user file changes how Magic Context reads this project file:
+ * it has a setting of the old form and no `tasks` of its own. The load then reads the old form
+ * beside the user's tasks, and turns off the tasks that neither names.
+ */
+export const oldKeysChangedByUserTasks = (config: unknown): boolean =>
+  oldDreamerKeys(config) && !Object.hasOwn(record(record(config)?.dreamer) ?? {}, 'tasks');
+
 /** The two config files merged key by key, as Magic Context merges them. */
 export const combinedConfig = (base: unknown, over: unknown): unknown => {
   const [below, above] = [record(base), record(over)];

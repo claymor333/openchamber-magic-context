@@ -5466,6 +5466,7 @@ var oldDreamerKeys = (config) => {
     return true;
   return OLD_TASKS.some((task) => Object.hasOwn(record(dreamer.tasks) ?? {}, task));
 };
+var oldKeysChangedByUserTasks = (config) => oldDreamerKeys(config) && !Object.hasOwn(record(record(config)?.dreamer) ?? {}, "tasks");
 var combinedConfig = (base, over) => {
   const [below, above] = [record(base), record(over)];
   if (over === undefined)
@@ -8947,7 +8948,7 @@ var oldForm = async (paths, user, project) => {
     return null;
   for (const directory of await projectDirectories(paths) ?? []) {
     const other = await loadProject(directory);
-    if (oldDreamerKeys(other.config))
+    if (oldKeysChangedByUserTasks(other.config))
       return other.path;
   }
   return null;

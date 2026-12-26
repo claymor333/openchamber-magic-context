@@ -236,12 +236,35 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     }
   });
 
-  test('refuses the first task entry of the user file while a project has old keys', async () => {
-    const at = await setup('{}', '{ "dreamer": { "task_timeout_minutes": 5 } }');
-    // The notice of the user page names the project file that keeps its tasks read-only.
-    assert.equal((await at.settings('scope=user')).dreamer.oldKeysFile, at.projectFile);
-    assert.deepEqual(await at.save('user', [change('dreamer.tasks.curate.schedule', '')]), { error: 'not-allowed' });
-    assert.equal(await read(at.userFile), '{}');
+  // The loader of 0.49.167 turns `verify` off in such a project when the user file gets its first task.
+  test('refuses the first task entry of the user file while it would change a project with old keys', async () => {
+    for (const project of [
+      '{ "dreamer": { "schedule": "02:00-06:00" } }', '{ "dreamer": { "user_memories": { "enabled": true } } }',
+      '{ "dreamer": { "pin_key_files": { "enabled": true } } }', '{ "dreamer": { "task_timeout_minutes": 5 } }',
+      '{ "dreamer": { "max_runtime_minutes": 5 } }', '{ "experimental": { "user_memories": { "enabled": true } } }',
+      '{ "experimental": { "pin_key_files": { "enabled": true } } }',
+    ]) {
+      const at = await setup('{}', project);
+      // The notice of the user page names the project file that keeps its tasks read-only.
+      assert.equal((await at.settings('scope=user')).dreamer.oldKeysFile, at.projectFile, project);
+      assert.deepEqual(await at.save('user', [change('dreamer.tasks.curate.schedule', '')]), { error: 'not-allowed' }, project);
+      assert.equal(await read(at.userFile), '{}');
+    }
+  });
+
+  // There the first task of the user file changes nothing that it would not change without the old keys.
+  test('lets the user file take a task while only the project itself cannot', async () => {
+    for (const project of [
+      '{ "dreamer": { "tasks": ["verify"] } }', '{ "dreamer": { "tasks": { "consolidate": { "schedule": "0 1 * * *" } } } }',
+      '{ "dreamer": { "schedule": "02:00-06:00", "tasks": { "curate": { "schedule": "0 1 * * *" } } } }',
+    ]) {
+      const at = await setup('{}', project);
+      assert.equal((await at.settings('scope=user')).dreamer.oldKeys, false, project);
+      assert.equal((await at.projectSettings()).dreamer.oldKeysFile, at.projectFile, project);
+      assert.deepEqual(await at.save('project', [change('dreamer.tasks.curate.schedule', '')]), { error: 'not-allowed' }, project);
+      assert.deepEqual(await at.save('user', [change('dreamer.tasks.curate.schedule', '')]), { done: true }, project);
+      assert.equal(await read(at.projectFile), project);
+    }
   });
 
   test('keeps the schedules in effect when a removal takes the last value of a task entry', async () => {
