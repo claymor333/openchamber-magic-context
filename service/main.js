@@ -5424,8 +5424,13 @@ var verifyBroadSchedule = (tasks) => {
     return schedule(all["verify-broad"]);
   return schedule(all.verify).trim() === "" ? "" : DEFAULT_VERIFY_BROAD;
 };
+var changesTask = (tasks, { path, ...change }) => {
+  if (path[0] !== "dreamer" || path[1] !== "tasks")
+    return false;
+  return "value" in change || Object.hasOwn(record(record(tasks)?.[path[2]]) ?? {}, path[3]);
+};
 var withVerifyBroad = (tasks, changes) => {
-  const ofTask = changes.filter((change) => change.path[0] === "dreamer" && change.path[1] === "tasks" && ("value" in change));
+  const ofTask = changes.filter((change) => changesTask(tasks, change));
   if (!ofTask.length || Object.hasOwn(record(tasks) ?? {}, "verify-broad") || ofTask.some((change) => change.path.join(".") === BROAD_PATH.join(".")))
     return changes;
   return [...changes, { path: BROAD_PATH, value: verifyBroadSchedule(tasks) }];
@@ -5439,8 +5444,8 @@ var effectiveSchedule = (tasks, task) => {
 var withSchedulePairs = (tasks, changes) => {
   const added = new Map;
   for (const change of changes) {
-    const [dreamer, list, task, field] = change.path;
-    if (dreamer !== "dreamer" || list !== "tasks" || !task || field === "schedule" || !("value" in change))
+    const [, , task, field] = change.path;
+    if (!task || field === "schedule" || !changesTask(tasks, change))
       continue;
     if (typeof record(record(tasks)?.[task])?.schedule === "string" || changes.some((other) => other.path.join(".") === `dreamer.tasks.${task}.schedule`))
       continue;

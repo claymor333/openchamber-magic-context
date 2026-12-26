@@ -227,6 +227,23 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     assert.equal(await read(at.userFile), '{}');
   });
 
+  test('keeps the schedules in effect when a removal takes the last value of a task entry', async () => {
+    const at = await setup('{}', '{ "dreamer": { "tasks": { "promote-primers": { "promotion_threshold": 3 } } } }');
+    const threshold = 'dreamer.tasks.promote-primers.promotion_threshold';
+    assert.deepEqual(await at.save('project', [removal(threshold)]), { done: true });
+    // The entry had no schedule, so the task was off, and verify-broad with it.
+    assert.deepEqual(JSON.parse(await read(at.projectFile)).dreamer.tasks,
+      { 'promote-primers': { schedule: '' }, 'verify-broad': { schedule: '' } });
+  });
+
+  test('removes a threshold beside a schedule and changes no task', async () => {
+    const at = await setup('{ "dreamer": { "tasks": { "verify": { "schedule": "0 3 * * *" }, "promote-primers": { "schedule": "0 1 * * *", "promotion_threshold": 3 } } } }', null);
+    assert.deepEqual(await at.save('user', [removal('dreamer.tasks.promote-primers.promotion_threshold')]), { done: true });
+    assert.deepEqual(JSON.parse(await read(at.userFile)).dreamer.tasks, {
+      verify: { schedule: '0 3 * * *' }, 'promote-primers': { schedule: '0 1 * * *' }, 'verify-broad': { schedule: '0 4 * * 0' },
+    });
+  });
+
   test('removes the legacy switch together with a change of dreamer.disable', async () => {
     const at = await setup('{ "dreamer": { "enabled": false } }', null);
     const data = await at.projectSettings();

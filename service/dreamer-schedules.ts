@@ -31,12 +31,18 @@ export const verifyBroadSchedule = (tasks: unknown): string => {
   return schedule(all.verify).trim() === '' ? '' : DEFAULT_VERIFY_BROAD;
 };
 
+/** A new value, or the removal of one that the tasks hold: an emptied entry takes its default again. */
+const changesTask = (tasks: unknown, { path, ...change }: ConfigChange): boolean => {
+  if (path[0] !== 'dreamer' || path[1] !== 'tasks') return false;
+  return 'value' in change || Object.hasOwn(record(record(tasks)?.[path[2]!]) ?? {}, path[3]!);
+};
+
 /**
  * Adds the schedule of `verify-broad` that is in effect now to a change of a task, so that the change
  * does not turn that task on or off. `tasks` is the combined `dreamer.tasks` before the change.
  */
 export const withVerifyBroad = (tasks: unknown, changes: ConfigChange[]): ConfigChange[] => {
-  const ofTask = changes.filter((change) => change.path[0] === 'dreamer' && change.path[1] === 'tasks' && 'value' in change);
+  const ofTask = changes.filter((change) => changesTask(tasks, change));
   if (!ofTask.length || Object.hasOwn(record(tasks) ?? {}, 'verify-broad')
     || ofTask.some((change) => change.path.join('.') === BROAD_PATH.join('.'))) return changes;
   return [...changes, { path: BROAD_PATH, value: verifyBroadSchedule(tasks) }];
@@ -53,14 +59,14 @@ export const effectiveSchedule = (tasks: unknown, task: string): string => {
 };
 
 /**
- * Adds the schedule in effect to a change of another value of a task that has none. An entry without
- * a schedule would turn the task off.
+ * Adds the schedule in effect to a change or removal of another value of a task that has none. An
+ * entry without a schedule turns the task off, and removing its last value would turn it on.
  */
 export const withSchedulePairs = (tasks: unknown, changes: ConfigChange[]): ConfigChange[] => {
   const added = new Map<string, ConfigChange>();
   for (const change of changes) {
-    const [dreamer, list, task, field] = change.path;
-    if (dreamer !== 'dreamer' || list !== 'tasks' || !task || field === 'schedule' || !('value' in change)) continue;
+    const [, , task, field] = change.path;
+    if (!task || field === 'schedule' || !changesTask(tasks, change)) continue;
     if (typeof record(record(tasks)?.[task])?.schedule === 'string'
       || changes.some((other) => other.path.join('.') === `dreamer.tasks.${task}.schedule`)) continue;
     added.set(task, { path: ['dreamer', 'tasks', task, 'schedule'], value: effectiveSchedule(tasks, task) });
