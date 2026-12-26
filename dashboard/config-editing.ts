@@ -18,6 +18,17 @@ const REMOVE = '\u0000';
 
 type Change = { path: string[]; value: unknown } | { path: string[]; remove: true };
 type Field = { path: string[]; rule: PermittedSetting; map: boolean };
+/** A change of Save, with the drafts that it comes from. */
+type Planned = { change: Change; from: Array<{ key: string; text: string }>; bad: boolean };
+
+/** Magic Context requires a `default` beside the values for single models of these settings. */
+const withDefault = (rule: PermittedSetting): boolean => rule.map === 'value_or_map_with_default';
+/** Whether a path names one entry of the setting's map. */
+const entryOf = (rule: PermittedSetting, path: readonly string[]): boolean => {
+  const base = rule.key.split('.');
+  return path.length === base.length + 1 && base.every((name, at) => path[at] === name);
+};
+const defaultPath = (rule: PermittedSetting): string[] => [...rule.key.split('.'), 'default'];
 
 /** What the Config view needs to draw a file with controls. */
 export type ConfigForm = {
@@ -50,6 +61,8 @@ export const createConfigEditing = ({ page, changed, find }: {
   /** The paths that the user changed or added, by file. Their texts are in the drafts. */
   const touched = new Map<string, Map<string, string[]>>();
   const messages = new Map<string, string>();
+  /** The drafts of a default that the page added, until the user types in them. */
+  const suggested = new Set<string>();
   /** What the drawn controls do when a text or the state of a write changes. */
   let updates: Array<() => void> = [];
 
@@ -115,14 +128,35 @@ export const createConfigEditing = ({ page, changed, find }: {
       || (rule.integer && !Number.isInteger(value));
   };
 
-  /** What Save sends, and the draft that each change comes from. */
-  const changes = (): Array<{ change: Change; key: string; text: string; bad: boolean }> => [...paths().values()].flatMap((path) => {
+  const hasMap = (rule: PermittedSetting): boolean => !!data()?.values.some((item) => entryOf(rule, item.path));
+  /** What a new map takes for the other models: the value of the file, of the user file, or of Magic Context. */
+  const defaultOf = (rule: PermittedSetting): string => {
+    const base = rule.key.split('.');
+    const value = own(base)?.value ?? above(defaultPath(rule))?.value ?? above(base)?.value ?? rule.fallback;
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  };
+  /** The settings that Save would leave with values for single models and no default. */
+  const noDefault = (): string[] => (data()?.permitted ?? []).filter(withDefault).filter((rule) => {
+    const touchedHere = [...paths().values()].filter((path) => entryOf(rule, path));
+    // What the file says already is not a change of this page.
+    if (!touchedHere.length) return false;
+    const names = new Set(data()!.values.filter((item) => entryOf(rule, item.path)).map((item) => item.path.at(-1)!));
+    for (const path of touchedHere) {
+      const text = draft(path);
+      if (text === undefined) continue;
+      if (text === REMOVE || text.trim() === '') names.delete(path.at(-1)!);
+      else names.add(path.at(-1)!);
+    }
+    return names.size > 0 && !names.has('default');
+  }).map((rule) => rule.key);
+
+  const planned = (): Planned[] => [...paths().values()].flatMap((path) => {
     const key = draftKey(path);
     const text = page.drafts.get(key);
     const field = fieldOf(path.join('.'));
     if (text === undefined || !field) return [];
     const set = own(path) !== undefined;
-    const one = (change: Change) => [{ change, key, text, bad: invalid(field.rule, text) }];
+    const one = (change: Change): Planned[] => [{ change, from: [{ key, text }], bad: invalid(field.rule, text) }];
     if (text === REMOVE) return set ? one({ path, remove: true }) : [];
     if (text === current(field)) return [];
     if (field.rule.type === 'boolean') return one({ path, value: text === 'true' });
@@ -135,6 +169,26 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (text.trim() === '') return set ? one({ path, remove: true }) : [];
     return one({ path, value: field.rule.type === 'number' ? Number(text) : text.trim() });
   });
+
+  /**
+   * What Save sends. A file that holds no map of a setting takes the default and the first values for
+   * single models as one change of the whole setting.
+   */
+  const changes = (): Planned[] => (data()?.permitted ?? []).filter(withDefault).reduce((list, rule) => {
+    const entries = hasMap(rule) ? [] : list.filter((item) => entryOf(rule, item.change.path));
+    if (!entries.length) return list;
+    const rest = list.filter((item) => !entries.includes(item));
+    const from = entries.flatMap((item) => item.from);
+    const bad = entries.some((item) => item.bad);
+    const values = entries.flatMap((item) => 'value' in item.change ? [[item.change.path.at(-1)!, item.change.value] as const] : []);
+    const [first] = values;
+    if (values.length > 1 || first?.[0] !== 'default') {
+      return [...rest, { change: { path: rule.key.split('.'), value: Object.fromEntries(values) }, from, bad }];
+    }
+    // A default that the page added says nothing without a value for a model.
+    const added = from.every((item) => suggested.has(item.key));
+    return added ? rest : [...rest, { change: { path: rule.key.split('.'), value: first[1] }, from, bad }];
+  }, planned());
 
   /** Whether the file can be changed at all: what was read allows it. */
   const open = (): boolean => !!data() && !data()!.blocked && (page.editing.allowed() || changes().length > 0);
@@ -153,18 +207,33 @@ export const createConfigEditing = ({ page, changed, find }: {
       paths().set(JSON.stringify(field.path), field.path);
       page.drafts.set(key, text);
     }
+    suggested.delete(key);
     messages.delete(fileName());
+    const added = suggest(field, text);
     refresh();
+    // The default takes a row of its own.
+    if (added) page.render();
+  };
+
+  /** Adds the default that a value for one model needs, where the file has none. */
+  const suggest = ({ path, rule, map }: Field, text: string): boolean => {
+    const at = defaultPath(rule);
+    if (!map || !withDefault(rule) || path.at(-1) === 'default' || text === '' || own(at) || draft(at) !== undefined) return false;
+    paths().set(JSON.stringify(at), at);
+    page.drafts.set(draftKey(at), defaultOf(rule));
+    suggested.add(draftKey(at));
+    return true;
   };
 
   const forget = (keys: Array<{ key: string; text?: string }>): void => {
     for (const { key, text } of keys) if (text === undefined || page.drafts.get(key) === text) page.drafts.clear(key);
+    for (const key of suggested) if (page.drafts.get(key) === undefined) suggested.delete(key);
     for (const [name, path] of paths()) if (draft(path) === undefined) paths().delete(name);
   };
 
   const save = async (): Promise<void> => {
     const list = changes();
-    if (!writable() || !list.length || list.some((entry) => entry.bad)) return;
+    if (!writable() || !list.length || list.some((entry) => entry.bad) || noDefault().length) return;
     const file = target!;
     const name = fileName();
     const map = paths();
@@ -180,7 +249,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     // nothing; when the user came back before the answer, it reads here.
     if (target) await Promise.all([settings.reloadFresh(), changed()]);
     if (result.kind === 'done') {
-      for (const { key, text } of list) if (page.drafts.get(key) === text) page.drafts.clear(key);
+      for (const { key, text } of list.flatMap((entry) => entry.from)) if (page.drafts.get(key) === text) page.drafts.clear(key);
       for (const [entry, path] of map) if (page.drafts.get(`config:${name}:${JSON.stringify(path)}`) === undefined) map.delete(entry);
     }
     writing = false;
@@ -522,16 +591,18 @@ export const createConfigEditing = ({ page, changed, find }: {
       const field = open() && page.editing.allowed() ? fieldOf(row.key) : null;
       if (!field?.rule.map) return null;
       const belongs = (key: string) => key === field.rule.key || key.startsWith(`${field.rule.key}.`);
-      // One value for all models: the file cannot take an entry beside it.
+      // One value for all models: no entry can stand beside it, but it can become the default.
       const base = field.rule.key.split('.');
-      const whole = own(base) || draft(base) !== undefined;
+      const value = own(base);
+      const whole = draft(base) !== undefined || (!!value && (!withDefault(field.rule) || value.hidden));
       return (next && belongs(next.key)) || whole ? null : adder(field.rule);
     },
     extra: (section) => section === 'schedule' && open() && page.editing.allowed()
       && data()!.permitted.some((rule) => rule.group === 'model') ? taskAdder() : null,
     section: (item, rows) => {
       updates.push(() => {
-        const dirty = changes().some((entry) => rows.some((row) => row.key === entry.change.path.join('.')));
+        const keys = new Set(rows.flatMap((row) => { const field = fieldOf(row.key); return field ? [draftKey(field.path)] : []; }));
+        const dirty = changes().some((entry) => entry.from.some(({ key }) => keys.has(key)));
         setAttribute(item, 'data-unsaved', dirty);
       });
     },
@@ -550,18 +621,23 @@ export const createConfigEditing = ({ page, changed, find }: {
         const list = found ? changes() : [];
         const say = (text: string) => node('p', 'note', text);
         const dreamer = list.some((entry) => entry.change.path[0] === 'dreamer');
+        const missing = found ? noDefault() : [];
+        const offered = [...paths().values()].some((path) => suggested.has(draftKey(path)));
         notes.replaceChildren(...[
           page.editing.allowed() ? null : words['write_editing-off'],
           settings.failure ? words.dreamerSettingsFailed : null,
           found?.blocked ? words.dreamerBlocked : null,
           found?.dreamer.oldKeys ? words.dreamerOldKeys : null,
+          offered ? words.configDefaultAdded : null,
+          ...missing.map((name) => fill(words.configNeedsDefault, { name })),
           dreamer && !found!.dreamer.block ? words.dreamerTurnsOn : dreamer && found!.dreamer.disabled ? words.dreamerOffNote : null,
           list.some((entry) => 'value' in entry.change && fieldOf(entry.change.path.join('.'))?.rule.group === 'model') ? words.modelNote : null,
         ].filter((text): text is string => text !== null).map(say));
         actions.hidden = !open();
-        setAttribute(saveButton, 'aria-disabled', !writable() || !list.length || list.some((entry) => entry.bad));
-        setAttribute(discardButton, 'aria-disabled', writing || !list.length);
-        count.textContent = list.length ? fill(words.configUnsaved, { count: list.length }) : '';
+        setAttribute(saveButton, 'aria-disabled', !writable() || !list.length || list.some((entry) => entry.bad) || !!missing.length);
+        setAttribute(discardButton, 'aria-disabled', writing || !list.length && !added().length);
+        const unsaved = list.reduce((sum, entry) => sum + entry.from.length, 0);
+        count.textContent = unsaved ? fill(words.configUnsaved, { count: unsaved }) : '';
         status.textContent = messages.get(fileName()) ?? '';
       });
       return element;

@@ -207,7 +207,7 @@ While Allow editing is on, the general settings that the [config writer](config-
 
 - **Save** (the confirmation) writes only what was changed, to the one file on screen, with one backup. **Discard changes** gives the texts up. Each file keeps its own unsaved texts, and a section with one has a dot.
 - An emptied field removes the setting from the file. An emptied Dreamer schedule is written as `""`, which turns the task off.
-- A setting with one value for each model has **Remove** on its entries and a form that adds one. The form is not there while the file holds one value for all models.
+- A setting with one value for each model has **Remove** on its entries and a form that adds one. `cache_ttl`, `execute_threshold_percentage`, and `output_reserve` need a `default` beside those entries. When the file holds no such map, the page adds the default itself and says so: the file's single value, else the user file's value, else the value of Magic Context, which the output reserve does not have. All of it is written in one change. **Save** stays off while the default is empty or removed and values for single models stay, where the dashboard writes its schema default. A project's `cache_ttl` default of `5m` replaces the built-in `30m` that Magic Context uses for GPT-5.6 and later while nothing is set, as in the dashboard; so does a user file's.
 - A number outside its range is marked and keeps **Save** off.
 - A switch that shows other settings shows them at once. A setting with unsaved text stays in its section.
 - The page says beforehand when a change turns the Dreamer on, and keeps the Dreamer tasks read-only while a file has old Dreamer keys. A file that the writer cannot change safely has no controls.

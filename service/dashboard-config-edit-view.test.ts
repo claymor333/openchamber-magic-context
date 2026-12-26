@@ -272,12 +272,77 @@ describe('config editing: values for one model', () => {
     assert.deepEqual(await view.changes(), [set('cache_ttl openai/gpt-5.5-mini', '30m')]);
   });
 
-  test('has no form for an entry while the file has one value for all models', async () => {
-    const view = await open({
-      rows: [row('cache_ttl', 'value', '5m')], values: [entry('cache_ttl', '5m')],
-    });
-    assert.ok(view.input('cache_ttl'));
-    assert.equal(view.anywhere('config-add:cache_ttl'), undefined);
+  const RESERVE = [...PERMITTED, rule('output_reserve', 'number', { min: 0, map: 'value_or_map_with_default' })];
+  const add = async (view: Awaited<ReturnType<typeof open>>, key: string, model: string, value: string) => {
+    await view.go('context');
+    await view.type(`config-add-model:${key}`, model);
+    await view.type(`config-add-value:${key}`, value);
+    await view.press(`config-add:${key}`);
+  };
+  const NEEDS = 'a value for one model needs a default';
+
+  test('sends the default with the first entry of a file that sets no value', async () => {
+    const view = await open({ rows: [row('cache_ttl', 'unset', null)], values: [] });
+    await add(view, 'cache_ttl', 'openai/gpt-5.5', '30m');
+    assert.equal(view.input('cache_ttl.default')!.value, '5m');
+    assert.match(view.text(), /The page added it/);
+    assert.equal(view.focused(), 'config-input:cache_ttl.openai/gpt-5.5');
+    assert.deepEqual(await view.changes(), [set('cache_ttl', { default: '5m', 'openai/gpt-5.5': '30m' })]);
+  });
+
+  test('turns one value for all models into the default, as dashboard v0.21.7 does', async () => {
+    const view = await open({ rows: [row('cache_ttl', 'value', '10m')], values: [entry('cache_ttl', '10m')] });
+    await add(view, 'cache_ttl', 'openai/gpt-5.5', '1h');
+    assert.equal(view.input('cache_ttl'), undefined);
+    assert.equal(view.input('cache_ttl.default')!.value, '10m');
+    assert.deepEqual(await view.changes(), [set('cache_ttl', { default: '10m', 'openai/gpt-5.5': '1h' })]);
+  });
+
+  test('takes the default of a project from the user file', async () => {
+    const view = await open({ inherited: [entry('cache_ttl default', '1h')] });
+    await view.click('config-projects');
+    await view.click('config-project-aaaa');
+    await settle();
+    await add(view, 'cache_ttl', 'openai/gpt-5.5', '30m');
+    assert.equal(view.input('cache_ttl.default')!.value, '1h');
+    assert.deepEqual(await view.changes(), [set('cache_ttl', { default: '1h', 'openai/gpt-5.5': '30m' })]);
+  });
+
+  test('asks for the default of the output reserve, and sends nothing before it is there', async () => {
+    const view = await open({ permitted: RESERVE, rows: [row('output_reserve', 'unset', null)], values: [] });
+    await add(view, 'output_reserve', 'openai/gpt-5.5', '9000');
+    assert.equal(view.input('output_reserve.default')!.value, '');
+    assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+    assert.ok(view.text().includes(NEEDS));
+    assert.equal(await view.changes(), null);
+    await view.type('config-input:output_reserve.default', '8000');
+    assert.equal(view.text().includes(NEEDS), false);
+    assert.deepEqual(await view.changes(), [set('output_reserve', { default: 8_000, 'openai/gpt-5.5': 9_000 })]);
+  });
+
+  test('keeps Save off while the default is removed and values for single models stay', async () => {
+    const view = await open();
+    await view.go('context');
+    await view.press('config-remove:cache_ttl.default');
+    assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+    assert.ok(view.text().includes(NEEDS));
+    assert.equal(await view.changes(), null);
+    await view.press('config-remove:cache_ttl.openai/gpt-5.5');
+    assert.equal(view.text().includes(NEEDS), false);
+    assert.deepEqual(await view.changes(), [gone('cache_ttl default'), gone('cache_ttl openai/gpt-5.5')]);
+  });
+
+  test('adds the default to a map of the file that has none', async () => {
+    const view = await open({ rows: [row('cache_ttl.a/b', 'value', '1h')], values: [entry('cache_ttl a/b', '1h')] });
+    await add(view, 'cache_ttl', 'openai/gpt-5.5', '30m');
+    assert.deepEqual(await view.changes(), [set('cache_ttl openai/gpt-5.5', '30m'), set('cache_ttl default', '5m')]);
+  });
+
+  test('sends nothing for an added default when the value of the model is emptied again', async () => {
+    const view = await open({ rows: [row('cache_ttl', 'value', '10m')], values: [entry('cache_ttl', '10m')] });
+    await add(view, 'cache_ttl', 'openai/gpt-5.5', '1h');
+    await view.type('config-input:cache_ttl.openai/gpt-5.5', '');
+    assert.equal(await view.changes(), null);
   });
 });
 
