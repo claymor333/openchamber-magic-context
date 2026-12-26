@@ -221,12 +221,14 @@ const save: DataWrite<Save, Projects | null> = {
   entries: (database, { id, version }) => [entry(database, id, version)],
   touches: (database, { id, add = [] }) => ({ projects: [...paths(members(database, id)), ...add.map(({ identity }) => identity)] }),
   text: (database, input, { prepared }) => {
-    const { current, renamed, name } = plan(database, input, prepared);
+    const { current, added, renamed, name } = plan(database, input, prepared);
     return [
       ...name === null ? [] : [{ stored: current.name, next: name }],
       ...renamed.map(({ member, name: next }) => ({ stored: member.display_name, next })),
-      // A name that the user typed. A missing one is the service's own.
+      // The names that the user typed for new members, sent with the add or as a display name.
+      // A missing one is the service's own.
       ...(input.add ?? []).flatMap(({ name: next }) => next === undefined ? [] : [{ stored: null, next }]),
+      ...(input.displayNames ?? []).flatMap(({ identity, name: next }) => added.has(identityOf(identity)) ? [{ stored: null, next }] : []),
     ].map((change) => ({ ...change, limit: Infinity }));
   },
   recovery: (database, input, { prepared }) => {

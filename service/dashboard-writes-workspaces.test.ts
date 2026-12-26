@@ -231,6 +231,15 @@ describe('workspace-save (W3)', () => {
     await refused(store, 409, 'managed-project', () => save(2, { add: [{ identity: DELTA }] }));
   });
 
+  test('refuses a display name of an added member with a hidden-value mark, however it is sent', async () => {
+    const { store, save } = await setup();
+    const add = [{ identity: DELTA }];
+    await refused(store, 409, 'text-not-editable', () => save(2, { add, displayNames: [{ identity: DELTA, name: 'key <REDACTED>' }] }));
+    await refused(store, 409, 'text-not-editable', () => save(2, { add: [{ identity: DELTA, name: 'key <REDACTED>' }] }));
+    assert.deepEqual(await save(2, { add, displayNames: [{ identity: DELTA, name: 'plain' }] }), DONE);
+    assert.equal(member(store.rows(), DELTA)!.display_name, 'plain');
+  });
+
   test('refuses to save over a name that the page did not get whole', async () => {
     const { store, save } = await setup();
     store.change((database) => {
