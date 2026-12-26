@@ -694,6 +694,13 @@ export const createConfigEditing = ({ page, changed, find }: {
       return !!field && draft(field.path) !== undefined;
     },
     control: (row, label) => {
+      // A model entry with its own settings has a row for each of them. The page changes none of them.
+      const entry = open() ? data()!.permitted.find((rule) => rule.type === 'model' && !rule.map && row.key.startsWith(`${rule.key}.`)) : undefined;
+      if (entry && kept({ path: entry.key.split('.'), rule: entry, map: false })) {
+        return append(node('div', 'config-control'),
+          row.value === null ? node('span', 'config-inherited', t().configSetHidden) : node('code', 'config-value', row.value),
+          node('span', 'config-inherited', t().modelOwnForm));
+      }
       const field = open() && row.show !== 'set' && row.show !== 'unknown' ? fieldOf(row.key) : null;
       if (!field || own(field.path)?.hidden || above(field.path)?.hidden && !own(field.path)) return null;
       if (ownForm(field)) return append(node('div', 'config-control'), node('code', 'config-value', row.value ?? ''), node('span', 'config-inherited', t().modelOwnForm));

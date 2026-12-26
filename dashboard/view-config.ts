@@ -154,6 +154,13 @@ const cardText = (agent: string, harness: string, name: string): { label: string
   return { label: `Default ${level}`, about: 'Used when the primary entry does not specify its own qualifier.' };
 };
 
+/** A setting below a model setting, as an entry with its own settings has it, takes its own name. */
+const cardRow = (agent: string, harness: string, key: string): { label: string; about: string } => {
+  const [, , name, ...below] = key.split('.');
+  const card = cardText(agent, harness, name!);
+  return below.length ? { label: [card.label, ...below.map(humanize)].join(' · '), about: '' } : card;
+};
+
 /**
  * The model settings as the dashboard arranges them: a tab for each harness, and in it a card for
  * the Historian and one for the Dreamer.
@@ -176,7 +183,7 @@ const agentCards = (
       const list = own.filter((row) => row.key.startsWith(`${agent}.`));
       if (!list.length) continue;
       const card = append(node('div', 'config-agent-card'), node('h3', '', title),
-        ...list.map((row) => field(row, t, openUrl, form, cardText(agent, harness, row.key.split('.')[2]!))));
+        ...list.map((row) => field(row, t, openUrl, form, cardRow(agent, harness, row.key))));
       grid.append(card);
     }
     return { harness, tab, grid };

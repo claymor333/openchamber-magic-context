@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import { configView } from '../dashboard/controller-config.js';
 import { validText } from './config-keys.js';
+import { readUserConfig } from './dashboard-config.js';
+import { readSettings } from './dashboard-settings.js';
 import { FakeElement } from './fake-dom.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
 
@@ -45,11 +50,13 @@ type Over = {
   permitted?: object[];
   picker?: (current: string) => Promise<string | null>;
   profile?: object;
+  /** What the service answers for the settings of the user file, in place of the answer built here. */
+  settings?: object;
 };
 
 const open = async (over: Over = {}) => {
   let tokens = 1;
-  const settingsOf = (query: Record<string, string>) => ({
+  const settingsOf = (query: Record<string, string>) => over.settings && query.scope === 'user' ? over.settings : ({
     ...envelope, id: query.scope === 'user' ? null : query.id, token: over.blocked ? null : `token-${tokens++}`,
     blocked: over.blocked ?? null,
     permitted: (over.permitted ?? PERMITTED).filter((item) => query.scope === 'user'
@@ -1463,5 +1470,32 @@ describe('config editing: Discard gives up every text of the file', () => {
     await view.press('config-discard');
     assert.equal(view.unsaved(), false);
     assert.equal(view.byFocus('config-discard'), undefined);
+  });
+});
+
+describe('config editing: a model entry with its own settings', () => {
+  test('has one row for each of its settings, with its own name and the note that the page does not change it', async (t) => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'mc-own-form-'));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const file = path.join(folder, 'magic-context.jsonc');
+    await writeFile(file, JSON.stringify({ historian: { opencode: { model: { model: 'a/one', variant: 'high' } } } }), { mode: 0o600 });
+    const paths = { magicContextDatabase: path.join(folder, 'context.db'), openCodeDatabase: path.join(folder, 'opencode.db'), magicContextUserConfig: file };
+    const config = await readUserConfig(paths);
+    const settings = await readSettings(paths, { scope: 'user' });
+    const view = await open({ rows: config.user.rows, settings });
+    await view.go('models');
+    const card = view.byClass('config-agent-card')[0]!;
+    const fields = card.findAll((element) => element.className.split(' ').includes('config-field')).map((field) => ({
+      label: field.find((element) => element.className === 'config-field-label')!.textContent,
+      key: field.find((element) => element.className === 'config-field-key')!.textContent,
+      kept: field.findAll((element) => element.textContent === 'Written with its own settings in the file. Change it there.').length,
+      controls: field.findAll((element) => element.tagName === 'input' || element.tagName === 'select').length,
+    }));
+    assert.deepEqual(fields.filter((field) => field.key.startsWith('historian.opencode.model.')), [
+      { label: 'Model · Model', key: 'historian.opencode.model.model', kept: 1, controls: 0 },
+      { label: 'Model · Variant', key: 'historian.opencode.model.variant', kept: 1, controls: 0 },
+    ]);
+    const labels = fields.map((field) => field.label);
+    assert.deepEqual(labels, [...new Set(labels)]);
   });
 });
