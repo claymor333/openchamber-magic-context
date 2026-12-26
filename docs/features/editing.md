@@ -124,6 +124,8 @@ While something is kept, the **Config** view says how many copies there are and 
 
 The rules are those of dashboard v0.21.7. A memory is named by its number and the version that the page read, which covers its project, category, text, status, and expiry date. A new text is checked against the version of the text alone, which covers its project and text.
 
+The writes are `memory-status`, `memory-content`, `memory-category`, `memory-delete`, and `memory-bulk-delete`.
+
 ### Status
 
 The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. Only memories of open categories are selected: closing a category gives up its selection, and its heading has no checkbox. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The bar also has [**Delete**](#delete-of-several-memories). A change of a filter clears the selection.
