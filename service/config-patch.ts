@@ -100,7 +100,10 @@ const removeProperty = (text: string, object: Node, property: Node, style: Style
     return /^\s*$/.test(rest) ? splice(result, start, newline < 0 ? result.length : newline + 1, '') : splice(result, from, to, '');
   }
   if (comma !== null) return splice(result, from, to + /^[ \t]*/.exec(rest)![0].length, '');
-  return splice(result, from - /[ \t]*$/.exec(result.slice(0, from))![0].length, to, '');
+  // Back over the spaces one by one: a pattern anchored at the end is quadratic on a long run of them.
+  let back = from;
+  while (result[back - 1] === ' ' || result[back - 1] === '\t') back -= 1;
+  return splice(result, back, to, '');
 };
 
 type Found = { objects: Node[]; properties: Node[] };
