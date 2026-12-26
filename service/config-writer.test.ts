@@ -442,6 +442,40 @@ describe('config writer: backups', () => {
   });
 });
 
+describe('config writer: temporary files that a crash left', () => {
+  const HOUR_AGO = new Date(Date.now() - 3_600_000);
+  const old = (file: string) => fs.lutimes(file, HOUR_AGO, HOUR_AGO);
+
+  for (const [scope, name] of [['user', 'magic-context.jsonc'], ['project', 'magic-context.json']] as const) {
+    test(`are deleted at the next ${scope} write when they are some minutes old, and nothing else is`, async () => {
+      const at = await stage(scope, '{"enabled": true}\n', name);
+      let left = '';
+      await write(at, [set('enabled', false)], { beforeRename: async () => {
+        left = (await fs.readdir(at.folder)).find((file) => file !== name)!;
+      } });
+      const another = (digit: string) => left.replace(/[0-9a-f]{16}/, digit.repeat(16));
+      const outside = path.join(at.root, 'outside');
+      await fs.writeFile(outside, 'keep');
+      await old(outside);
+      const stale = [left, another('a')];
+      const kept = [another('b'), `.${name}.0123456789abcdef.tmp`, `.${name}.swp`, `${left}.old`, left.slice(1),
+        left.replace(name, 'opencode.jsonc'), left.replace(/[0-9a-f]{16}/, 'notours')];
+      for (const file of [...stale, ...kept]) {
+        await fs.writeFile(path.join(at.folder, file), 'secret');
+        if (file !== another('b')) await old(path.join(at.folder, file));
+      }
+      await fs.symlink(outside, path.join(at.folder, another('c')));
+      await old(path.join(at.folder, another('c')));
+      await fs.mkdir(path.join(at.folder, another('d')));
+      await old(path.join(at.folder, another('d')));
+
+      assert.equal(await write(at, [set('enabled', true)]), 'written');
+      assert.deepEqual((await fs.readdir(at.folder)).sort(), [name, ...kept, another('c'), another('d')].sort());
+      assert.equal(await read(outside), 'keep');
+    });
+  }
+});
+
 describe('config writer: refusals', () => {
   const change = [set('enabled', false)];
 

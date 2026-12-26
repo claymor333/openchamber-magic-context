@@ -31,6 +31,10 @@ const MAX_FILE_BYTES = 256 * 1024;
 const MAX_CHANGES = 100;
 const MAX_PATH_PARTS = 8;
 const BACKUPS = 5;
+// A write takes seconds, so a temporary file of this age is from a service that stopped in the middle.
+const STALE_TEMPORARY_MS = 5 * 60_000;
+// The end of a temporary file's name, after `.<config file name>.`. Another program does not use this end.
+const TEMPORARY_END = /^[0-9a-f]{16}\.openchamber-tmp$/;
 // A page must not get a plain hash of a file that can hold a key.
 const TOKEN_KEY = randomBytes(32);
 
@@ -242,6 +246,18 @@ const prune = async (file: string, made: string): Promise<void> => {
   await Promise.all(others.slice(0, Math.max(0, others.length - (BACKUPS - 1))).map((name) => fs.rm(path.join(folder, name), { force: true })));
 };
 
+/** Deletes the temporary files of this module that a stopped service left beside a file. They can hold a key. */
+const removeStale = async (file: string): Promise<void> => {
+  const prefix = `.${path.basename(file)}.`;
+  for (const name of await fs.readdir(path.dirname(file))) {
+    if (!name.startsWith(prefix) || !TEMPORARY_END.test(name.slice(prefix.length))) continue;
+    const found = path.join(path.dirname(file), name);
+    // `lstat` does not follow a link, so only a file that is one itself is deleted.
+    const info = await fs.lstat(found);
+    if (info.isFile() && Date.now() - info.mtimeMs > STALE_TEMPORARY_MS) await fs.rm(found, { force: true });
+  }
+};
+
 const replace = async (request: WriteRequest, hooks: WriteHooks): Promise<WriteResult['code']> => {
   const { target, token, changes, backupDir } = request;
   const source = await load(target);
@@ -252,7 +268,9 @@ const replace = async (request: WriteRequest, hooks: WriteHooks): Promise<WriteR
   if (text === null) return 'unchanged';
   const backup = source.exists ? await backUp(source, target, backupDir) : null;
   const folder = path.dirname(source.real);
-  const temporary = path.join(folder, `.${path.basename(source.real)}.${randomBytes(8).toString('hex')}.tmp`);
+  // Only tidying: a folder that does not exist yet, or a file that cannot be deleted, does not stop the write.
+  await removeStale(source.real).catch(() => undefined);
+  const temporary = path.join(folder, `.${path.basename(source.real)}.${randomBytes(8).toString('hex')}.openchamber-tmp`);
   let written = false;
   try {
     if (!source.exists) await fs.mkdir(folder, { recursive: true, ...target.scope === 'user' ? { mode: 0o700 } : {} });
