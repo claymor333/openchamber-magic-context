@@ -4612,6 +4612,14 @@ var representative = (directories) => {
   return best;
 };
 var baseName = (directory) => path3.basename(directory) || directory;
+var foldersOf = (sessions) => {
+  const folders = new Map;
+  for (const { identity, archived, directory } of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (identity && !archived && directory)
+      folders.set(identity, (folders.get(identity) ?? new Set).add(directory));
+  }
+  return folders;
+};
 var cardsFrom = (magicContext, openCode) => {
   const sessions = readSessions(magicContext, openCode);
   if (!sessions)
@@ -4619,14 +4627,12 @@ var cardsFrom = (magicContext, openCode) => {
   const memories = memoryCounts(magicContext);
   const workspaces = workspaceNames(magicContext);
   const groups = new Map;
-  const directories = new Map;
+  const directories = foldersOf(sessions);
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!session.identity)
       continue;
     if (session.archived)
       continue;
-    if (session.directory)
-      directories.set(session.identity, (directories.get(session.identity) ?? new Set).add(session.directory));
     let group = groups.get(session.identity);
     if (!group)
       groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: "", harnesses: new Set, directories: new Set });
@@ -7614,10 +7620,13 @@ var openForWrite = async (filePath) => {
     throw new WriteRefused(state === "missing" ? "database-missing" : "unavailable");
   return new sqlite.DatabaseSync(filePath);
 };
-var runDataWrite = async ({ name, write, input, filePath, recovery }) => {
+var runDataWrite = async ({ name, write, input, paths, recovery }) => {
+  const now = Date.now();
+  let context;
   let database;
   try {
-    database = await openForWrite(filePath);
+    context = { now, prepared: await write.prepare?.(input, { paths, now }) };
+    database = await openForWrite(paths.magicContextDatabase);
   } catch (error) {
     throw refusalOf(error);
   }
@@ -7627,11 +7636,11 @@ var runDataWrite = async ({ name, write, input, filePath, recovery }) => {
     database.exec("BEGIN IMMEDIATE");
     checkSchema(database, write.tables);
     const { statements, check } = statementsOf(database);
-    const entries = synchronous(write.entries(statements, input));
-    checkManaged(database, synchronous(write.touches(statements, input)));
+    const entries = synchronous(write.entries(statements, input, context));
+    checkManaged(database, synchronous(write.touches(statements, input, context)));
     if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent)))
       throw new WriteRefused("changed");
-    const kept = synchronous(write.recovery(statements, input)).filter((part) => part.rows.length);
+    const kept = synchronous(write.recovery(statements, input, context)).filter((part) => part.rows.length);
     if (kept.length) {
       try {
         if (!recovery)
@@ -7641,7 +7650,7 @@ var runDataWrite = async ({ name, write, input, filePath, recovery }) => {
         throw new WriteRefused("copy-failed");
       }
     }
-    synchronous(write.apply(statements, input));
+    synchronous(write.apply(statements, input, context));
     check();
     database.exec("COMMIT");
   } catch (error) {
@@ -7865,7 +7874,7 @@ var createEditing = (config, options = {}) => {
     if (config.state === "invalid")
       return refused("unavailable");
     try {
-      await runDataWrite({ name, write, input: input.data, filePath: config.paths.magicContextDatabase, recovery });
+      await runDataWrite({ name, write, input: input.data, paths: config.paths, recovery });
     } catch (error) {
       return refused(error instanceof WriteRefused ? error.code : "write-failed");
     }

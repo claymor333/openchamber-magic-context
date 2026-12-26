@@ -126,7 +126,7 @@ export const createEditing = (config: ServiceConfig, options: EditingOptions = {
     // A broken configuration must not make the service write to the default files instead.
     if (config.state === 'invalid') return refused('unavailable');
     try {
-      await runDataWrite({ name, write, input: input.data, filePath: config.paths.magicContextDatabase, recovery });
+      await runDataWrite({ name, write, input: input.data, paths: config.paths, recovery });
     } catch (error) {
       return refused(error instanceof WriteRefused ? error.code : 'write-failed');
     }

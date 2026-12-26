@@ -7,7 +7,7 @@ import { after, afterEach, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import * as z from 'zod/mini';
 import { removeRoots } from './dashboard-fixtures.js';
-import { assertEditableText, type DataWrite } from './dashboard-write.js';
+import { assertEditableText, WriteRefused, type DataWrite } from './dashboard-write.js';
 import { closeServices, createWriteStore, editWrite, entryToken, markWrite, snapshot, startService, type Editing } from './dashboard-write-fixtures.js';
 
 after(async () => { await removeRoots(); });
@@ -315,6 +315,48 @@ describe('a refused write leaves every byte as it was', () => {
     const { write } = await service(store);
     await refused(store, 409, 'database-missing', () => write('entry-mark', request));
     assert.deepEqual(await fs.readdir(store.store), []);
+  });
+});
+
+describe('what a write reads outside the database', () => {
+  type Seen = { now: number; prepared: { folder: string } };
+  const outside = (seen: Seen[], lock: () => void): DataWrite<{ id: number; version: string }, Seen['prepared']> => ({
+    ...markWrite,
+    prepare: async (input, { paths, now }) => {
+      lock();
+      await new Promise((resolve) => setImmediate(resolve));
+      seen.push({ now, prepared: { folder: paths.magicContextDatabase } });
+      return seen[0]!.prepared;
+    },
+    entries: (database, input, context) => { seen.push(context); return markWrite.entries(database, input, context); },
+    touches: (database, input, context) => { seen.push(context); return markWrite.touches(database, input, context); },
+    recovery: (database, input, context) => { seen.push(context); return []; },
+    apply: (database, input, context) => { seen.push(context); database.run('UPDATE entries SET content = ? WHERE id = ?', `${context.prepared.folder} ${context.now}`, input.id); },
+  });
+
+  test('is read before the database is locked, and each part gets it with one time', async () => {
+    const store = await createWriteStore();
+    const seen: Seen[] = [];
+    // Another program can still write while prepare waits.
+    const lock = () => store.change((database) => database.exec('BEGIN IMMEDIATE; ROLLBACK'));
+    const before = Date.now();
+    const { write } = await startService(store, { writes: { outside: outside(seen, lock) } });
+    assert.deepEqual(await write('outside', mark(store)), { status: 200, body: { done: true } });
+    const [first] = seen;
+    assert.ok(first!.now >= before && first!.now <= Date.now());
+    assert.equal(first!.prepared.folder, store.file);
+    assert.ok(seen.slice(1).every((context) => context.now === first!.now && context.prepared === first!.prepared));
+    // prepare and the four parts.
+    assert.equal(seen.length, 5);
+    assert.equal(store.entry(1)!.content, `${store.file} ${first!.now}`);
+  });
+
+  test('can refuse the write, which changes nothing', async () => {
+    const store = await createWriteStore();
+    const failing = (error: Error): DataWrite<{ id: number; version: string }> => ({ ...markWrite, prepare: async () => { throw error; } });
+    const { write } = await startService(store, { writes: { refuses: failing(new WriteRefused('not-allowed')), breaks: failing(new Error('broken')) } });
+    await refused(store, 409, 'not-allowed', () => write('refuses', mark(store)));
+    await refused(store, 500, 'write-failed', () => write('breaks', mark(store)));
   });
 });
 

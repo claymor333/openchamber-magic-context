@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createStores, directoryIdentity, insert, removeRoots } from './dashboard-fixtures.js';
-import { readProjects } from './dashboard-projects.js';
+import { readProjectFolders, readProjects } from './dashboard-projects.js';
 import { parseDto, projectsSchema } from '../dashboard-shared.js';
 
 afterEach(async () => { await removeRoots(); });
@@ -51,6 +51,27 @@ const seed = async () => {
 };
 
 describe('dashboard projects', () => {
+  test('names the folder of each project for the writes, as it is on disk', async () => {
+    const { context, openCode, root, main, legacy, memoryless } = await seed();
+    const db = new DatabaseSync(context);
+    const secret = path.join(root, `ghp_${'a1B2'.repeat(9)}`);
+    insert(db, 'session_projects', { session_id: 's10', harness: 'opencode2', project_path: 'git:secret' });
+    db.close();
+    const other = new DatabaseSync(openCode);
+    insert(other, 'session_v2', { id: 's10', project_id: 'p', title: 's10', directory: secret, time_updated: 1, time_archived: null });
+    other.close();
+    const folders = await readProjectFolders({ magicContextDatabase: context, openCodeDatabase: openCode });
+    assert.deepEqual(Object.fromEntries(folders ?? []), {
+      'git:abc': main,
+      [directoryIdentity(legacy)]: legacy,
+      'git:gone': path.join(root, 'deleted'),
+      'git:subagent-only': memoryless,
+      'git:quiet': memoryless,
+      'git:secret': secret,
+    });
+    assert.equal(await readProjectFolders({ magicContextDatabase: path.join(root, 'none.db'), openCodeDatabase: openCode }), null);
+  });
+
   test('counts live primary sessions and active memories for each project', async () => {
     const { context, openCode, main, legacy, memoryless } = await seed();
     const result = await readProjects({ magicContextDatabase: context, openCodeDatabase: openCode });

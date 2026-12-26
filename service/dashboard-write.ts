@@ -6,7 +6,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type * as z from 'zod/mini';
 import type { WriteCode } from '../dashboard-editing-shared.js';
-import { fileState, loadSqlite } from './diagnostics.js';
+import { fileState, loadSqlite, type DataPaths } from './diagnostics.js';
 import { identityOf } from './dashboard-memories.js';
 import { redactSecretText } from './redaction.js';
 import type { EntryVersion } from './write-version.js';
@@ -44,22 +44,33 @@ export type RecoveryStore = {
   save: (action: string, kept: Kept[]) => { discard: () => void; done: () => void };
 };
 
-/** One write function. Every part is synchronous. */
-export type DataWrite<Input = any> = {
+/** What a write reads from before the database is opened. */
+export type PrepareContext = { paths: DataPaths; now: number };
+/** What each part of a write gets after its input: one time for all of them, and what `prepare` found. */
+export type WriteContext<Prepared = unknown> = { now: number; prepared: Prepared };
+
+/** One write of the database. Every part but `prepare` is synchronous. */
+export type DataWrite<Input = any, Prepared = any> = {
   /** A strict object. An unknown field or a wrong type is refused before the database is opened. */
   body: z.ZodMiniType<Input>;
   /** The columns that the statements use, by table. */
   tables: Record<string, readonly string[]>;
   /**
+   * Reads what is not in the database, such as the folder of a project from `readProjectFolders`.
+   * It runs before the database is opened, so it can wait, and nothing that it reads is locked.
+   * It throws WriteRefused to refuse the write.
+   */
+  prepare?: (input: Input, context: PrepareContext) => Promise<Prepared>;
+  /**
    * The stored entries that the write changes, each with the token that the page sent for it. A
    * missing row is refused as changed. A write that only adds an entry gives an empty list.
    */
-  entries: (database: WriteDatabase, input: Input) => Array<{ row: StoredRow | undefined; version: EntryVersion; sent: string }>;
+  entries: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => Array<{ row: StoredRow | undefined; version: EntryVersion; sent: string }>;
   /** The stored project paths that the write touches, and the sessions whose projects it touches. */
-  touches: (database: WriteDatabase, input: Input) => { projects: string[]; sessions?: string[] };
+  touches: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => { projects: string[]; sessions?: string[] };
   /** The old rows to keep. Empty only when no stored text is changed or deleted. */
-  recovery: (database: WriteDatabase, input: Input) => Kept[];
-  apply: (database: WriteDatabase, input: Input) => void;
+  recovery: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => Kept[];
+  apply: (database: WriteDatabase, input: Input, context: WriteContext<Prepared>) => void;
 };
 
 /**
@@ -166,11 +177,14 @@ const openForWrite = async (filePath: string): Promise<DatabaseSync> => {
 
 /** Runs one write in one transaction, or throws WriteRefused with nothing changed. */
 export const runDataWrite = async <Input>(
-  { name, write, input, filePath, recovery }: { name: string; write: DataWrite<Input>; input: Input; filePath: string; recovery: RecoveryStore | null },
+  { name, write, input, paths, recovery }: { name: string; write: DataWrite<Input>; input: Input; paths: DataPaths; recovery: RecoveryStore | null },
 ): Promise<void> => {
+  const now = Date.now();
+  let context: WriteContext;
   let database: DatabaseSync;
   try {
-    database = await openForWrite(filePath);
+    context = { now, prepared: await write.prepare?.(input, { paths, now }) };
+    database = await openForWrite(paths.magicContextDatabase);
   } catch (error) {
     throw refusalOf(error);
   }
@@ -181,10 +195,10 @@ export const runDataWrite = async <Input>(
     database.exec('BEGIN IMMEDIATE');
     checkSchema(database, write.tables);
     const { statements, check } = statementsOf(database);
-    const entries = synchronous(write.entries(statements, input));
-    checkManaged(database, synchronous(write.touches(statements, input)));
+    const entries = synchronous(write.entries(statements, input, context));
+    checkManaged(database, synchronous(write.touches(statements, input, context)));
     if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent))) throw new WriteRefused('changed');
-    const kept = synchronous(write.recovery(statements, input)).filter((part) => part.rows.length);
+    const kept = synchronous(write.recovery(statements, input, context)).filter((part) => part.rows.length);
     if (kept.length) {
       try {
         if (!recovery) throw new WriteRefused('copy-failed');
@@ -193,7 +207,7 @@ export const runDataWrite = async <Input>(
         throw new WriteRefused('copy-failed');
       }
     }
-    synchronous(write.apply(statements, input));
+    synchronous(write.apply(statements, input, context));
     check();
     database.exec('COMMIT');
   } catch (error) {

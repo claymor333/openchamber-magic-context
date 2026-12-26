@@ -63,6 +63,15 @@ export const representative = (directories: Set<string>): string => {
 
 const baseName = (directory: string): string => path.basename(directory) || directory;
 
+/** The directories of each project's sessions. An archived session gives none. */
+const foldersOf = (sessions: NonNullable<ReturnType<typeof readSessions>>): Map<string, Set<string>> => {
+  const folders = new Map<string, Set<string>>();
+  for (const { identity, archived, directory } of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (identity && !archived && directory) folders.set(identity, (folders.get(identity) ?? new Set()).add(directory));
+  }
+  return folders;
+};
+
 type Group = { sessions: number; lastActivity: number; label: string; harnesses: Set<Harness>; directories: Set<string> };
 
 const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards: ProjectCard[]; truncated: boolean } | null => {
@@ -71,12 +80,11 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
   const memories = memoryCounts(magicContext);
   const workspaces = workspaceNames(magicContext);
   const groups = new Map<string, Group>();
-  const directories = new Map<string, Set<string>>();
+  const directories = foldersOf(sessions);
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!session.identity) continue;
     // An archived session makes no card and gives no name to one.
     if (session.archived) continue;
-    if (session.directory) directories.set(session.identity, (directories.get(session.identity) ?? new Set()).add(session.directory));
     let group = groups.get(session.identity);
     if (!group) groups.set(session.identity, group = { sessions: 0, lastActivity: 0, label: '', harnesses: new Set(), directories: new Set() });
     group.harnesses.add(session.harness);
@@ -112,6 +120,18 @@ const cardsFrom = (magicContext: DatabaseSync, openCode: DatabaseSync): { cards:
   }
   return { cards: cards.slice(0, MAX_CARDS), truncated: cards.length > MAX_CARDS };
 };
+
+/**
+ * The folder of each project by its identity, as it is on disk. For the writes of the service, such
+ * as the display path of a workspace member: a card has it hidden, so never take it from the page.
+ * Null when it cannot be read.
+ */
+export const readProjectFolders = async (
+  paths: Pick<DataPaths, 'magicContextDatabase' | 'openCodeDatabase'>,
+): Promise<Map<string, string> | null> => (await readBoth(paths, (magicContext, openCode) => {
+  const sessions = readSessions(magicContext, openCode);
+  return sessions && new Map([...foldersOf(sessions)].map(([identity, folders]) => [identity, representative(folders)]));
+})).value ?? null;
 
 export const readProjects = async (
   paths: Pick<DataPaths, 'magicContextDatabase' | 'openCodeDatabase'>,
