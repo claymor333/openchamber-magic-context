@@ -844,7 +844,7 @@ export const createConfigEditing = ({ page, changed, find, chosen, keep }: {
       // Without a Save line, unsaved text of the file is said and given up here: the file is blocked,
       // editing is off, or the settings cannot be read.
       const held = unsaved() && (!!data()?.blocked || !page.editing.allowed() || !!settings.failure);
-      const drop = held ? [node('p', 'note', t().configUnsaved), button('btn sm', t().configDiscard, 'config-discard', discard)] : [];
+      const drop = held ? [node('p', 'note', t().configUnsaved), append(node('div'), button('btn sm', t().configDiscard, 'config-discard', discard))] : [];
       if (!page.editing.allowed()) return drop;
       const why = [settings.failure ? t().dreamerSettingsFailed : null, data()?.blocked ? t().dreamerBlocked : null]
         .filter((text): text is string => text !== null).map((text) => node('p', 'note', text));

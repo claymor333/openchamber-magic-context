@@ -1641,6 +1641,9 @@ describe('config editing: unsaved text of a file that cannot be changed any more
         assert.equal(view.unsaved(), true);
         assert.equal(view.byFocus('config-save'), undefined);
         assert.match(view.text(), kept);
+        // The editor is a column that stretches its children. In a box of its own the button keeps its width.
+        const column = view.byClass('config-editor')[0]! as unknown as FakeElement;
+        assert.ok(!column.children.includes(view.byFocus('config-discard') as unknown as FakeElement));
         await view.press('config-discard');
         assert.equal(view.unsaved(), false);
         assert.equal(view.byFocus('config-discard'), undefined);
