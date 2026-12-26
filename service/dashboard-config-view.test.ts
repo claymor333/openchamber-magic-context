@@ -45,8 +45,19 @@ describe('dashboard config page', () => {
     const view = render();
     assert.deepEqual(withClass(view, 'config-field-label').map((element) => element.textContent),
       ['Enabled', 'Compaction Management', 'Memory Enabled', 'Injection Budget (tokens)', 'Smart Notes Enabled']);
-    assert.deepEqual(withClass(view, 'config-restart-badge').map((element) => element.textContent), ['Restart']);
+    // Magic Context reads none of these again while it runs.
+    assert.equal(withClass(view, 'config-restart-badge').length, 5);
     assert.match(view.text, /Max tokens for memory injection/);
+  });
+
+  test('marks each setting that Magic Context does not read again while it runs, and says what the mark means', () => {
+    const keys = ['execute_threshold_percentage', 'cache_ttl', 'cache_ttl.openai/gpt-5.5', 'historian.opencode.model',
+      'dreamer.tasks.verify.schedule', 'dreamer.opencode.tasks.curate.model', 'memory.auto_promote', 'memory.enabled', 'language'];
+    const view = renderConfigFile({ ...file, rows: [...keys.map((key) => row(key, 'general')), row('made_up', 'advanced', { show: 'unknown' })] }, 'en') as unknown as FakeElement;
+    const marked = withClass(view, 'config-field').filter((field) => withClass(field, 'config-restart-badge').length)
+      .map((field) => withClass(field, 'config-field-key')[0]?.textContent).sort();
+    assert.deepEqual(marked, ['execute_threshold_percentage', 'language', 'memory.enabled']);
+    assert.match(view.text, /A setting marked Restart applies when OpenCode starts again/);
   });
 
   test('keeps the keys out of sight until Show config keys', () => {

@@ -55,7 +55,29 @@ export const CONFIG_FIELDS: Record<string, readonly [label: string, description:
   "sqlite.mmap_size_mb": ["SQLite mmap (MB)", "Memory-mapped I/O size in MB. 0 disables mmap. Can speed up large reads on some filesystems. Range 0–8192 MiB, default 0."],
 };
 
-/** The settings that the dashboard marks: they apply only after a restart. */
+/** The settings that Magic Context 0.49.167 reads again while it runs (`LIVE_RELOAD_CONFIG_PATHS`). */
+const LIVE_SETTINGS = [
+  'cache_ttl', 'toast_duration_ms', 'historian.opencode.model', 'historian.opencode.fallback_models',
+  'historian.opencode.variant', 'historian.pi.model', 'historian.pi.fallback_models', 'historian.pi.thinking_level',
+  'historian.omp.model', 'historian.omp.fallback_models', 'historian.omp.thinking_level', 'historian.two_pass',
+  'historian.expand_tools', 'historian.maxTokens', 'historian_timeout_ms', 'commit_cluster_trigger.enabled',
+  'commit_cluster_trigger.min_clusters', 'memory.auto_promote', 'dreamer.disable', 'dreamer.maxTokens',
+  'dreamer.opencode.model', 'dreamer.opencode.fallback_models', 'dreamer.opencode.variant', 'dreamer.opencode.tasks',
+  'dreamer.pi.model', 'dreamer.pi.fallback_models', 'dreamer.pi.thinking_level', 'dreamer.pi.tasks',
+  'dreamer.omp.model', 'dreamer.omp.fallback_models', 'dreamer.omp.thinking_level', 'dreamer.omp.tasks',
+  'memory.git_commit_indexing.enabled', 'memory.git_commit_indexing.since_days',
+  'memory.git_commit_indexing.max_commits', 'dreamer.tasks.map-memories.schedule', 'dreamer.tasks.verify.schedule',
+  'dreamer.tasks.verify-broad.schedule', 'dreamer.tasks.curate.schedule', 'dreamer.tasks.compress-cues.schedule',
+  'dreamer.tasks.classify-memories.schedule', 'dreamer.tasks.retrospective.schedule',
+  'dreamer.tasks.retrospective.recency_days', 'dreamer.tasks.maintain-docs.schedule',
+  'dreamer.tasks.evaluate-smart-notes.schedule', 'dreamer.tasks.review-user-memories.schedule',
+  'dreamer.tasks.review-user-memories.promotion_threshold', 'dreamer.tasks.promote-primers.schedule',
+  'dreamer.tasks.promote-primers.promotion_threshold', 'dreamer.tasks.refresh-primers.schedule',
+];
+/** Whether a change of the setting applies only when OpenCode starts again. */
+export const needsRestart = (key: string): boolean => !LIVE_SETTINGS.some((path) => key === path || key.startsWith(`${path}.`));
+
+/** The settings that the dashboard marks with their own words. */
 export const RESTART_SETTINGS: Record<string, 'restart' | 'reload'> = {
   'compaction.enabled': 'restart', 'todowrite.enabled': 'reload', 'todowrite.overlay': 'reload',
 };

@@ -171,6 +171,27 @@ describe('config editing: Save', () => {
     assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
   });
 
+  test('says after a save that OpenCode must start again, where a setting needs it', async () => {
+    const view = await open();
+    await view.type('config-input:toast_duration_ms', '6000');
+    await view.press('config-save');
+    assert.match(view.text(), /Saved/);
+    assert.equal(view.text().includes('OpenCode must start again'), false);
+    await view.click('config-input:enabled');
+    await view.press('config-save');
+    assert.match(view.text(), /OpenCode must start again/);
+  });
+
+  test('says it also for a change that creates the dreamer block', async () => {
+    for (const block of [true, false]) {
+      const view = await open({ dreamer: { block } });
+      await view.go('schedule');
+      await view.type('config-input:dreamer.tasks.verify.schedule', '0 1 * * *');
+      await view.press('config-save');
+      assert.equal(view.text().includes('OpenCode must start again'), !block, String(block));
+    }
+  });
+
   test('sends nothing for a text that the file says by now', async () => {
     const values = [...USER_VALUES];
     const view = await open({ values });

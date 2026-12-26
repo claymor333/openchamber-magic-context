@@ -103,6 +103,16 @@ describe('dreamer editing: the switch of a task', () => {
     assert.equal(view.focused(), 'dream-switch:verify');
   });
 
+  test('says after the first change that creates the dreamer block that OpenCode must start again', async () => {
+    for (const block of [true, false]) {
+      const view = await open({ dreamer: { block } });
+      await view.press('dream-switch:verify');
+      await view.press('dream-switch:verify');
+      assert.match(view.text(), /Saved/);
+      assert.equal(view.text().includes('OpenCode must start again'), !block, String(block));
+    }
+  });
+
   test('shows a refusal on the card that was clicked', async () => {
     const view = await open();
     view.writing.reply = { status: 409, body: '{"error":"changed"}' };
@@ -245,6 +255,20 @@ describe('dreamer editing: the schedules', () => {
     assert.deepEqual(view.sent(), [{ path: '/dashboard/write/config-revert', body: { project: PROJECT, token: 'token-1' } }]);
     assert.match(view.text(), /Reverted/);
     assert.equal(view.focused(), 'dream-save');
+  });
+
+  test('says after Revert that OpenCode must start again, where what it removed needs it', async () => {
+    const schedule = [{ path: ['dreamer', 'tasks', 'verify', 'schedule'], value: '', hidden: false }];
+    const docs = [{ path: ['dreamer', 'inject_docs'], value: false, hidden: false }];
+    for (const [values, inheritedBlock, restart] of [[schedule, true, false], [docs, true, true], [schedule, false, true]] as const) {
+      const view = await open({ values: [...values], dreamer: { inheritedBlock } });
+      await view.press('dream-edit');
+      await view.press('dream-revert');
+      dialog('confirm-yes')!.emit('click');
+      await settle();
+      assert.match(view.text(), /Reverted/);
+      assert.equal(view.text().includes('OpenCode must start again'), restart, `${values[0]!.path.join('.')} ${inheritedBlock}`);
+    }
   });
 
   test('says in the Revert dialog when the Dreamer of the project turns off', async () => {

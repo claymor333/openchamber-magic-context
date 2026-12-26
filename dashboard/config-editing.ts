@@ -6,6 +6,7 @@ import { parseDto, type ConfigRow } from '../dashboard-shared.js';
 import { copy, type Copy } from './copy.js';
 import { TASKS } from './dreamer-rules.js';
 import { HARNESSES, modelName, pickButton, qualifierOf, validModel, validVariant, type Harness } from './model-field.js';
+import { needsRestart } from './config-fields.js';
 import { append, button, fill, node } from './dom.js';
 import { writeMessage } from './editing.js';
 import { createResource, type Resource } from './resource.js';
@@ -236,6 +237,9 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (!writable() || !list.length || list.some((entry) => entry.bad) || noDefault().length) return;
     const file = target!;
     const name = fileName();
+    // A Dreamer without a block at the start of OpenCode does not run until it starts again.
+    const restart = list.some((entry) => needsRestart(entry.change.path.join('.'))
+      || entry.change.path[0] === 'dreamer' && !data()!.dreamer.block);
     const map = paths();
     writing = true;
     messages.delete(name);
@@ -244,7 +248,8 @@ export const createConfigEditing = ({ page, changed, find }: {
       ...file.scope === 'user' ? { scope: 'user' } : { scope: 'project', id: file.id },
       token: data()!.token, changes: list.map((entry) => entry.change),
     });
-    messages.set(name, writeMessage(result, page.locale()) ?? t().configSaved);
+    messages.set(name, writeMessage(result, page.locale())
+      ?? (restart ? `${t().configSaved} · ${t().restartNeeded}` : t().configSaved));
     // The fields stay read-only until they show what the file says now. A view that was left reads
     // nothing; when the user came back before the answer, it reads here.
     if (target) await Promise.all([settings.reloadFresh(), changed()]);

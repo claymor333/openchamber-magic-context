@@ -3,6 +3,7 @@
 // magic-context.jsonc. The editor is in the page here, not in a window of its own.
 import { settingsSchema, type Settings } from '../dashboard-settings-shared.js';
 import { parseDto, type ProjectCard } from '../dashboard-shared.js';
+import { needsRestart } from './config-fields.js';
 import { confirmDialog } from './confirm.js';
 import { copy, type Copy } from './copy.js';
 import { describeCron, TASKS } from './dreamer-rules.js';
@@ -174,6 +175,9 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     return result;
   };
 
+  /** Magic Context reads schedules and models again while it runs, but only with a block at its start. */
+  const savedText = (): string => data()!.dreamer.block ? t().dreamerSaved : `${t().configSaved} · ${t().restartNeeded}`;
+
   const toggle = (task: string): void => {
     if (writing || !writable()) return;
     if (armed?.task !== task) {
@@ -189,7 +193,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     void send('config-save', {
       scope: 'project', project: project.identity, token: data()!.token,
       changes: [{ path: ['dreamer', 'tasks', task, 'schedule'], value }],
-    }, t().dreamerSaved, undefined, task);
+    }, savedText(), undefined, task);
   };
 
   const bad = (): boolean => Object.keys(TASKS).some((task) => MODEL_FIELDS.some((field) => {
@@ -203,7 +207,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     if (!changes.length) return;
     void send('config-save', {
       scope: 'project', project: project.identity, token: data()!.token, changes: changes.map((entry) => entry.change),
-    }, t().dreamerSaved, () => {
+    }, savedText(), () => {
       for (const { draft: [name, value] } of changes) if (page.drafts.get(name) === value) page.drafts.clear(name);
     });
   };
@@ -238,7 +242,11 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       confirm: t().dreamerRevert, cancel: t().dialogCancel,
     });
     if (!sure || asked !== generation) return;
-    const result = await send('config-revert', { project: project.identity, token }, t().dreamerReverted);
+    // What Magic Context does not read again, and the removal of the block itself, wait for a restart.
+    const restart = !data()!.dreamer.inheritedBlock
+      || data()!.values.some((entry) => entry.path[0] === 'dreamer' && needsRestart(entry.path.join('.')));
+    const result = await send('config-revert', { project: project.identity, token },
+      restart ? `${t().dreamerReverted} · ${t().restartNeeded}` : t().dreamerReverted);
     // The button goes when nothing is left to remove.
     if (result?.kind === 'done') focus('dream-save');
   };

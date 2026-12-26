@@ -1,6 +1,6 @@
 import type { Locale } from '../command-view.js';
 import { type ConfigFileState, type ConfigFileView, type ConfigOverview, type ConfigRow } from '../dashboard-shared.js';
-import { CONFIG_FIELDS, CONFIG_HELP, PROTECTED_TOOLS_DETAILS, RESTART_SETTINGS } from './config-fields.js';
+import { CONFIG_FIELDS, CONFIG_HELP, PROTECTED_TOOLS_DETAILS, RESTART_SETTINGS, needsRestart } from './config-fields.js';
 import type { ConfigForm } from './config-editing.js';
 import { sectionsOf, switchState, type Section } from './config-layout.js';
 import { HARNESSES } from './model-field.js';
@@ -118,7 +118,7 @@ const details = (t: Copy): HTMLElement => append(node('details', 'config-help'),
   append(node('ul'), ...PROTECTED_TOOLS_DETAILS.points.map((point) => node('li', '', point))));
 
 const field = (row: ConfigRow, t: Copy, openUrl: (url: string) => void, form: ConfigForm | null): HTMLElement => {
-  const restart = RESTART_SETTINGS[row.key];
+  const restart = RESTART_SETTINGS[row.key] ?? (row.show !== 'unknown' && needsRestart(row.key) ? 'restart' : undefined);
   // The dashboard's text, else the one from the schema. Both are English.
   const about = fieldOf(row.key)?.[1] || row.about;
   return append(node('div', row.show === 'default' || row.show === 'unset' ? 'config-field unset' : 'config-field'),
