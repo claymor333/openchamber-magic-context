@@ -9,6 +9,10 @@ import { cronSaid, CUSTOM, describeCron, FALLBACK_CRON, PRESETS, TASKS, THRESHOL
 import { append, button, fill, node } from './dom.js';
 import { HARNESSES, qualifierOf } from './model-field.js';
 
+/** The table of dashboard v0.21.7 shows a time of day with 24 hours; its text below the cron field does not. */
+const withDayHours = (text: string): string => text.replace(/(\d+):(\d+) (AM|PM)/g, (_all, hours: string, minutes: string, period: string) =>
+  `${String((Number(hours) % 12) + (period === 'PM' ? 12 : 0)).padStart(2, '0')}:${minutes}`);
+
 export type TaskForm = {
   locale: Locale;
   /** The control of a setting, what the file has where the page cannot change it, or null without such a setting. */
@@ -144,7 +148,7 @@ export const taskTable = (form: TaskForm, ui: TaskTableState): { element: HTMLEl
     form.update(() => {
       const value = form.schedule(task) ?? '';
       const check = cronSaid(value, task, form.locale);
-      summary.textContent = value.trim() !== '' && check.ok && describeCron(value, form.locale) === value.trim() ? words.configCustomCron : check.text;
+      summary.textContent = value.trim() !== '' && check.ok && describeCron(value, form.locale) === value.trim() ? words.configCustomCron : withDayHours(check.text);
       said.textContent = check.text;
       said.className = check.ok ? 'config-inherited' : 'config-inherited invalid';
       preset.value = !form.custom.has(task) && PRESETS.some(([cron]) => cron === value) ? value : CUSTOM;

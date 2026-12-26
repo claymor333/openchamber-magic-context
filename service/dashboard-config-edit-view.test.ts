@@ -647,7 +647,8 @@ describe('config editing: the Dreamer schedule table of dashboard v0.21.7', () =
     const heads = view.root().findAll((element) => element.tagName === 'th').map((element) => element.textContent);
     assert.deepEqual(heads, ['Task', 'Schedule', 'Model override', 'On/off']);
     assert.deepEqual(NAMES.map((name) => view.byFocus(`config-task:${name}`)!.getAttribute('aria-expanded')), NAMES.map(() => 'false'));
-    assert.equal(summary(view, 'verify'), 'Every day at 3:00 AM');
+    // The table of dashboard v0.21.7 shows the time of day with 24 hours.
+    assert.equal(summary(view, 'verify'), 'Every day at 03:00');
     assert.equal(summary(view, 'curate'), 'Disabled');
     assert.equal(view.flag('config-task-switch:verify', 'aria-checked'), 'true');
     assert.equal(view.flag('config-task-switch:curate', 'aria-checked'), 'false');
@@ -680,7 +681,7 @@ describe('config editing: the Dreamer schedule table of dashboard v0.21.7', () =
     const view = await table();
     await view.press('config-task:verify');
     await view.type('config-preset:verify', '0 4 * * 0');
-    assert.equal(summary(view, 'verify'), 'Every Sunday at 4:00 AM');
+    assert.equal(summary(view, 'verify'), 'Every Sunday at 04:00');
     await view.type('config-preset:verify', 'custom');
     assert.equal(value(view, 'config-preset:verify'), 'custom');
     await view.type('config-input:dreamer.tasks.verify.schedule', '1 2 3 4 5');
