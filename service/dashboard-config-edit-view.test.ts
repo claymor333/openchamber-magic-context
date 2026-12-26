@@ -1657,6 +1657,25 @@ describe('config editing: unsaved text of a file that cannot be changed any more
     assert.equal(failed.byFocus('config-discard'), undefined);
   });
 
+  for (const [why, change] of [
+    ['the file cannot be changed', (over: Over) => { over.blocked = 'link_refused'; }],
+    ['editing was turned off', (over: Over) => { over.editing = false; }],
+  ] as const) {
+    test(`moves the focus to the chosen section after a Discard that takes the button away, when ${why}`, async () => {
+      const over: Over = {};
+      const view = await open(over);
+      await view.go('context');
+      await view.go('general');
+      await view.type('config-input:toast_duration_ms', '6000');
+      await view.go('context');
+      change(over);
+      await view.again();
+      await view.press('config-discard');
+      assert.equal(view.byFocus('config-discard'), undefined);
+      assert.equal(view.focused(), 'config-section-context');
+    });
+  }
+
   test('has no Discard when there is none', async () => {
     const view = await open({ blocked: 'link_refused' });
     assert.equal(view.byFocus('config-discard'), undefined);

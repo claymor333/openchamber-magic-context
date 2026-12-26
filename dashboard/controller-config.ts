@@ -43,6 +43,7 @@ export const configView: ViewFactory = (page) => {
       await Promise.all([overview.reloadFresh(), target === 'projects' && selected ? project.reloadFresh() : undefined]);
     },
     find: (name) => content.querySelector?.<HTMLElement>(`[data-focus="${name}"]`) ?? null,
+    chosen: () => content.querySelector?.<HTMLElement>('[aria-current="page"]') ?? null,
     keep: (draw) => keepReading(content, draw),
   });
   const shown = (): ConfigTargetName | null => target === 'user' ? { scope: 'user' } : selected ? { scope: 'project', id: selected } : null;

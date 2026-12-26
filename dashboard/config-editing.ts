@@ -65,11 +65,13 @@ export type ConfigForm = {
 
 export type ConfigEditing = ReturnType<typeof createConfigEditing>;
 
-export const createConfigEditing = ({ page, changed, find, keep }: {
+export const createConfigEditing = ({ page, changed, find, chosen, keep }: {
   page: Page;
   /** Reads the shown file again after a write. */
   changed: () => Promise<void>;
   find: (name: string) => HTMLElement | null;
+  /** The tab of the section that is shown. */
+  chosen: () => HTMLElement | null;
   /** Draws with the setting that the user reads kept at its place. */
   keep: (draw: () => void) => void;
 }) => {
@@ -362,6 +364,8 @@ export const createConfigEditing = ({ page, changed, find, keep }: {
     for (const key of addKeys()) page.drafts.clear(key);
     messages.delete(fileName());
     page.render();
+    // Where the page has no Save line, the button goes away with the text.
+    if (!find('config-discard')) chosen()?.focus({ preventScroll: true });
   };
 
   const setAttribute = (element: HTMLElement, name: string, on: boolean): void => {
