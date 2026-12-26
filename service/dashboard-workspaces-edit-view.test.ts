@@ -622,6 +622,33 @@ describe('a workspace that is gone', () => {
   });
 });
 
+describe('a save while a member name is still being typed', () => {
+  const DROPPED = /The workspace was saved without the name that you were typing for a member\./;
+  const saveWithOpenName = async (typed: string, reply = { status: 200, body: '{"done":true}' }) => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'renamed');
+    await press(opened, 'ws-edit:1:git:aaaa');
+    await opened.type('ws-member:1:git:aaaa', typed);
+    opened.page.writing.reply = reply;
+    await press(opened, 'ws-save:1');
+    return opened;
+  };
+
+  test('says that the name was not part of the save', async () => {
+    const opened = await saveWithOpenName('zz');
+    assert.equal(opened.sent()[0]![1].displayNames, undefined);
+    assert.match(opened.page.text(), DROPPED);
+    assert.equal(opened.reports.at(-1), false);
+  });
+
+  test('says nothing when the name was not changed, or the save was refused', async () => {
+    assert.doesNotMatch((await saveWithOpenName('alpha')).page.text(), DROPPED);
+    const refused = await saveWithOpenName('zz', { status: 409, body: '{"error":"changed"}' });
+    assert.doesNotMatch(refused.page.text(), DROPPED);
+    assert.equal(refused.page.byFocus('ws-member:1:git:aaaa')!.value, 'zz');
+  });
+});
+
 describe('a member that another program removes', () => {
   const GONE = /A member is no longer in “team”\. The name that you typed for it was not saved\./;
   const goes = async (opened: Opened) => {

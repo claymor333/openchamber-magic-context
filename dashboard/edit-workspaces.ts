@@ -32,7 +32,7 @@ type Stage = {
 
 type Said =
   | { kind: 'write'; result: WriteResult; added: boolean }
-  | { kind: 'text'; key: 'wsNameEmpty' | 'wsMemberNameEmpty' | 'wsInOther' | 'wsGone' | 'wsMemberGone'; name?: string };
+  | { kind: 'text'; key: 'wsNameEmpty' | 'wsMemberNameEmpty' | 'wsInOther' | 'wsGone' | 'wsMemberGone' | 'wsNameNotSaved'; name?: string };
 
 const newStage = (): Stage => ({ name: null, add: [], remove: [], names: {}, categories: null });
 const isEmpty = (stage: Stage): boolean => stage.name === null && !stage.add.length && !stage.remove.length
@@ -219,8 +219,11 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
       said = { kind: 'text', key: 'wsInOther', name: pendingName(taken) };
       return page.render();
     }
-    void send('workspace-save', { id: workspace.id, version: workspace.version, ...changes }, () => forget(workspace.id),
-      `ws-save:${workspace.id}`, `ws-name:${workspace.id}`, add.length > 0);
+    void send('workspace-save', { id: workspace.id, version: workspace.version, ...changes }, () => {
+      // A name that was typed for a member and not confirmed is not in the save.
+      if (renaming?.id === workspace.id && renaming.value !== renaming.from) said = { kind: 'text', key: 'wsNameNotSaved' };
+      forget(workspace.id);
+    }, `ws-save:${workspace.id}`, `ws-name:${workspace.id}`, add.length > 0);
   };
 
   const memberRow = (workspace: Workspace, member: Member & { pending?: boolean }, locale: Locale): HTMLElement => {
