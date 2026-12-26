@@ -2,6 +2,17 @@
 import * as z from 'zod/mini';
 import { envelope, text } from './dashboard-base-shared.js';
 
+/** One setting that may be changed in the file, so that the page draws the right control. */
+const permitted = z.object({
+  key: z.string(), group: z.string(), type: z.string(),
+  min: z.nullable(z.number()), max: z.nullable(z.number()), integer: z.boolean(),
+  /** Whether a model can have its own entry, and whether the setting can also hold one value. */
+  map: z.nullable(z.string()),
+  /** What Magic Context uses when no file sets it. */
+  fallback: z.unknown(),
+});
+export type PermittedSetting = z.infer<typeof permitted>;
+
 /** One permitted setting of a file. `hidden`: its value holds a secret and is not sent. */
 const entry = z.object({ path: z.array(z.string()), value: z.unknown(), hidden: z.boolean() });
 export type SettingEntry = z.infer<typeof entry>;
@@ -15,6 +26,8 @@ export const settingsSchema = z.object({
   token: z.nullable(z.string()),
   /** Why the file cannot be changed, as a code of the config writer. Null when it can. */
   blocked: z.nullable(z.string()),
+  /** The settings that may be changed in this file. */
+  permitted: z.array(permitted),
   /** The permitted settings that the file sets. */
   values: z.array(entry),
   /** For a project, the permitted settings of the user file. */

@@ -18,6 +18,8 @@ The ranges of the permitted settings in `service/config-keys.ts` come from the M
 
 The controls that change settings copy behavior, labels, and confirmations of dashboard v0.21.7: `dashboard/dreamer-editing.ts` follows `DreamerPanel.tsx` and `DreamerProjectConfigPanel.tsx`.
 
+`dashboard/config-editing.ts` follows the dashboard's `ConfigEditor.tsx`.
+
     MIT License
     
     Copyright (c) 2025 Ufuk Altinok

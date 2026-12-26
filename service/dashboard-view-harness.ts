@@ -58,6 +58,9 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   const held: Array<() => void> = [];
   let holding: boolean | string = false;
   let view: View;
+  /** True after `leave`: the page draws the open view only, so a left view is not drawn again. */
+  let left = false;
+  const draw = () => { if (!left) view?.render(); };
   /** The writes that the page sent, and what the service answers to the next ones. */
   const posted: Array<{ path: string; body: string }> = [];
   const writing = { reply: { status: 200, body: '{"done":true}' }, wait: null as Promise<void> | null };
@@ -65,7 +68,7 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
     editing: createEditing({
       get: (path) => page.get(path),
       post: async (path, body) => { posted.push({ path, body }); await writing.wait; return writing.reply; },
-      onChange: () => view?.render(),
+      onChange: draw,
     }),
     drafts: createDrafts(() => undefined),
     get: (path, query = {}) => new Promise<Reply>((resolve) => {
@@ -83,7 +86,7 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
       delete: async (key) => { if (!kept) throw new Error('UNSUPPORTED'); await kept.delete(key); },
     },
     locale: () => 'en',
-    render: () => view.render(),
+    render: draw,
     openUrl: () => undefined,
     load: async (target) => { await Promise.all(target.resources().map((resource) => resource.reload())); },
   };
@@ -99,6 +102,11 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   const byClass = (name: string) => all().filter((element) => element.className.split(' ').includes(name));
   return {
     view,
+    /** The user opens another view. */
+    leave: () => {
+      left = true;
+      view.leave?.();
+    },
     root,
     posted,
     writing,

@@ -81,13 +81,18 @@ const LAYOUT: Record<Exclude<Section, 'other'>, Entry[]> = {
 };
 
 /** The rows of each section that has any, in the order of the dashboard. */
-export const sectionsOf = (rows: ConfigRow[], scope: 'user' | 'project'): Array<{ section: Section; rows: ConfigRow[] }> => {
+export const sectionsOf = (
+  rows: ConfigRow[], scope: 'user' | 'project',
+  /** A row that shows although the setting above it is off, because it holds unsaved text. */
+  keep: (key: string) => boolean = () => false,
+): Array<{ section: Section; rows: ConfigRow[] }> => {
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const left = new Set(rows);
   const take = ({ key, userOnly: own, shown }: Entry): ConfigRow[] => {
-    if ((own && scope === 'project') || (shown && !shown(byKey))) return [];
+    if (own && scope === 'project') return [];
+    const hidden = !!shown && !shown(byKey);
     // A key that Magic Context does not document is on no form of the dashboard.
-    const found = [...left].filter((row) => row.show !== 'unknown' && (row.key === key || row.key.startsWith(`${key}.`)));
+    const found = [...left].filter((row) => row.show !== 'unknown' && (row.key === key || row.key.startsWith(`${key}.`)) && (!hidden || keep(row.key)));
     for (const row of found) left.delete(row);
     return found;
   };

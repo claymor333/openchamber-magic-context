@@ -65,4 +65,17 @@ export const configStyles = `
   .mc-config .config-field > details.config-help { grid-column: 1; grid-row: 3; }
   .mc-config .config-field > .config-control { grid-column: 2; grid-row: 1 / span 2; }
 }
+.mc-config .config-form-bar { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 0; }
+.mc-config .config-form-notes:empty, .mc-config .config-form-status:empty, .mc-config .config-edited .config-inherited:empty { display: none; }
+.mc-config .config-form-notes p, .mc-config .config-form-status { margin: 0; font-size: 12px; }
+.mc-config .config-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-config .config-form-actions[hidden] { display: none; }
+.mc-config .config-form-bar [aria-disabled="true"], .mc-config .config-add [aria-disabled="true"], .mc-config .config-switch[aria-disabled="true"], .mc-config .config-edited [aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mc-config .config-section-item[data-unsaved]::after { content: "•"; margin-left: auto; padding-left: 6px; color: var(--accent); }
+.mc-config .config-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.mc-config .config-edit { flex: 1 1 140px; min-width: 0; max-width: 100%; min-height: 30px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 12px; }
+.mc-config .config-edit[readonly] { opacity: 0.6; }
+.mc-config .config-edit[aria-invalid="true"] { border-color: var(--chart-bad); }
+.mc-config .config-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 14px; border-bottom: 1px solid var(--border); }
+.mc-config .config-add .config-inherited { flex: 1 0 100%; }
 `;

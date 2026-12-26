@@ -91,6 +91,19 @@ describe('settings: what the page reads before a change', () => {
     assert.equal(JSON.stringify(data).includes('Zq9fK2'), false);
   });
 
+  test('names the settings that this file can change, so that the page draws the right controls', async () => {
+    const at = await setup('{}', '{}');
+    const user = (await at.settings('scope=user')).permitted;
+    const project = (await at.projectSettings()).permitted;
+    const named = (list: typeof user, key: string) => list.find((item) => item.key === key);
+    assert.ok(named(user, 'language'));
+    assert.equal(named(project, 'language'), undefined);
+    assert.equal(named(user, 'embedding.endpoint'), undefined);
+    assert.equal(named(user, 'dreamer.enabled'), undefined);
+    assert.deepEqual(named(project, 'toast_duration_ms'),
+      { key: 'toast_duration_ms', group: 'general', type: 'number', min: 0, max: 60_000, integer: false, map: null, fallback: 5000 });
+  });
+
   test('says why a file cannot be changed, and gives no token', async () => {
     const broken = await setup('{ "enabled": ', null);
     assert.deepEqual([(await broken.settings('scope=user')).token, (await broken.settings('scope=user')).blocked], [null, 'unparsable']);

@@ -1,6 +1,7 @@
 import type { Locale } from '../command-view.js';
 import { type ConfigFileState, type ConfigFileView, type ConfigOverview, type ConfigRow } from '../dashboard-shared.js';
 import { CONFIG_FIELDS, CONFIG_HELP, PROTECTED_TOOLS_DETAILS, RESTART_SETTINGS } from './config-fields.js';
+import type { ConfigForm } from './config-editing.js';
 import { sectionsOf, switchState, type Section } from './config-layout.js';
 import { copy, type Copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
@@ -105,7 +106,7 @@ const details = (t: Copy): HTMLElement => append(node('details', 'config-help'),
   node('p', '', PROTECTED_TOOLS_DETAILS.text),
   append(node('ul'), ...PROTECTED_TOOLS_DETAILS.points.map((point) => node('li', '', point))));
 
-const field = (row: ConfigRow, t: Copy, openUrl: (url: string) => void): HTMLElement => {
+const field = (row: ConfigRow, t: Copy, openUrl: (url: string) => void, form: ConfigForm | null): HTMLElement => {
   const restart = RESTART_SETTINGS[row.key];
   // The dashboard's text, else the one from the schema. Both are English.
   const about = fieldOf(row.key)?.[1] || row.about;
@@ -115,7 +116,7 @@ const field = (row: ConfigRow, t: Copy, openUrl: (url: string) => void): HTMLEle
       help(row.key, t, openUrl),
       restart ? node('span', 'config-restart-badge', restart === 'reload' ? t.configReload : t.configRestart) : null,
       node('span', 'config-field-key', row.key)),
-    control(row, t),
+    form?.control(row, labelOf(row.key)) ?? control(row, t),
     about ? node('p', 'config-field-desc', about) : null,
     row.key === 'protected_tools' ? details(t) : null);
 };
@@ -127,10 +128,12 @@ export const renderConfigFile = (
   ui: ConfigPageState = { section: '', keys: false },
   scope: 'user' | 'project' = 'user',
   openUrl: (url: string) => void = () => undefined,
+  /** The controls, while the page can change the file. */
+  form: ConfigForm | null = null,
 ): HTMLElement => {
   const t = copy[locale];
   const editor = node('div', ui.keys ? 'config-editor show-config-keys' : 'config-editor');
-  if (file.state === 'absent' && scope === 'user') {
+  if (file.state === 'absent' && scope === 'user' && !form) {
     return append(editor, emptyState('⚙️', file.path ? fill(t.configNoUser, { path: file.path }) : t.configAbsent, t.configSetupHint));
   }
   const path = node('code', '', file.path);
@@ -140,7 +143,8 @@ export const renderConfigFile = (
     node('span', '', scope === 'user' ? t.configSharedScope : t.configProjectScope));
   const bar = append(node('div', 'config-action-bar'), meta);
   editor.append(bar);
-  if (file.state !== 'ready') return append(editor, node('p', 'note', t[STATE_TEXT[file.state]]));
+  // A file that does not exist yet is created by the first change.
+  if (file.state !== 'ready' && !(file.state === 'absent' && form)) return append(editor, node('p', 'note', t[STATE_TEXT[file.state]]));
 
   const keys = button('config-keys-toggle', '', 'config-keys', () => {
     ui.keys = !ui.keys;
@@ -151,9 +155,11 @@ export const renderConfigFile = (
   append(keys, node('span', 'toggle-slider'), node('span', '', t.configShowKeys));
   bar.append(keys);
   if (file.truncated) editor.append(node('p', 'note', t.truncated));
-  if (!file.rows.length) return append(editor, node('p', 'empty-state', t.configEmpty));
+  if (form) editor.append(form.bar());
+  const rows = form ? form.rows(file.rows) : file.rows;
+  if (!rows.length) return append(editor, node('p', 'empty-state', t.configEmpty));
 
-  const present = sectionsOf(file.rows, scope);
+  const present = sectionsOf(rows, scope, form?.keep);
   const active = present.find((entry) => entry.section === ui.section)?.section ?? present[0]!.section;
   const index = node('nav', 'config-section-index');
   index.setAttribute('aria-label', t.configEyebrow);
@@ -161,10 +167,12 @@ export const renderConfigFile = (
   const panels = node('div', 'config-panels');
   const parts = present.map(({ section, rows }, at) => {
     const name = t[`group_${section}`];
-    const panel = append(node('section', 'config-section-panel'), node('h2', '', name), ...rows.map((row) => field(row, t, openUrl)));
+    const panel = append(node('section', 'config-section-panel'), node('h2', '', name),
+      ...rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]));
     panel.setAttribute('aria-label', name);
     const item = button('config-section-item', '', `config-section-${section}`, () => show(section));
     append(item, node('span', 'config-section-number', String(at + 1).padStart(2, '0')), node('span', '', name));
+    form?.section(item, rows);
     index.append(item);
     panels.append(panel);
     return { section, item, panel };

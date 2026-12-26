@@ -3,9 +3,10 @@
 // route and the page" of docs/features/config-writing.md.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { SettingEntry, Settings } from '../dashboard-settings-shared.js';
-import { permittedKey, type ConfigScope } from './config-keys.js';
+import type { PermittedSetting, SettingEntry, Settings } from '../dashboard-settings-shared.js';
+import { PERMITTED_KEYS, permittedKey, type ConfigScope } from './config-keys.js';
 import { patchConfig } from './config-patch.js';
+import { CONFIG_SETTINGS } from './config-settings.js';
 import { configToken, writeConfig, type ConfigChange, type ConfigTarget } from './config-writer.js';
 import {
   loadEitherName, loadFile, loadProjectFile, parseJsonc, projectDirectories, projectId, type ConfigPaths,
@@ -93,8 +94,20 @@ const hasBlock = (user: Config, project: Config): boolean => {
 const schedulesOf = (tasks: unknown): Record<string, string> =>
   Object.fromEntries(Object.keys(TASK_DEFAULTS).map((task) => [task, redactSecretText(effectiveSchedule(tasks, task))]));
 
+/** A removal is no setting that the page can show. */
+const permittedIn = (scope: ConfigScope): PermittedSetting[] => PERMITTED_KEYS
+  .filter((item) => item.scopes.includes(scope) && item.value.type !== 'removal')
+  .map(({ key, group, value, map }) => ({
+    key, group, type: value.type,
+    min: value.type === 'number' ? value.min : null,
+    max: value.type === 'number' ? value.max ?? null : null,
+    integer: value.type === 'number' && !!value.integer,
+    map: map ?? null,
+    fallback: CONFIG_SETTINGS[key]?.fallback ?? null,
+  }));
+
 const nothing = (state: 'missing' | 'error', observedAt: string): Settings => ({
-  schemaVersion: 1, observedAt, state, id: null, token: null, blocked: null, values: [], inherited: [],
+  schemaVersion: 1, observedAt, state, id: null, token: null, blocked: null, permitted: [], values: [], inherited: [],
   dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: false, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} },
 });
 
@@ -121,6 +134,7 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
     id: directory ? projectId(directory) : null,
     token: blocked || token.code !== 'ok' ? null : token.token,
     blocked,
+    permitted: permittedIn(at.scope),
     values: shown(at.scope, directory ? own : user.config),
     inherited: directory ? shown('user', user.config) : [],
     dreamer: {

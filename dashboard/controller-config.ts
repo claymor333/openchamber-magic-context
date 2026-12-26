@@ -1,4 +1,5 @@
 // The Config view: the user file, or the files of one project.
+import { createConfigEditing, type ConfigTargetName } from './config-editing.js';
 import { configSchema, parseDto, projectConfigSchema, type ConfigOverview, type ProjectConfig } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, node, replaceKeepingFocus } from './dom.js';
@@ -32,6 +33,14 @@ export const configView: ViewFactory = (page) => {
   const userChoice = button('tab-pill', '', 'config-user', () => choose('user'));
   const projectsChoice = button('tab-pill', '', 'config-projects', () => choose('projects'));
   const copies = createRecoveryCopies(page);
+  const editing = createConfigEditing({
+    page,
+    changed: async () => {
+      await Promise.all([overview.reloadFresh(), target === 'projects' && selected ? project.reloadFresh() : undefined]);
+    },
+    find: (name) => content.querySelector?.<HTMLElement>(`[data-focus="${name}"]`) ?? null,
+  });
+  const shown = (): ConfigTargetName | null => target === 'user' ? { scope: 'user' } : selected ? { scope: 'project', id: selected } : null;
   element.append(append(node('div', 'section-header'), title), append(node('div', 'tab-pills'), userChoice, projectsChoice), content, copies.element);
 
   const select = (id: string): void => {
@@ -50,6 +59,8 @@ export const configView: ViewFactory = (page) => {
 
   const render = (): void => {
     copies.render();
+    editing.show(shown());
+    editing.render();
     const t = copy[page.locale()];
     const data = overview.data as ConfigOverview | null;
     title.textContent = t.configTitle;
@@ -59,22 +70,36 @@ export const configView: ViewFactory = (page) => {
     mark(projectsChoice, target === 'projects');
     const file = (project.data as ProjectConfig | null)?.file;
     // Redrawn only on a change, so that the page keeps its place.
-    const signature = JSON.stringify([page.locale(), target, selected, data && { ...data, observedAt: '' }, file ?? null, overview.failure, project.failure]);
-    if (signature === drawn) return;
+    const signature = JSON.stringify([page.locale(), target, selected, data && { ...data, observedAt: '' }, file ?? null, overview.failure, project.failure,
+      editing.signature()]);
+    if (signature === drawn) return editing.refresh();
     drawn = signature;
     const pending = (failure: unknown) => failure ? [] : [node('div', 'empty-state', t.loading)];
     if (!data) return replaceKeepingFocus(content, ...pending(overview.failure));
-    if (target === 'user') return replaceKeepingFocus(content, renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl));
+    if (target === 'user') {
+      replaceKeepingFocus(content, renderConfigFile(data.user, page.locale(), userState, 'user', page.openUrl, editing.form()));
+      return editing.refresh();
+    }
     if (!selected) return replaceKeepingFocus(content, renderConfigProjects(data, selected, page.locale(), select));
     const back = button('btn sm config-back', t.configBack, 'config-back', () => select(''));
-    replaceKeepingFocus(content, back, ...file ? [renderConfigFile(file, page.locale(), projectState, 'project', page.openUrl)] : pending(project.failure));
+    replaceKeepingFocus(content, back, ...file
+      ? [renderConfigFile(file, page.locale(), projectState, 'project', page.openUrl, editing.form())] : pending(project.failure));
+    editing.refresh();
   };
 
   return {
     id: 'config',
     label: () => copy[page.locale()].tabConfig,
     element,
-    resources: () => [overview, ...target === 'projects' && selected ? [project] : [], copies.resource],
+    resources: () => {
+      editing.show(shown());
+      return [overview, ...target === 'projects' && selected ? [project] : [], ...editing.resources(), copies.resource];
+    },
+    leave: () => {
+      editing.leave();
+      content.replaceChildren();
+      drawn = '';
+    },
     refreshMs: null,
     render,
     styles: configStyles,

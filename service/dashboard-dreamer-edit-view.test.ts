@@ -19,7 +19,7 @@ type Over = {
 const open = async (over: Over = {}) => {
   const state = { schedules: { ...DEFAULTS, ...over.schedules } as Record<string, string>, token: 1 };
   const settingsOf = () => ({
-    ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null,
+    ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null, permitted: [],
     values: over.values ?? [], inherited: [],
     dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: false, oldKeys: false,
       schedules: state.schedules, inheritedSchedules: DEFAULTS, defaults: DEFAULTS, ...over.dreamer },

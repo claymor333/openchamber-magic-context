@@ -8966,6 +8966,16 @@ var hasBlock = (user, project) => {
   return typeof name === "string" && !!profiles && Object.hasOwn(profiles, name) && !!record2(record2(profiles[name])?.dreamer);
 };
 var schedulesOf = (tasks) => Object.fromEntries(Object.keys(TASK_DEFAULTS).map((task) => [task, redactSecretText(effectiveSchedule(tasks, task))]));
+var permittedIn = (scope) => PERMITTED_KEYS.filter((item) => item.scopes.includes(scope) && item.value.type !== "removal").map(({ key, group, value, map }) => ({
+  key,
+  group,
+  type: value.type,
+  min: value.type === "number" ? value.min : null,
+  max: value.type === "number" ? value.max ?? null : null,
+  integer: value.type === "number" && !!value.integer,
+  map: map ?? null,
+  fallback: CONFIG_SETTINGS[key]?.fallback ?? null
+}));
 var nothing = (state, observedAt) => ({
   schemaVersion: 1,
   observedAt,
@@ -8973,6 +8983,7 @@ var nothing = (state, observedAt) => ({
   id: null,
   token: null,
   blocked: null,
+  permitted: [],
   values: [],
   inherited: [],
   dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: false, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} }
@@ -8999,6 +9010,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
     id: directory ? projectId(directory) : null,
     token: blocked || token.code !== "ok" ? null : token.token,
     blocked,
+    permitted: permittedIn(at.scope),
     values: shown(at.scope, directory ? own : user.config),
     inherited: directory ? shown("user", user.config) : [],
     dreamer: {
