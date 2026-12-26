@@ -1,5 +1,5 @@
-// The panel with all of one memory, as in the dashboard's MemoryDetail.tsx. Without its editing,
-// archiving, and deleting, which change the memory.
+// The panel with all of one memory, as in the dashboard's MemoryDetail.tsx. The controls that change
+// the memory come from memory-editing.ts and are shown only while editing is allowed.
 import type { MemoryRecord } from '../dashboard-records-shared.js';
 import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
