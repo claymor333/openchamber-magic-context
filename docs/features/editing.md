@@ -90,6 +90,19 @@ The controls of the **Notes** part of an [opened session](dashboard.md#sessions)
 | `note-delete` | Removes a session note or a smart note that is listed. | the old row |
 | `note-dismiss` | Sets a smart note to dismissed, with the update time. No control brings it back. | the old row |
 
+## Workspaces
+
+The controls of the [Workspaces](dashboard.md#workspaces) page and the workspace menu of a [project card](dashboard.md#projects). The statements follow dashboard v0.21.7. A write of an existing workspace takes its number and the version that the page read, which covers its name, its shared categories, and the folder and display name of each member.
+
+| Write | What it changes | Recovery copy |
+|---|---|---|
+| `workspace-create` | Adds a workspace with the trimmed name. | none: delete takes it back |
+| `workspace-delete` | Removes the workspace and its members. Their memories stay. | the workspace and its members |
+| `workspace-save` | The staged name, shared categories, added and removed members, and display names, in one transaction. | the workspace and its members, when the save removes or replaces something |
+| `workspace-move` | Adds one project to a workspace, or moves it there from another, in one transaction. | for a move, the workspace that it leaves and its members |
+
+A project that Magic Context manages refuses each write of its workspace, a new name too. A delete, a move, an add, and a save of members, display names, or shared categories raise the memory epoch of the projects concerned (`project_state`).
+
 ## Recovery copies
 
 A write that deletes an entry or changes stored text keeps the old rows first.

@@ -335,7 +335,8 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
         adding = null;
         changed();
         focusOn(`ws-add:${id}`);
-      }));
+      }),
+      picker.data?.truncated ? node('p', 'ws-hint', t.wsProjectsCut) : null);
   };
 
   const editable = (workspace: Workspace, locale: Locale): HTMLElement => {

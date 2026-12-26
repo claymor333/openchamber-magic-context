@@ -23,12 +23,12 @@ const picker = [
 
 const open = async ({ editing = true, workspaces = [team(), other] as object[] } = {}) => {
   /** A null picker is a project list that cannot be read. */
-  const service = { editing, workspaces, picker: picker as typeof picker | null };
+  const service = { editing, workspaces, picker: picker as typeof picker | null, cut: false };
   const reports: boolean[] = [];
   const factory: ViewFactory = (page) => workspacesView({ ...page, drafts: createDrafts((dirty) => reports.push(dirty)) });
   const page = await openView(factory, ({ path }) => {
     if (path === '/dashboard/editing') return { ...envelope, editing: service.editing, copies: 0 };
-    if (path === '/dashboard/memories/projects') return service.picker && { ...envelope, projects: service.picker, truncated: false };
+    if (path === '/dashboard/memories/projects') return service.picker && { ...envelope, projects: service.picker, truncated: service.cut };
     assert.equal(path, '/dashboard/workspaces', 'a route that the service does not have');
     return { ...envelope, workspaces: service.workspaces, truncated: false };
   });
@@ -619,5 +619,22 @@ describe('a workspace that is gone', () => {
     await deleted.answer('confirm-yes');
     assert.equal(deleted.page.byFocus('ws-name:1'), undefined);
     assert.doesNotMatch(deleted.page.text(), GONE);
+  });
+});
+
+describe('a cut project list', () => {
+  const CUT = /Not all projects are listed\./;
+
+  test('is named in the add panel', async () => {
+    const opened = await open();
+    opened.service.cut = true;
+    await press(opened, 'ws-add:1');
+    assert.match(opened.page.text(), CUT);
+  });
+
+  test('is not named when the list is whole', async () => {
+    const opened = await open();
+    await press(opened, 'ws-add:1');
+    assert.doesNotMatch(opened.page.text(), CUT);
   });
 });
