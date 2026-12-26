@@ -6,6 +6,7 @@ export class FakeElement {
   value = '';
   hidden = false;
   children: FakeElement[] = [];
+  parent: FakeElement | null = null;
   attributes = new Map<string, string>();
   listeners = new Map<string, Array<(event: unknown) => void>>();
   /** The listeners that were added for the capture phase. */
@@ -17,11 +18,19 @@ export class FakeElement {
   }
 
   append(...children: FakeElement[]): void {
+    for (const child of children) child.parent = this;
     this.children.push(...children);
   }
 
   replaceChildren(...children: FakeElement[]): void {
-    this.children = [...children];
+    for (const child of this.children) child.parent = null;
+    this.children = [];
+    this.append(...children);
+  }
+
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+    this.parent = null;
   }
 
   setAttribute(name: string, value: string): void {

@@ -173,6 +173,6 @@ describe('Magic Context run notifications', () => {
     const manifest = JSON.parse(source).openchamber;
     assert.deepEqual(manifest.contributes.capabilities, ['notify']);
     assert.equal(manifest.contributes.service.keepRunning, true);
-    assert.equal(manifest.engines.openchamber, '>=2.10.2');
+    assert.equal(manifest.engines.openchamber, '>=2.11.1');
   });
 });

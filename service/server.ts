@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { CommandOutcomes, EventGapDto, EventPageDto, ProviderStatus } from '../shared.js';
 import { buildSnapshot } from './diagnostics.js';
 import { readCommandOutcomes } from './command-outcomes.js';
+import { createEditing, type EditingOptions } from './dashboard-editing.js';
 import { dashboardRoute, type CacheReads } from './dashboard-routes.js';
 import type { ServiceConfig } from './config.js';
 import { MagicContextLogTailProvider } from './log-tail.js';
@@ -11,7 +12,7 @@ import { validateProjectDirectory, validateSessionId } from './magic-context-rpc
 const MAX_URL_LENGTH = 8_192;
 const MAX_ACTIVE_REQUESTS = 8;
 
-type ServiceError = { error: 'unauthorized' | 'not-found' | 'invalid-request' | 'service-busy' | 'diagnostics-unavailable' };
+type ServiceError = { error: 'unauthorized' | 'not-found' | 'invalid-request' | 'service-busy' | 'diagnostics-unavailable' | 'write-failed' };
 type ServiceBody = { ok: true } | ServiceError | Awaited<ReturnType<typeof buildSnapshot>> | EventPageDto | CommandOutcomes | object;
 
 const reply = (response: http.ServerResponse, status: number, body: ServiceBody): void => {
@@ -65,12 +66,14 @@ export const createExtensionService = ({
   config,
   logProvider,
   cacheReads,
+  editing,
 }: {
   port: number;
   token: string;
   config: ServiceConfig;
   logProvider?: MagicContextLogTailProvider | null;
   cacheReads?: CacheReads;
+  editing?: EditingOptions;
 }): http.Server => {
   if (!Number.isInteger(port) || port < 1 || port > 65_535 || !token) {
     throw new Error('OpenChamber service port and token are required');
@@ -78,6 +81,7 @@ export const createExtensionService = ({
   const logTail = logProvider === undefined
     ? config.state === 'invalid' ? null : new MagicContextLogTailProvider(config.paths.magicContextLog, config.paths.magicContextLogFallbacks)
     : logProvider;
+  const edits = createEditing(config, editing);
   let activeRequests = 0;
 
   return http.createServer((request, response) => {
@@ -89,11 +93,36 @@ export const createExtensionService = ({
       reply(response, 429, { error: 'service-busy' });
       return;
     }
-    if (request.method !== 'GET' || typeof request.url !== 'string' || request.url.length > MAX_URL_LENGTH) {
+    // The only requests that change something: the fixed write routes of the dashboard page.
+    const write = request.method === 'POST' && request.url?.startsWith('/dashboard/write/') === true;
+    if ((request.method !== 'GET' && !write) || typeof request.url !== 'string' || request.url.length > MAX_URL_LENGTH) {
       reply(response, 404, { error: 'not-found' });
       return;
     }
     const url = new URL(request.url, 'http://127.0.0.1');
+    if (write) {
+      // A path that the URL parser changed, such as one with `..`, is not a write route.
+      if (url.pathname !== request.url.split('?')[0] || !url.pathname.startsWith('/dashboard/write/')) {
+        reply(response, 404, { error: 'not-found' });
+        return;
+      }
+      activeRequests += 1;
+      void edits.write(url, request).then(({ status, body }) => reply(response, status, body)).catch(() => {
+        reply(response, 500, { error: 'write-failed' });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+    if (url.pathname === '/dashboard/editing' && onlyQueryKeys(url, [])) {
+      activeRequests += 1;
+      void edits.state().then((body) => reply(response, 200, body)).catch(() => {
+        reply(response, 500, { error: 'diagnostics-unavailable' });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
     if (url.pathname === '/health' && onlyQueryKeys(url, [])) {
       reply(response, 200, { ok: true });
       return;

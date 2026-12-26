@@ -5,6 +5,8 @@ import { localeFor, type Locale } from '../command-view.js';
 import { parseDto, statusSchema } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { append, button, byteSize, clockTime, fill, node, replaceKeepingFocus, useStyles } from './dom.js';
+import { createDrafts } from './drafts.js';
+import { createEditing } from './editing.js';
 import { icon } from './icons.js';
 import { createRequestQueue } from './request-queue.js';
 import { createResource, type Resource } from './resource.js';
@@ -18,12 +20,17 @@ const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context page root');
 
 let locale: Locale = 'en';
-const queue = createRequestQueue((path, query) => host.serviceRequest({ method: 'GET', path, query }));
+const queue = createRequestQueue(
+  (path, query) => host.serviceRequest({ method: 'GET', path, query }),
+  (path, body) => host.serviceRequest({ method: 'POST', path, body }),
+);
 const get = queue.get;
+const editing = createEditing({ get, post: queue.post, onChange: () => renderActive() });
+const drafts = createDrafts((dirty) => host.reportPageDirty({ dirty, ...(dirty ? { reason: copy[locale].unsavedReason } : {}) }));
 
 const status = createResource(() => get('/dashboard/status'), (body) => parseDto(statusSchema, body), () => renderStatus());
 
-const page: Page = { get, storage: host.storage, locale: () => locale, openUrl: (url) => void host.openUrl(url).catch(() => undefined), render: () => renderActive(), load: (view) => loadView(view) };
+const page: Page = { get, storage: host.storage, locale: () => locale, openUrl: (url) => void host.openUrl(url).catch(() => undefined), render: () => renderActive(), load: (view) => loadView(view), editing, drafts };
 const views = viewFactories.map((create) => create(page));
 [sharedStyles, frameStyles, ...views.map((view) => view.styles)].forEach((styles) => useStyles(styles));
 let active = views[0]!;

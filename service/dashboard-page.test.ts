@@ -233,11 +233,11 @@ describe('dashboard logs view', () => {
 });
 
 describe('dashboard page manifest', () => {
-  test('declares a phone page without a new permission or a higher minimum version', async () => {
+  test('declares a phone page without a new permission, on a host that has settings', async () => {
     const manifest = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8')).openchamber;
     assert.deepEqual(manifest.contributes.page, { entry: 'dashboard/index.html', title: 'Magic Context', mobile: true });
     assert.deepEqual(manifest.contributes.capabilities, ['notify']);
-    assert.equal(manifest.engines.openchamber, '>=2.10.2');
+    assert.equal(manifest.engines.openchamber, '>=2.11.1');
     await fs.access(new URL('../dashboard/index.html', import.meta.url));
   });
 });

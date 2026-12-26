@@ -1,6 +1,6 @@
 # Magic Context for OpenChamber
 
-A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with read-only views of Magic Context data.
+A standalone OpenChamber guest extension with a current-session Magic Context sidebar, `/ctx-*` command results, read-only cache/transform diagnostics, and a full-screen page with views of Magic Context data. Changing data from that page is off unless you turn on [Allow editing](docs/features/editing.md).
 
 This repository is independent of the OpenChamber application monorepo. It builds only against the published `@openchamber/sdk` contract and includes the generated panel and service bundles OpenChamber installs. It has no built-in registry entry, monorepo-relative imports, or SDK changes.
 
@@ -26,7 +26,7 @@ The extension supports OpenChamber web and desktop. On a phone, the full-screen 
 - A full-screen **Magic Context** page with six views: projects (each opens to its sessions, memories, Dreamer runs, and primers), workspaces with their members and shared categories, prompt-cache health per session of OpenCode, Claude Code, and Codex, with the causes of cache busts in OpenCode sessions, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
 - A notification when a history rebuild or a Dreamer run ends. OpenChamber starts extension notifications muted: turn them on in **Settings → Notifications → Extensions**.
 
-The extension needs OpenChamber 2.10.2 or later. It asks for the service and notification permissions, and its service runs all the time so that it can report ended runs.
+The extension needs OpenChamber 2.11.1 or later. It asks for the service and notification permissions, and its service runs all the time so that it can report ended runs.
 
 Source state, last observation, freshness, and compatibility capabilities are reported separately. A failed or unsupported provider does not turn into successful empty data, and the panel keeps last-good values with an explicit stale/error indicator. Details are in [`docs/features/sidebar.md`](docs/features/sidebar.md) and [`docs/features/diagnostics.md`](docs/features/diagnostics.md).
 
@@ -40,7 +40,7 @@ The `/ctx-*` command dialogs go to the queue of the Magic Context terminal app, 
 
 Magic Context's RPC routes, discovery files, database schemas, and log formats are private interfaces, not a compatibility guarantee. The service probes the supported RPC methods, verifies the loopback server's process/instance identity, validates response shapes, and visibly degrades when a method or field is missing. This is tested compatibility, not an update-proof contract.
 
-The panel and the Work Status section can call only the extension's fixed `/snapshot`, `/events`, and `/commands` service routes, and the page only the fixed `/dashboard/` routes. The service has a hard-coded read-only RPC allowlist (`sidebar-snapshot` and `status-detail`); it never accepts a panel-selected RPC method, URL, database path, or log path. RPC credentials stay in the service. The panel and the Work Status section receive extension-owned validated DTOs, not tokens, raw logs, conversation text, or memory contents.
+The panel and the Work Status section can call only the extension's fixed `/snapshot`, `/events`, and `/commands` service routes, and the page only the fixed `/dashboard/` routes. All of them only read, except the `POST /dashboard/write/` routes of [editing](docs/features/editing.md). The service has a hard-coded read-only RPC allowlist (`sidebar-snapshot` and `status-detail`); it never accepts a panel-selected RPC method, URL, database path, or log path. RPC credentials stay in the service. The panel and the Work Status section receive extension-owned validated DTOs, not tokens, raw logs, conversation text, or memory contents.
 
 The full-screen page is different. It shows session titles, the compartments, facts, notes, and Historian runs of an opened session, the memories of an opened project, the Dreamer tasks and runs of a project with the memories that a run changed, its primers, user directives and their candidates, settings from the configuration files, and log messages, which can quote conversation text. The messages of a session are shown only when you open that session's Messages tab, and nothing keeps them afterwards. The service sends each text only to the view that is open, and hides credentials first. Redaction is a best effort; [Dashboard pages](docs/features/dashboard.md#credential-redaction) lists what can still show.
 
@@ -48,7 +48,7 @@ This is not a complete OpenCode or Magic Context event stream. Cache samples are
 
 For the Cache view it also reads the session files of Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`), and keeps only IDs, times, folder names, models, token counts, and finish reasons from them. The one thing the page stores is the **Show unmanaged** choice of that view, which OpenChamber keeps in its extension storage.
 
-The service does not start the Dashboard binary, call its HTTP server, execute shell commands, or write to either database. SQLite is opened read-only. If `node:sqlite` is unavailable in the server runtime, database providers are marked unsupported while the RPC/log providers can still operate.
+The service does not start the Dashboard binary, call its HTTP server, or execute shell commands. It writes to the Magic Context database only through the fixed write routes while **Allow editing** is on, and never to OpenCode's. All reads open SQLite read-only. If `node:sqlite` is unavailable in the server runtime, database providers are marked unsupported while the RPC/log providers can still operate.
 
 ## Paths and configuration
 

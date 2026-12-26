@@ -1,4 +1,6 @@
 // Runs one view of the dashboard page on the fake DOM, with a service that a test answers.
+import { createDrafts } from '../dashboard/drafts.js';
+import { createEditing } from '../dashboard/editing.js';
 import type { Page, View, ViewFactory } from '../dashboard/view.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
@@ -57,6 +59,12 @@ export const openView = async (factory: ViewFactory, answer: (ask: Ask) => objec
   let holding = false;
   let view: View;
   const page: Page = {
+    editing: createEditing({
+      get: (path) => page.get(path),
+      post: async () => ({ status: 200, body: '{"done":true}' }),
+      onChange: () => view?.render(),
+    }),
+    drafts: createDrafts(() => undefined),
     get: (path, query = {}) => new Promise<Reply>((resolve) => {
       asked.push({ path, query });
       const reply = () => {

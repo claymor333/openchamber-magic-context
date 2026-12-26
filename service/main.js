@@ -228,6 +228,7 @@ var BROWSER_CONTROL_ACTIONS = [
 var BROWSER_PROVIDER_IDLE_MS = 10 * 60000;
 var CONTROL_ACTIONS = new Set(BROWSER_CONTROL_ACTIONS);
 var SOURCE_CONTROL_PROVIDER_IDLE_MS = 10 * 60000;
+var OPENCHAMBER_SERVICE_DATA_DIR = "OPENCHAMBER_SERVICE_DATA_DIR";
 var NOTIFICATIONS_PROVIDER_IDLE_MS = 10 * 60000;
 var TRACKER_PROVIDER_IDLE_MS = 10 * 60000;
 var QUOTA_PROVIDER_IDLE_MS = 10 * 60000;
@@ -7472,6 +7473,286 @@ var dashboardRoute = (url, config, cache = directReads) => {
 import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 
+// service/dashboard-write.ts
+var TESTED_SCHEMAS = [95];
+var FORK_VERSIONS = 1e4;
+var OLDEST_SQLITE = [3, 51, 3];
+var BUSY_WAIT_MS2 = 200;
+var SQLITE_BUSY2 = 5;
+var SQLITE_LOCKED = 6;
+
+class WriteRefused extends Error {
+  code;
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+var sqliteSupported = (version) => {
+  const parts = version.split(".").map(Number);
+  for (const [at, least] of OLDEST_SQLITE.entries()) {
+    if (parts[at] !== least)
+      return (parts[at] ?? 0) > least;
+  }
+  return true;
+};
+var FORBIDDEN = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/|;)*(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|ATTACH|DETACH|PRAGMA|VACUUM)\b/i;
+var statementsOf = (database) => {
+  let failed = null;
+  const check = () => {
+    if (failed)
+      throw failed.error;
+  };
+  const run = (sql, use) => {
+    check();
+    try {
+      if (FORBIDDEN.test(sql))
+        throw new Error("A write cannot control its transaction");
+      return use(database.prepare(sql));
+    } catch (error) {
+      failed = { error };
+      throw error;
+    }
+  };
+  return {
+    check,
+    statements: {
+      get: (sql, ...values) => run(sql, (statement) => statement.get(...values)),
+      all: (sql, ...values) => run(sql, (statement) => statement.all(...values)),
+      run: (sql, ...values) => {
+        run(sql, (statement) => statement.run(...values));
+      }
+    }
+  };
+};
+var checkSchema = (database, tables) => {
+  const columnsOf = (table) => new Set(database.prepare("SELECT name FROM pragma_table_info(?)").all(table).map((row) => row.name));
+  const needed = {
+    ...tables,
+    schema_migrations: ["version"],
+    authority_managed: ["project_path"],
+    authority_repair_pending: ["project_path"],
+    session_projects: ["session_id", "project_path"]
+  };
+  for (const [table, columns] of Object.entries(needed)) {
+    const found = columnsOf(table);
+    if (!columns.every((column) => found.has(column)))
+      throw new WriteRefused("schema-unsupported");
+  }
+  const { version } = database.prepare("SELECT MAX(version) AS version FROM schema_migrations WHERE version < ?").get(FORK_VERSIONS);
+  if (!TESTED_SCHEMAS.includes(Number(version)))
+    throw new WriteRefused("schema-unsupported");
+};
+var checkManaged = (database, { projects, sessions = [] }) => {
+  const ofSession = database.prepare("SELECT project_path FROM session_projects WHERE session_id = ?");
+  const managed = database.prepare("SELECT 1 FROM authority_managed WHERE project_path = ? UNION ALL SELECT 1 FROM authority_repair_pending WHERE project_path = ?");
+  const stored = [...projects, ...sessions.flatMap((session) => ofSession.all(session).map((row) => String(row.project_path ?? "")))];
+  for (const project of stored.flatMap((path) => path ? [path, identityOf(path)] : [])) {
+    if (managed.get(project, project))
+      throw new WriteRefused("managed-project");
+  }
+};
+var refusalOf = (error) => {
+  if (error instanceof WriteRefused)
+    return error;
+  const { errcode, message } = error;
+  const primary = (errcode ?? 0) & 255;
+  if (primary === SQLITE_BUSY2 || primary === SQLITE_LOCKED)
+    return new WriteRefused("busy");
+  if (message?.includes("managed by the Rust module"))
+    return new WriteRefused("managed-project");
+  return new WriteRefused("write-failed");
+};
+var synchronous = (value) => {
+  if (typeof value?.then === "function") {
+    value.catch(() => {
+      return;
+    });
+    throw new Error("A write cannot wait");
+  }
+  return value;
+};
+var openForWrite = async (filePath) => {
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    throw new WriteRefused("sqlite-unsupported");
+  const state = await fileState(filePath);
+  if (state !== "ready")
+    throw new WriteRefused(state === "missing" ? "database-missing" : "unavailable");
+  return new sqlite.DatabaseSync(filePath);
+};
+var runDataWrite = async ({ name, write, input, filePath, recovery }) => {
+  let database;
+  try {
+    database = await openForWrite(filePath);
+  } catch (error) {
+    throw refusalOf(error);
+  }
+  let copy = null;
+  try {
+    database.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${BUSY_WAIT_MS2}`);
+    database.exec("BEGIN IMMEDIATE");
+    checkSchema(database, write.tables);
+    const { statements, check } = statementsOf(database);
+    const entries = synchronous(write.entries(statements, input));
+    checkManaged(database, synchronous(write.touches(statements, input)));
+    if (!entries.every(({ row, version, sent }) => row !== undefined && version.matches(row, sent)))
+      throw new WriteRefused("changed");
+    const kept = synchronous(write.recovery(statements, input)).filter((part) => part.rows.length);
+    if (kept.length) {
+      try {
+        if (!recovery)
+          throw new WriteRefused("copy-failed");
+        copy = recovery.save(name, kept);
+      } catch {
+        throw new WriteRefused("copy-failed");
+      }
+    }
+    synchronous(write.apply(statements, input));
+    check();
+    database.exec("COMMIT");
+  } catch (error) {
+    try {
+      database.exec("ROLLBACK");
+    } catch {}
+    copy?.discard();
+    throw refusalOf(error);
+  } finally {
+    try {
+      database.close();
+    } catch {}
+  }
+  copy?.done();
+};
+
+// service/dashboard-writes.ts
+var dashboardWrites = {};
+
+// service/dashboard-editing.ts
+var SETTING = "allow-editing";
+var MAX_BODY_BYTES = 64 * 1024;
+var SETTING_TIMEOUT_MS = 5000;
+var STATUS = {
+  "editing-off": 403,
+  "setting-unreadable": 503,
+  "invalid-request": 400,
+  "too-large": 413,
+  unavailable: 409,
+  "sqlite-unsupported": 409,
+  "database-missing": 409,
+  "schema-unsupported": 409,
+  "managed-project": 409,
+  changed: 409,
+  "text-not-editable": 409,
+  "name-taken": 409,
+  "not-allowed": 409,
+  busy: 503,
+  "copy-failed": 500,
+  "write-failed": 500,
+  "service-busy": 429
+};
+var refused = (code, status = STATUS[code]) => ({ status, body: { error: code } });
+var notFound = { status: 404, body: { error: "not-found" } };
+var readBody = (request) => new Promise((resolve, reject) => {
+  const chunks = [];
+  let bytes = 0;
+  if (Number(request.headers["content-length"]) > MAX_BODY_BYTES) {
+    request.resume();
+    resolve(null);
+    return;
+  }
+  request.on("data", (chunk) => {
+    bytes += chunk.length;
+    if (bytes <= MAX_BODY_BYTES)
+      chunks.push(chunk);
+    else {
+      chunks.length = 0;
+      resolve(null);
+    }
+  });
+  request.on("end", () => resolve(Buffer.concat(chunks)));
+  request.on("error", reject);
+});
+var parseJson = (bytes) => {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return;
+  }
+};
+var sqliteVersionHere = async () => {
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return "0";
+  const database = new sqlite.DatabaseSync(":memory:");
+  try {
+    return String(database.prepare("SELECT sqlite_version() AS version").get().version);
+  } finally {
+    database.close();
+  }
+};
+var createEditing = (config, options = {}) => {
+  const writes = options.writes ?? dashboardWrites;
+  const allowed = async () => {
+    if (!options.readSettings)
+      throw new Error("no host");
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), options.settingTimeoutMs ?? SETTING_TIMEOUT_MS);
+    });
+    try {
+      return (await Promise.race([options.readSettings(), late]))[SETTING] === "true";
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const run = async (name, request) => {
+    const write = Object.hasOwn(writes, name) ? writes[name] : null;
+    if (!write)
+      return notFound;
+    if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers["content-type"] ?? ""))
+      return refused("invalid-request", 415);
+    const bytes = await readBody(request);
+    if (!bytes)
+      return refused("too-large");
+    let on;
+    try {
+      on = await allowed();
+    } catch {
+      return refused("setting-unreadable");
+    }
+    if (!on)
+      return refused("editing-off");
+    if (!sqliteSupported(options.sqliteVersion ?? await sqliteVersionHere()))
+      return refused("sqlite-unsupported");
+    const input = write.body.safeParse(parseJson(bytes));
+    if (!input.success)
+      return refused("invalid-request");
+    if (config.state === "invalid")
+      return refused("unavailable");
+    try {
+      await runDataWrite({ name, write, input: input.data, filePath: config.paths.magicContextDatabase, recovery: null });
+    } catch (error) {
+      return refused(error instanceof WriteRefused ? error.code : "write-failed");
+    }
+    return { status: 200, body: { done: true } };
+  };
+  return {
+    state: async () => ({
+      schemaVersion: 1,
+      observedAt: new Date().toISOString(),
+      state: "ready",
+      editing: await allowed().catch(() => false)
+    }),
+    write: async (url, request) => {
+      const name = url.pathname.slice("/dashboard/write/".length);
+      const reply = await (url.search ? Promise.resolve(Object.hasOwn(writes, name) ? refused("invalid-request") : notFound) : run(name, request));
+      request.resume();
+      return reply;
+    }
+  };
+};
+
 // service/log-tail.ts
 import { createHash as createHash6, randomBytes } from "node:crypto";
 import fs7 from "node:fs/promises";
@@ -7896,12 +8177,14 @@ var createExtensionService = ({
   token,
   config,
   logProvider,
-  cacheReads
+  cacheReads,
+  editing
 }) => {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !token) {
     throw new Error("OpenChamber service port and token are required");
   }
   const logTail = logProvider === undefined ? config.state === "invalid" ? null : new MagicContextLogTailProvider(config.paths.magicContextLog, config.paths.magicContextLogFallbacks) : logProvider;
+  const edits = createEditing(config, editing);
   let activeRequests = 0;
   return http.createServer((request, response) => {
     if (!isAuthorized(request.headers.authorization, token)) {
@@ -7912,11 +8195,34 @@ var createExtensionService = ({
       reply(response, 429, { error: "service-busy" });
       return;
     }
-    if (request.method !== "GET" || typeof request.url !== "string" || request.url.length > MAX_URL_LENGTH) {
+    const write = request.method === "POST" && request.url?.startsWith("/dashboard/write/") === true;
+    if (request.method !== "GET" && !write || typeof request.url !== "string" || request.url.length > MAX_URL_LENGTH) {
       reply(response, 404, { error: "not-found" });
       return;
     }
     const url = new URL(request.url, "http://127.0.0.1");
+    if (write) {
+      if (url.pathname !== request.url.split("?")[0] || !url.pathname.startsWith("/dashboard/write/")) {
+        reply(response, 404, { error: "not-found" });
+        return;
+      }
+      activeRequests += 1;
+      edits.write(url, request).then(({ status, body }) => reply(response, status, body)).catch(() => {
+        reply(response, 500, { error: "write-failed" });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+    if (url.pathname === "/dashboard/editing" && onlyQueryKeys(url, [])) {
+      activeRequests += 1;
+      edits.state().then((body) => reply(response, 200, body)).catch(() => {
+        reply(response, 500, { error: "diagnostics-unavailable" });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
     if (url.pathname === "/health" && onlyQueryKeys(url, [])) {
       reply(response, 200, { ok: true });
       return;
@@ -8051,9 +8357,13 @@ var startNotifications = (config) => {
     notifier.tick();
   }, NOTIFY_POLL_MS);
 };
+var editingOptions = () => ({
+  readSettings: process.env[OPENCHAMBER_HOST_CALLBACK_URL_ENV] ? createServiceHost({ env: process.env }).readSettings : undefined,
+  dataDirectory: process.env[OPENCHAMBER_SERVICE_DATA_DIR] || undefined
+});
 var start2 = async () => {
   const config = await resolveServiceConfig();
-  const server = createExtensionService({ port, token, config, cacheReads: createThreadedCacheReads(new URL(import.meta.url)) });
+  const server = createExtensionService({ port, token, config, cacheReads: createThreadedCacheReads(new URL(import.meta.url)), editing: editingOptions() });
   server.listen(port, "127.0.0.1", () => startNotifications(config));
   return server;
 };

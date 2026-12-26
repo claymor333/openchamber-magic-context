@@ -1,6 +1,6 @@
 # Dashboard pages
 
-The extension has a full-screen page with read-only views of Magic Context data. It opens from **Magic Context** under the sidebar's extension pages, and on a phone from the sessions list's More menu. The page has no action that changes Magic Context or OpenCode data, and it adds no permission. The only thing it stores is the Cache view's [**Show unmanaged** choice](#cache). The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
+The extension has a full-screen page with views of Magic Context data. It opens from **Magic Context** under the sidebar's extension pages, and on a phone from the sessions list's More menu. The page has no control that changes Magic Context or OpenCode data yet, and it adds no permission; [Editing](editing.md) describes the protection that such controls will use and the **Allow editing** setting. The only thing it stores is the Cache view's [**Show unmanaged** choice](#cache). The Sidebar, Diagnostics, and command-result views stay metadata-only and do not use anything described here.
 
 ## Page frame
 

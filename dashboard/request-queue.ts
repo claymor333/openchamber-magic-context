@@ -45,11 +45,16 @@ export const askLater = (): (<T>(request: () => T) => T) => {
 type Waiting = {
   path: string;
   query: Record<string, string>;
+  /** The body of a write. A write goes ahead of every read, and it is never dropped. */
+  body?: string;
   wanted: () => boolean;
   resolve: (reply: Reply | Promise<Reply>) => void;
 };
 
-export const createRequestQueue = (send: (path: string, query: Record<string, string>) => Promise<Reply>) => {
+export const createRequestQueue = (
+  send: (path: string, query: Record<string, string>) => Promise<Reply>,
+  sendWrite: (path: string, body: string) => Promise<Reply> = () => Promise.reject(new Error('This page cannot write')),
+) => {
   let open = 0;
   let slow = 0;
   let waiting: Waiting[] = [];
@@ -67,7 +72,7 @@ export const createRequestQueue = (send: (path: string, query: Record<string, st
       open += 1;
       if (isSlow) slow += 1;
       // A start that throws is a read that failed, and gives its place back like one.
-      const reply = new Promise<Reply>((resolve) => resolve(send(entry.path, entry.query)));
+      const reply = new Promise<Reply>((resolve) => resolve(entry.body === undefined ? send(entry.path, entry.query) : sendWrite(entry.path, entry.body)));
       entry.resolve(reply);
       const free = (): void => {
         open -= 1;
@@ -79,9 +84,15 @@ export const createRequestQueue = (send: (path: string, query: Record<string, st
   };
 
   return {
+    /** Sends a write once. It rejects when no answer came. */
+    post: (path: string, body: string): Promise<Reply> => new Promise((resolve) => {
+      const firstRead = waiting.findIndex((other) => other.body === undefined);
+      waiting.splice(firstRead < 0 ? waiting.length : firstRead, 0, { path, query: {}, body, wanted: () => true, resolve });
+      next();
+    }),
     get: (path: string, query: Record<string, string> = {}): Promise<Reply> => new Promise((resolve) => {
       const entry = { path, query, wanted, resolve };
-      const behind = FIRST.test(path) ? waiting.findIndex((other) => !FIRST.test(other.path)) : -1;
+      const behind = FIRST.test(path) ? waiting.findIndex((other) => other.body === undefined && !FIRST.test(other.path)) : -1;
       if (behind < 0) waiting.push(entry);
       else waiting.splice(behind, 0, entry);
       next();
@@ -89,8 +100,9 @@ export const createRequestQueue = (send: (path: string, query: Record<string, st
     /** The user left the view: what it waits for is not sent. */
     leaveView: (): void => {
       departures += 1;
-      const left = waiting.filter((entry) => entry.path !== EVERY_VIEW);
-      waiting = waiting.filter((entry) => entry.path === EVERY_VIEW);
+      const stays = (entry: Waiting) => entry.body !== undefined || entry.path === EVERY_VIEW;
+      const left = waiting.filter((entry) => !stays(entry));
+      waiting = waiting.filter(stays);
       left.forEach((entry) => entry.resolve(DROPPED));
     },
   };

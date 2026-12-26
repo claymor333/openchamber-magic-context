@@ -21,9 +21,19 @@
   },
   "openchamber": {
     "apiVersion": 1,
-    "engines": { "openchamber": ">=2.10.2" },
+    "engines": { "openchamber": ">=2.11.1" },
     "contributes": {
       "capabilities": ["notify"],
+      "settings": [{
+        "title": "Editing",
+        "fields": [{
+          "id": "allow-editing",
+          "type": "boolean",
+          "label": "Allow editing",
+          "description": "Lets the Magic Context page change and delete Magic Context data and settings. The page asks before each change. Off by default.",
+          "default": false
+        }]
+      }],
       "panel": {
         "id": "magic-context-sidebar",
         "name": "Magic Context",

@@ -1,5 +1,7 @@
 import type { HostClient } from '@openchamber/sdk';
 import type { Locale } from '../command-view.js';
+import type { Drafts } from './drafts.js';
+import type { Editing } from './editing.js';
 import type { Resource } from './resource.js';
 
 export type View = {
@@ -33,6 +35,13 @@ export type Page = {
   render: () => void;
   /** Reads everything that a view shows now. */
   load: (view: View) => Promise<void>;
+  /**
+   * Whether editing is allowed, and the only way to write. A view with editing controls puts
+   * `editing.state` last in its `resources()`, so that the page reads the setting with the view.
+   */
+  editing: Editing;
+  /** Text that the user typed and did not save yet. */
+  drafts: Drafts;
 };
 
 export type ViewFactory = (page: Page) => View;
