@@ -123,8 +123,11 @@ export const createConfigEditing = ({ page, changed, find }: {
       : rule.type === 'model_list' && !stringList(value);
   };
 
-  /** What the file says there stays: the page cannot show it, so it would be lost. */
-  const kept = (field: Field): boolean => !!own(field.path)?.hidden || ownForm(field);
+  /** A value for all models would replace the values that the file now has for single models. */
+  const replacesMap = (field: Field): boolean => !field.map && !!field.rule.map && hasMap(field.rule);
+
+  /** What the file says there stays: the page cannot show it, or it has a map there, so it would be lost. */
+  const kept = (field: Field): boolean => !!own(field.path)?.hidden || ownForm(field) || replacesMap(field);
 
   /** What the file says now, as the control shows it. A list is its JSON text. */
   const current = ({ path, rule, map }: Field): string => {
@@ -293,7 +296,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (!map || path.at(-1) === 'default' || text === '') return false;
     const base = rule.key.split('.');
     const whole = draft(base);
-    if (whole !== undefined) {
+    if (whole !== undefined && !hasMap(rule)) {
       page.drafts.clear(draftKey(base));
       paths().delete(JSON.stringify(base));
       paths().set(JSON.stringify(at), at);
@@ -661,7 +664,8 @@ export const createConfigEditing = ({ page, changed, find }: {
         if ((plain && plain.show !== 'unset') || (rule.map !== 'map' && !list.some((row) => row.key.startsWith(`${rule.key}.`)))) continue;
         if (!list.some((row) => row.key === `${rule.key}.default`)) more(`${rule.key}.default`);
       }
-      const beside = (row: ConfigRow) => row.show === 'unset' && has(`${row.key}.default`)
+      // A field that holds typed text stays, so that the user sees what is not sent.
+      const beside = (row: ConfigRow) => row.show === 'unset' && has(`${row.key}.default`) && draft(row.key.split('.')) === undefined
         && data()!.permitted.some((rule) => rule.key === row.key && !!rule.map);
       // A switch that the user turned shows the settings below it at once.
       return list.filter((row) => !beside(row)).map((row) => {
@@ -696,7 +700,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       // One value for all models: no entry can stand beside it, but it can become the default.
       const base = field.rule.key.split('.');
       const value = own(base);
-      const whole = draft(base) !== undefined || (!!value && (!withDefault(field.rule) || value.hidden));
+      const whole = draft(base) !== undefined && !hasMap(field.rule) || (!!value && (!withDefault(field.rule) || value.hidden));
       return (next && belongs(next.key)) || whole ? null : adder(field.rule);
     },
     tasks: (ui) => open() ? taskTable({
@@ -764,7 +768,7 @@ export const createConfigEditing = ({ page, changed, find }: {
             ...found.dreamer.oldKeysFile ? [fill(words.dreamerOldKeysIn, { file: found.dreamer.oldKeysFile })] : []].join(' ') : null,
           offered ? words.configDefaultAdded : null,
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
-          ...stay.map((path) => fill(words.modelKept, { name: path.join('.') })),
+          ...stay.map((path) => fill(replacesMap(fieldOf(path.join('.'))!) ? words.configMapKept : words.modelKept, { name: path.join('.') })),
           ...list.filter((entry) => entry.bad).map((entry) => fill(words.configRefusedValue, { name: entry.change.path.join('.') })),
           ...found ? overridden().map((name) => fill(words.configProfile, { name, profile: found.profile!.name })) : [],
           ...found ? ignoredThresholds().map((name) => fill(words.configThresholdIgnored, { name })) : [],

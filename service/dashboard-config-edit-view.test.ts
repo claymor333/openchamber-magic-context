@@ -882,6 +882,27 @@ describe('config editing: the values for single models', () => {
     assert.equal(await view.changes(), null);
   });
 
+  test('keep a typed value for all models that the file now has for each model, and say that it is not sent', async () => {
+    for (const { key, all, one } of BOTH_VALUES) {
+      const over = unset();
+      const view = await context(over);
+      await view.type(`config-input:${key}`, all);
+      // A different program writes a map, and the page reads the file again.
+      over.rows.push(row(`${key}.openai/gpt-5.5`, 'value', one));
+      over.values.push(entry(`${key} openai/gpt-5.5`, one));
+      await view.again();
+      await view.go('context');
+      assert.equal(view.input(key)!.value, all, key);
+      assert.equal(box(view).findAll((element) => element === view.input(key)).length, 0, key);
+      assert.match(view.text(), /now has a value for each model here, so this text is not sent/, key);
+      assert.equal(await view.changes(), null, key);
+      assert.equal(view.flag('config-discard', 'aria-disabled'), null, key);
+      await view.press('config-discard');
+      await view.go('context');
+      assert.doesNotMatch(view.text(), /so this text is not sent/, key);
+    }
+  });
+
   test('show what an empty value means, as the dashboard does', async () => {
     const permitted = [...PERMITTED,
       rule('keep_reasoning_tokens', 'number', { min: 0, max: 1_000_000, map: 'value_or_map' }),
