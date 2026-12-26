@@ -233,7 +233,8 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     const asked = generation;
     const token = data()!.token;
     const sure = await confirmDialog({
-      title: t().dreamerRevertTitle, lines: [fill(t().dreamerRevertText, { count: removable() }), t().dreamerRevertKept],
+      title: t().dreamerRevertTitle, lines: [fill(t().dreamerRevertText, { count: removable() }), t().dreamerRevertKept,
+        ...data()!.dreamer.inheritedBlock ? [] : [t().dreamerRevertStops]],
       confirm: t().dreamerRevert, cancel: t().dialogCancel,
     });
     if (!sure || asked !== generation) return;

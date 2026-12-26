@@ -22,7 +22,11 @@ export type WriteResult = { code: 'written' | 'unchanged' | ConfigRefusal };
 
 export type TokenResult = { code: 'ok'; token: string } | { code: ConfigRefusal };
 
-export type WriteRequest = { target: ConfigTarget; token: string; changes: ConfigChange[]; backupDir: string };
+export type WriteRequest = {
+  target: ConfigTarget; token: string; changes: ConfigChange[]; backupDir: string;
+  /** Top-level objects of a project file that stay when a removal empties them. */
+  keep?: readonly string[];
+};
 
 /** For tests: runs after the temporary file is written, before the last comparison. */
 export type WriteHooks = { beforeRename?: () => Promise<void> };
@@ -171,14 +175,15 @@ const decode = (bytes: Buffer): string => {
 };
 
 /** The new text of the file, or null when it already says all of it. */
-const patched = (source: Source, target: ConfigTarget, changes: ConfigChange[]): string | null => {
+const patched = (source: Source, target: ConfigTarget, changes: ConfigChange[], keep: readonly string[]): string | null => {
   const original = source.bytes ? decode(source.bytes) : '{\n}\n';
   const mark = original.startsWith('\uFEFF') ? '\uFEFF' : '';
   const text = original.slice(mark.length);
   const before = parseJsonc(text);
   if (!before) throw new Refusal('unparsable');
-  // Magic Context runs the Dreamer only when this block exists. A project's block adds nothing to the user's, so it can go.
-  const result = patchConfig(text, parseJsonc, changes, target.scope === 'user' ? ['dreamer'] : []);
+  // Magic Context runs the Dreamer only when this block exists. A project's block can go when the user has one,
+  // which only the caller knows.
+  const result = patchConfig(text, parseJsonc, changes, target.scope === 'user' ? ['dreamer'] : keep);
   if ('code' in result) throw new Refusal(result.code);
   if (result.text === text) return null;
   const after = parseJsonc(result.text);
@@ -262,12 +267,12 @@ const removeStale = async (file: string): Promise<void> => {
 };
 
 const replace = async (request: WriteRequest, hooks: WriteHooks): Promise<WriteResult['code']> => {
-  const { target, token, changes, backupDir } = request;
+  const { target, token, changes, backupDir, keep = [] } = request;
   const source = await load(target);
   if (source.token !== token) return 'changed';
   // Nothing to remove from a file that does not exist.
   if (!source.exists && changes.every((change) => 'remove' in change)) return 'unchanged';
-  const text = patched(source, target, changes);
+  const text = patched(source, target, changes, keep);
   if (text === null) return 'unchanged';
   const backup = source.exists ? await backUp(source, target, backupDir) : null;
   const folder = path.dirname(source.real);

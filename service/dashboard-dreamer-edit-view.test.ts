@@ -247,6 +247,19 @@ describe('dreamer editing: the schedules', () => {
     assert.equal(view.focused(), 'dream-save');
   });
 
+  test('says in the Revert dialog when the Dreamer of the project turns off', async () => {
+    const values = [{ path: ['dreamer', 'inject_docs'], value: false, hidden: false }];
+    for (const inheritedBlock of [false, true]) {
+      const view = await open({ values, dreamer: { inheritedBlock } });
+      await view.press('dream-edit');
+      await view.press('dream-revert');
+      const text = (document.body as unknown as FakeElement).text;
+      assert.equal(text.includes('the Dreamer of this project turns off'), !inheritedBlock, String(inheritedBlock));
+      dialog('confirm-no')!.emit('click');
+      await settle();
+    }
+  });
+
   test('Cancel in the Revert dialog sends nothing and keeps the focus on Revert', async () => {
     const view = await edit({ values: [{ path: ['dreamer', 'tasks', 'verify', 'schedule'], value: '', hidden: false }] });
     await view.press('dream-revert');

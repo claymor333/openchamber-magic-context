@@ -91,6 +91,9 @@ const hasBlock = (user: Config, project: Config): boolean => {
   return typeof name === 'string' && !!profiles && Object.hasOwn(profiles, name) && !!record(record(profiles[name])?.dreamer);
 };
 
+/** Whether the Dreamer of a project runs also without the `dreamer` block of its own file. */
+const hasBlockWithout = (user: Config, project: Config): boolean => hasBlock(user, { ...project, dreamer: undefined });
+
 const schedulesOf = (tasks: unknown): Record<string, string> =>
   Object.fromEntries(Object.keys(TASK_DEFAULTS).map((task) => [task, redactSecretText(effectiveSchedule(tasks, task))]));
 
@@ -140,7 +143,7 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
     inherited: directory ? shown('user', user.config) : [],
     dreamer: {
       block: hasBlock(user.config, own),
-      inheritedBlock: directory ? hasBlock(user.config, {}) : false,
+      inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,
       disabled: legacyOff || dreamerOf(both)?.disable === true,
       legacyOff,
       oldKeys: await oldForm(paths, user.config, project?.config ?? null),
@@ -186,7 +189,9 @@ export const saveSettings = async (
     && dreamerOf(own) && Object.hasOwn(dreamerOf(own)!, 'enabled')) {
     changes.push({ path: ['dreamer', 'enabled'], remove: true });
   }
-  return writeConfig({ target, token: input.token, changes, backupDir });
+  // The last removal must not take the only `dreamer` block away: the project's Dreamer would stop.
+  const keep = project && !hasBlockWithout(user.config, project.config) ? ['dreamer'] : [];
+  return writeConfig({ target, token: input.token, changes, backupDir, keep });
 };
 
 /** The config as the writer would leave it, or null when the changes do not fit the file. */

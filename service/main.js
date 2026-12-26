@@ -8589,7 +8589,7 @@ var decode2 = (bytes) => {
     throw new Refusal("unparsable");
   }
 };
-var patched = (source, target, changes) => {
+var patched = (source, target, changes, keep) => {
   const original = source.bytes ? decode2(source.bytes) : `{
 }
 `;
@@ -8598,7 +8598,7 @@ var patched = (source, target, changes) => {
   const before = parseJsonc(text);
   if (!before)
     throw new Refusal("unparsable");
-  const result = patchConfig(text, parseJsonc, changes, target.scope === "user" ? ["dreamer"] : []);
+  const result = patchConfig(text, parseJsonc, changes, target.scope === "user" ? ["dreamer"] : keep);
   if ("code" in result)
     throw new Refusal(result.code);
   if (result.text === text)
@@ -8673,13 +8673,13 @@ var removeStale = async (file) => {
   }
 };
 var replace = async (request, hooks) => {
-  const { target, token, changes, backupDir } = request;
+  const { target, token, changes, backupDir, keep = [] } = request;
   const source = await load(target);
   if (source.token !== token)
     return "changed";
   if (!source.exists && changes.every((change) => ("remove" in change)))
     return "unchanged";
-  const text = patched(source, target, changes);
+  const text = patched(source, target, changes, keep);
   if (text === null)
     return "unchanged";
   const backup = source.exists ? await backUp(source, target, backupDir) : null;
@@ -8965,6 +8965,7 @@ var hasBlock = (user, project) => {
   const profiles = record2(user.profiles);
   return typeof name === "string" && !!profiles && Object.hasOwn(profiles, name) && !!record2(record2(profiles[name])?.dreamer);
 };
+var hasBlockWithout = (user, project) => hasBlock(user, { ...project, dreamer: undefined });
 var schedulesOf = (tasks) => Object.fromEntries(Object.keys(TASK_DEFAULTS).map((task) => [task, redactSecretText(effectiveSchedule(tasks, task))]));
 var permittedIn = (scope) => PERMITTED_KEYS.filter((item) => item.scopes.includes(scope) && item.value.type !== "removal").map(({ key, group, value, map }) => ({
   key,
@@ -9016,7 +9017,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
     inherited: directory ? shown("user", user.config) : [],
     dreamer: {
       block: hasBlock(user.config, own),
-      inheritedBlock: directory ? hasBlock(user.config, {}) : false,
+      inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,
       disabled: legacyOff || dreamerOf(both)?.disable === true,
       legacyOff,
       oldKeys: await oldForm(paths, user.config, project?.config ?? null),
@@ -9053,7 +9054,8 @@ var saveSettings = async (input, { paths, backupDir }) => {
   if (changes.some((change) => named(change) === "dreamer.disable") && !changes.some((change) => named(change) === "dreamer.enabled") && dreamerOf(own) && Object.hasOwn(dreamerOf(own), "enabled")) {
     changes.push({ path: ["dreamer", "enabled"], remove: true });
   }
-  return writeConfig({ target, token: input.token, changes, backupDir });
+  const keep = project && !hasBlockWithout(user.config, project.config) ? ["dreamer"] : [];
+  return writeConfig({ target, token: input.token, changes, backupDir, keep });
 };
 var after = (text, changes) => {
   const result = patchConfig(text, parseJsonc, changes);

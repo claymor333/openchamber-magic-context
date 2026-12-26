@@ -180,6 +180,24 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     assert.deepEqual(data.values.find((entry) => entry.path.join('.') === 'dreamer.tasks.promote-primers.schedule')?.value, '0 3 * * *');
   });
 
+  test('keeps the empty block of a project when no other file has a dreamer block', async () => {
+    const at = await setup('{}', '{\n  "dreamer": {\n    "inject_docs": false\n  }\n}\n');
+    assert.equal((await at.projectSettings()).dreamer.inheritedBlock, false);
+    assert.deepEqual(await at.save('project', [removal('dreamer.inject_docs')]), { done: true });
+    assert.equal(await read(at.projectFile), '{\n  "dreamer": {\n  }\n}\n');
+    const data = await at.projectSettings();
+    assert.deepEqual([data.dreamer.block, data.dreamer.schedules.curate], [true, '0 4 * * 0']);
+  });
+
+  test('drops the empty block of a project when the user file or its profile has one', async () => {
+    for (const user of ['{ "dreamer": {} }', '{ "profile": "p", "profiles": { "p": { "dreamer": {} } } }']) {
+      const at = await setup(user, '{\n  "dreamer": {\n    "inject_docs": false\n  }\n}\n');
+      assert.equal((await at.projectSettings()).dreamer.inheritedBlock, true, user);
+      assert.deepEqual(await at.save('project', [removal('dreamer.inject_docs')]), { done: true });
+      assert.equal(await read(at.projectFile), '{\n}\n', user);
+    }
+  });
+
   test('refuses the removal of a schedule', async () => {
     const at = await setup('{ "dreamer": { "tasks": { "verify": { "schedule": "" } } } }', null);
     const before = await read(at.userFile);
