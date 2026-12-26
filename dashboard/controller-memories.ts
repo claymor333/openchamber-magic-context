@@ -227,6 +227,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     } else if (inside && !at(overlay, held)) rest();
   };
   const open = (memory: MemoryRecord): void => {
+    editing.opening();
     opened = memory;
     replaced = wanted = null;
     page.render();

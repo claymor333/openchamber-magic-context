@@ -52,6 +52,19 @@ describe('the status of one memory', () => {
     assert.deepEqual(view.messages(), []);
   });
 
+  test('keeps no pick for the panel of a different memory', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.pick('memory-pick-status', 'archived');
+    await view.pick('memory-pick-category', 'NAMING');
+    // A card behind the panel is still reached with the keyboard.
+    await open(view, 1);
+    assert.equal(view.byFocus('memory-pick-status')!.value, 'permanent');
+    assert.equal(view.byFocus('memory-pick-category')!.value, 'CONSTRAINTS');
+    assert.equal(view.byFocus('memory-apply-status'), undefined);
+    assert.equal(view.byFocus('memory-apply-category'), undefined);
+  });
+
   test('can be set to archived from the foot of the panel, unless it is', async () => {
     const view = await openEditing();
     await open(view);

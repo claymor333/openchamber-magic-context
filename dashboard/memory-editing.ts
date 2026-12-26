@@ -387,6 +387,10 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         ],
       };
     },
+    /** A panel opens: what was picked in another one is not for it. */
+    opening: (): void => {
+      picked = pickedCategory = null;
+    },
     /** The panel closed, so what was picked in it is given up. A text that is not saved stays. */
     closed: (): void => {
       picked = pickedCategory = editingText = null;
