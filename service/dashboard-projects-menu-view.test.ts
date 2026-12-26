@@ -222,7 +222,7 @@ describe('card menu', () => {
     await press(item(2));
     const text = dialog()!.text;
     assert.match(text, /Add “alpha” to “other”\?/);
-    assert.match(text, /The members of “other” can then see the memories that this project shares in the categories that the workspace shares\./);
+    assert.match(text, /In the categories that the workspace shares, this project and the members of “other” can then see the memories that each of them shares\./);
     assert.doesNotMatch(text, /shares memories with the members|share theirs/);
     assert.match(text, /rebuild their memory block on their next turn: one prompt-cache miss each/);
     assert.match(text, /remove it again in Workspaces/);
@@ -248,6 +248,7 @@ describe('card menu', () => {
     const text = dialog()!.text;
     assert.match(text, /Move “alpha” to “other”\?/);
     assert.match(text, /leaves “team”/);
+    assert.match(text, /In the categories that “other” shares, this project and the members of “other” can then see the memories that each of them shares\./);
     assert.match(text, /rebuild their memory block/);
     assert.match(text, /recovery copy/);
     await dialogAnswer('confirm-no');
