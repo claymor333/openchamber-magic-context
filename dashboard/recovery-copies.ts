@@ -1,11 +1,9 @@
 // The line under the Config view that says that old values are kept, with the button that removes
 // them. It is there only when something is kept, also while editing is off.
-import type { EditingDto } from '../dashboard-editing-shared.js';
 import { confirmDialog } from './confirm.js';
 import { copy } from './copy.js';
 import { append, button, fill, node, replaceKeepingFocus, useStyles } from './dom.js';
 import { writeMessage } from './editing.js';
-import type { Resource } from './resource.js';
 import { editingStyles } from './styles-editing.js';
 import type { Page } from './view.js';
 
@@ -27,19 +25,10 @@ export const createRecoveryCopies = (page: Page) => {
   };
 
   const state = page.editing.state;
-  /** A read that fails here does not mark the view as old: the view itself was read. */
-  const resource: Resource<EditingDto> = {
-    get data() { return state.data; },
-    get readAt() { return state.readAt; },
-    failure: null,
-    loading: false,
-    reload: () => state.reload(),
-    reset: () => state.reset(),
-  };
 
   return {
     element,
-    resource,
+    resource: state,
     render: (): void => {
       const kept = state.data ? state.data.copies : 0;
       const signature = JSON.stringify([page.locale(), kept, message]);

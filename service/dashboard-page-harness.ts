@@ -1,6 +1,8 @@
 // Runs dashboard/main.ts itself on the fake DOM, with a host that a test answers and a clock that it moves.
 import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
+import type { ViewFactory } from '../dashboard/view.js';
+import { viewFactories, viewIcons } from '../dashboard/views.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
 const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
@@ -47,7 +49,8 @@ const defaults = (): Record<string, object> => ({
 
 let pages = 0;
 
-export const openPage = async () => {
+/** `view` adds a test view to the page, which then runs from the source, not from the bundle. */
+export const openPage = async (view?: ViewFactory) => {
   mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
   installFakeDocument();
   const root = new FakeElement('div');
@@ -119,7 +122,15 @@ export const openPage = async () => {
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
   };
   pages += 1;
-  await import(`../dashboard/main.js?page=${pages}`);
+  if (view) {
+    viewFactories.push(view);
+    viewIcons.probe = 'list';
+  }
+  try {
+    await import(`../dashboard/main.${view ? 'ts' : 'js'}?page=${pages}`);
+  } finally {
+    if (view) viewFactories.pop();
+  }
 
   const found = (focusKey: string) => root.find((element) => element.getAttribute('data-focus') === focusKey)!;
   const tabs = () => root.find((element) => element.className === 'mc-tabs')!;

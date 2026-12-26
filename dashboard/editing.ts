@@ -42,7 +42,17 @@ export const createEditing = ({ get, post, onChange }: {
   post: (path: string, body: string) => Promise<{ status: number; body: string }>;
   onChange: () => void;
 }): Editing => {
-  const state = createResource(() => get('/dashboard/editing'), (body) => parseDto(editingSchema, body), onChange);
+  const read = createResource(() => get('/dashboard/editing'), (body) => parseDto(editingSchema, body), onChange);
+  // A view lists this among what it reads. A failed read here must not mark the view as old: the
+  // view itself was read, and without the setting it shows no controls.
+  const state: Resource<EditingDto> = {
+    get data() { return read.data; },
+    get readAt() { return read.readAt; },
+    failure: null,
+    loading: false,
+    reload: () => read.reload(),
+    reset: () => read.reset(),
+  };
   return {
     state,
     allowed: () => state.data?.editing === true,

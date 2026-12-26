@@ -7,7 +7,10 @@ import { copy } from '../dashboard/copy.js';
 import { createDrafts } from '../dashboard/drafts.js';
 import { createEditing, writeMessage } from '../dashboard/editing.js';
 import { createRequestQueue, whileWanted, type Reply } from '../dashboard/request-queue.js';
+import { createResource } from '../dashboard/resource.js';
+import type { ViewFactory } from '../dashboard/view.js';
 import { WRITE_CODES } from '../dashboard-editing-shared.js';
+import { openPage } from './dashboard-page-harness.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -237,5 +240,27 @@ describe('unsaved text', () => {
     drafts.clear('note:2');
     assert.deepEqual(reports, [true, false]);
     assert.equal(drafts.get('note:2'), undefined);
+  });
+});
+
+describe('a view with editing controls whose read of the editing state fails', () => {
+  test('is shown as read, without a warning, and has no controls', async () => {
+    let shown: boolean | null = null;
+    const probe: ViewFactory = (page) => {
+      const own = createResource(() => page.get('/dashboard/logs'), (body) => JSON.parse(body) as { state: 'ready' }, () => page.render());
+      const element = document.createElement('div');
+      return {
+        id: 'probe', label: () => 'Probe', element, refreshMs: null,
+        resources: () => [own, page.editing.state],
+        render: () => { shown = page.editing.allowed(); },
+      };
+    };
+    const page = await openPage(probe);
+    page.failing.add('/dashboard/editing');
+    await page.start();
+    await page.open('probe');
+    assert.match(page.notice(), /^Read at /);
+    assert.equal(shown, false);
+    mock.timers.reset();
   });
 });
