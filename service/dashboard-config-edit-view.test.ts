@@ -170,10 +170,11 @@ describe('config editing: while the settings are not read', () => {
   type Opened = Awaited<ReturnType<typeof open>>;
   /** Everything that the file's part of the page says, also in the sections that are not on screen. */
   const said = (view: Opened) => view.byClass('config-editor')[0]!.findAll(() => true).map((element) => element.textContent).filter(Boolean);
-  const readingOnly = (view: Opened) => {
+  /** `unsaved` says that the page still holds typed text, which only Discard can take away. */
+  const readingOnly = (view: Opened, unsaved = false) => {
     assert.equal(view.byClass('config-editing').length, 0);
     assert.equal(view.byFocus('config-save'), undefined);
-    assert.equal(view.byFocus('config-discard'), undefined);
+    assert.equal(!!view.byFocus('config-discard'), unsaved);
     assert.equal(view.byClass('config-overrides').length, 0);
     assert.equal(view.root().find((element) => element.tagName === 'input'), undefined);
   };
@@ -307,7 +308,7 @@ describe('config editing: while the settings are not read', () => {
     view.writing.reply = { status: 409, body: '{"error":"link_refused"}' };
     over.blocked = 'link_refused';
     await view.press('config-save');
-    readingOnly(view);
+    readingOnly(view, true);
     assert.match(view.text(), /cannot be changed safely/);
     assert.ok(view.byClass('config-form-status')[0]?.textContent);
   });
@@ -1544,5 +1545,25 @@ describe('config editing: the add form of the values for single models', () => {
     assert.equal(await view.changes(), null);
     await view.type('config-add-model:cache_ttl', 'defaults/one');
     assert.equal(view.flag('config-add:cache_ttl', 'aria-disabled'), null);
+  });
+});
+
+describe('config editing: unsaved text of a file that cannot be changed any more', () => {
+  test('can be given up', async () => {
+    const over: Over = {};
+    const view = await open(over);
+    await view.type('config-input:toast_duration_ms', '6000');
+    over.blocked = 'link_refused';
+    await view.again();
+    assert.equal(view.unsaved(), true);
+    await view.press('config-discard');
+    assert.equal(view.unsaved(), false);
+    assert.equal(view.byFocus('config-discard'), undefined);
+    assert.match(view.text(), /cannot be changed safely/);
+  });
+
+  test('has no Discard when there is none', async () => {
+    const view = await open({ blocked: 'link_refused' });
+    assert.equal(view.byFocus('config-discard'), undefined);
   });
 });
