@@ -105,6 +105,7 @@ const en = {
   memoryBulkDeleteText: 'This page cannot undo the delete. A recovery copy of each memory is kept in the data folder of the service.',
   memoryBulkDeleteDrafts: 'Text that you typed for these memories and did not save is given up.',
   memoryBulkDeleteCount: 'Delete {count}',
+  memorySessionsMany: 'A session that has more than 40 of them in its memory block then rebuilds that block.',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -214,6 +215,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Esta página no puede deshacer la eliminación. Se guarda una copia de recuperación de cada memoria en la carpeta de datos del servicio.',
     memoryBulkDeleteDrafts: 'Se descarta el texto que escribiste para estas memorias y no guardaste.',
     memoryBulkDeleteCount: 'Eliminar {count}',
+    memorySessionsMany: 'Una sesión que tenga más de 40 de ellas en su bloque de memoria reconstruye entonces ese bloque.',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -319,6 +321,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Cette page ne peut pas annuler la suppression. Une copie de récupération de chaque souvenir est conservée dans le dossier de données du service.',
     memoryBulkDeleteDrafts: 'Le texte saisi pour ces souvenirs et non enregistré est abandonné.',
     memoryBulkDeleteCount: 'Supprimer {count}',
+    memorySessionsMany: 'Une session qui en a plus de 40 dans son bloc mémoire reconstruit alors ce bloc.',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -424,6 +427,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Diese Seite kann das Löschen nicht rückgängig machen. Von jeder Erinnerung bleibt eine Wiederherstellungskopie im Datenordner des Dienstes.',
     memoryBulkDeleteDrafts: 'Nicht gespeicherter Text, den du für diese Erinnerungen getippt hast, wird verworfen.',
     memoryBulkDeleteCount: '{count} löschen',
+    memorySessionsMany: 'Eine Sitzung mit mehr als 40 davon in ihrem Erinnerungsblock baut diesen Block dann neu auf.',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -529,6 +533,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'このページでは削除を取り消せません。各メモリの復旧用コピーがサービスのデータフォルダーに保存されます。',
     memoryBulkDeleteDrafts: 'これらのメモリに入力して未保存のテキストは破棄されます。',
     memoryBulkDeleteCount: '{count} 件を削除',
+    memorySessionsMany: 'メモリブロックにそのうち 40 件超を持つセッションは、その時点でブロックを再構築します。',
   },
   ko: {
     tabMemories: '메모리',
@@ -634,6 +639,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: '이 페이지에서는 삭제를 되돌릴 수 없습니다. 각 메모리의 복구 사본이 서비스의 데이터 폴더에 보관됩니다.',
     memoryBulkDeleteDrafts: '이 메모리에 입력하고 저장하지 않은 텍스트는 버려집니다.',
     memoryBulkDeleteCount: '{count}개 삭제',
+    memorySessionsMany: '메모리 블록에 그중 40개가 넘게 있는 세션은 그때 블록을 다시 만듭니다.',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -739,6 +745,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Na tej stronie nie można cofnąć usunięcia. Kopia zapasowa każdego wspomnienia zostaje w folderze danych usługi.',
     memoryBulkDeleteDrafts: 'Tekst wpisany dla tych wspomnień i niezapisany zostanie porzucony.',
     memoryBulkDeleteCount: 'Usuń {count}',
+    memorySessionsMany: 'Sesja, która ma w bloku pamięci więcej niż 40 z nich, buduje wtedy ten blok od nowa.',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -844,6 +851,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Esta página não pode desfazer a exclusão. Uma cópia de recuperação de cada memória é guardada na pasta de dados do serviço.',
     memoryBulkDeleteDrafts: 'O texto que você digitou para estas memórias e não salvou será descartado.',
     memoryBulkDeleteCount: 'Excluir {count}',
+    memorySessionsMany: 'Uma sessão com mais de 40 delas no bloco de memória reconstrói esse bloco nesse momento.',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -949,6 +957,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Bu sayfa silmeyi geri alamaz. Her anının kurtarma kopyası hizmetin veri klasöründe saklanır.',
     memoryBulkDeleteDrafts: 'Bu anılar için yazıp kaydetmediğiniz metin atılır.',
     memoryBulkDeleteCount: '{count} anıyı sil',
+    memorySessionsMany: 'Bellek bloğunda bunlardan 40’tan fazlası olan oturum o sırada bloğu yeniden oluşturur.',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -1054,6 +1063,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: 'Ця сторінка не може скасувати видалення. Копія кожного спогаду для відновлення зберігається в теці даних служби.',
     memoryBulkDeleteDrafts: 'Незбережений текст, який ви ввели для цих спогадів, буде відкинуто.',
     memoryBulkDeleteCount: 'Видалити {count}',
+    memorySessionsMany: 'Сеанс, у блоці пам’яті якого понад 40 із них, тоді перебудовує цей блок.',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -1159,6 +1169,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: '此页面无法撤销删除。每条记忆的恢复副本保存在服务的数据文件夹中。',
     memoryBulkDeleteDrafts: '为这些记忆输入但未保存的文字将被丢弃。',
     memoryBulkDeleteCount: '删除 {count} 条',
+    memorySessionsMany: '记忆块中包含其中超过 40 条的会话，届时会重建该记忆块。',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1264,5 +1275,6 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryBulkDeleteText: '此頁面無法復原刪除。每則記憶的復原副本保存在服務的資料夾中。',
     memoryBulkDeleteDrafts: '為這些記憶輸入但未儲存的文字將被捨棄。',
     memoryBulkDeleteCount: '刪除 {count} 則',
+    memorySessionsMany: '記憶區塊中包含其中超過 40 則的工作階段，屆時會重建該區塊。',
   },
 };

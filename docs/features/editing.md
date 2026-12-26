@@ -162,7 +162,11 @@ The message that says why a write was not made stands beside the control that se
 
 **Delete** in the bar over the list opens a dialog with the number of selected memories, and the number for each project when they are of more than one. It says that the page cannot undo the delete and that a recovery copy is kept, and, when one of them has text that was typed and not saved, that the text is given up. The focus starts on **Cancel**, and the button that deletes has the number. The delete uses the memories and versions that the page showed when the button was pressed. A refusal keeps the selection and says why under the bar.
 
-The write `memory-bulk-delete` takes up to 200 memories, each with its version, and deletes them in one transaction: all of them, or none when one changed, is gone, or is managed. Each is deleted as one alone is, with its own `delete` log entry. One recovery copy holds all their rows and file links. Unlike the delete of one, and unlike the dashboard, it also raises the memory epoch, once for each project that loses a memory that was not archived and for each project of its workspace, so running sessions rebuild their memory block.
+The write `memory-bulk-delete` takes up to 200 memories, each with its version, and deletes them in one transaction: all of them, or none when one changed, is gone, or is managed. Each is deleted as one alone is, with its own `delete` log entry, and as with one and with the dashboard no memory epoch changes. One recovery copy holds all their rows and file links.
+
+A running session takes in the log entries the next time it renews its prompt cache. When it then has more than 40 changes to take in, Magic Context 0.49.167 builds its memory block again; the dialog says so when more than 40 memories that are not archived are selected.
+
+The write runs on the service's main thread. 200 memories of 500 characters stop it for 0.1–0.2 s, of 100,000 characters for about 3 s (synthetic store). Live memory texts were at most 1,434 characters, and a write thread would change the shared write gate, which is more risk than this delay.
 
 ### Putting a deleted memory back by hand
 

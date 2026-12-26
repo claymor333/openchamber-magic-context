@@ -8218,25 +8218,16 @@ var remove2 = {
   apply: (database, input, { now }) => erase(database, rowOf(database, input.id), now)
 };
 var bulkDeleteBody = strictObject({ entries });
-var deletePlan = (database, { entries: named }) => {
-  const rows = rowsOf3(database, named);
-  return { rows, epochs: sharing(database, rows.filter((row) => row.status !== "archived")) };
-};
 var removeSeveral = {
   body: bulkDeleteBody,
   tables: DELETE_TABLES,
   entries: (database, input) => sent2(database, input.entries),
-  touches: (database, input) => {
-    const { rows, epochs } = deletePlan(database, input);
-    return { projects: [...rows.map(storedOf), ...epochs] };
-  },
+  touches: (database, input) => ({ projects: rowsOf3(database, input.entries).map(storedOf) }),
   text: () => [],
-  recovery: (database, input) => keptOf(database, deletePlan(database, input).rows),
+  recovery: (database, input) => keptOf(database, rowsOf3(database, input.entries)),
   apply: (database, input, { now }) => {
-    const { rows, epochs } = deletePlan(database, input);
-    for (const row of rows)
+    for (const row of rowsOf3(database, input.entries))
       erase(database, row, now);
-    bumpEpochs(database, epochs, now);
   }
 };
 var memoryWrites = {

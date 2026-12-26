@@ -200,31 +200,17 @@ const remove: DataWrite<z.infer<typeof deleteBody>> = {
 
 const bulkDeleteBody = z.strictObject({ entries });
 
-/** What the deletion of several memories touches: they, and the blocks that hold those not archived. */
-const deletePlan = (database: WriteDatabase, { entries: named }: z.infer<typeof bulkDeleteBody>) => {
-  const rows = rowsOf(database, named);
-  return { rows, epochs: sharing(database, rows.filter((row) => row.status !== 'archived')) };
-};
-
-/**
- * Several selected memories as one action. Each is deleted as one alone is. The blocks that lose a
- * memory are then built again, once, instead of running sessions taking up to 200 small changes.
- */
+/** Several selected memories as one action. Each is deleted as one alone is, and no epoch changes. */
 const removeSeveral: DataWrite<z.infer<typeof bulkDeleteBody>> = {
   body: bulkDeleteBody,
   tables: DELETE_TABLES,
   entries: (database, input) => sent(database, input.entries),
-  touches: (database, input) => {
-    const { rows, epochs } = deletePlan(database, input);
-    return { projects: [...rows.map(storedOf), ...epochs] };
-  },
+  touches: (database, input) => ({ projects: rowsOf(database, input.entries).map(storedOf) }),
   text: () => [],
-  recovery: (database, input) => keptOf(database, deletePlan(database, input).rows),
+  recovery: (database, input) => keptOf(database, rowsOf(database, input.entries)),
   apply: (database, input, { now }) => {
-    // Planned before the first row is gone.
-    const { rows, epochs } = deletePlan(database, input);
-    for (const row of rows) erase(database, row, now);
-    bumpEpochs(database, epochs, now);
+    // All are read before the first one is gone.
+    for (const row of rowsOf(database, input.entries)) erase(database, row, now);
   },
 };
 

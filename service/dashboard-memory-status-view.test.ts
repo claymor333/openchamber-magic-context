@@ -269,7 +269,8 @@ describe('the status of selected memories', () => {
     }
   });
 
-  const effect = 'This page cannot undo the delete. A recovery copy of each memory is kept in the data folder of the service.';
+  const small = 'Running sessions get a small update on their next turn.';
+const effect = 'This page cannot undo the delete. A recovery copy of each memory is kept in the data folder of the service.';
   const rebuild = 'Running sessions of this project and its workspace rebuild their memory block on the next turn (one prompt cache miss).';
 
   test('deletes them after a dialog with the number, which starts on Cancel', async () => {
@@ -277,7 +278,7 @@ describe('the status of selected memories', () => {
     await pickTwo(view);
     assert.match(view.byFocus('memory-bulk-delete')!.className, /\bdanger\b/);
     await view.press('memory-bulk-delete');
-    assert.deepEqual(view.asks(), ['Delete selected memories: 2', effect, rebuild]);
+    assert.deepEqual(view.asks(), ['Delete selected memories: 2', effect, small]);
     assert.equal(view.dialog()!.find((element) => element.getAttribute('data-focus') === 'confirm-yes')!.textContent, 'Delete 2');
     assert.equal((globalThis.document as unknown as { activeElement: { textContent: string } }).activeElement.textContent, 'Cancel');
     await view.cancel();
@@ -302,15 +303,26 @@ describe('the status of selected memories', () => {
       memory(1, { sourceName: 'web' }), memory(4, { project: 'git:def5678' })] });
     await view.check('memory-select-category:CONSTRAINTS');
     await view.click('memory-bulk-delete');
-    assert.deepEqual(view.asks(), ['Delete selected memories: 4', 'api: 1', 'web: 2', 'git:def5678: 1', effect, rebuild]);
+    assert.deepEqual(view.asks(), ['Delete selected memories: 4', 'api: 1', 'web: 2', 'git:def5678: 1', effect, small]);
   });
 
-  test('says that only a small update follows when all of them were archived', async () => {
+  test('says that a session with more than 40 of them rebuilds its block, counting no archived one', async () => {
+    const many = (active: number) => Array.from({ length: 42 }, (_, at) => memory(at + 1, at < active ? {} : { status: 'archived' }));
+    for (const [active, more] of [[40, []], [41, ['A session that has more than 40 of them in its memory block then rebuilds that block.']]] as const) {
+      const view = await openEditing({ memories: many(active) });
+      await view.pick('memory-status', 'any');
+      await view.check('memory-select-category:CONSTRAINTS');
+      await view.click('memory-bulk-delete');
+      assert.deepEqual(view.asks(), ['Delete selected memories: 42', effect, small, ...more]);
+    }
+  });
+
+  test('says the same when all of them were archived', async () => {
     const view = await openEditing({ memories: [memory(2, { status: 'archived' }), memory(1, { status: 'archived' })] });
     await view.pick('memory-status', 'any');
     await view.check('memory-select-category:CONSTRAINTS');
     await view.click('memory-bulk-delete');
-    assert.deepEqual(view.asks(), ['Delete selected memories: 2', effect, 'Running sessions get a small update on their next turn.']);
+    assert.deepEqual(view.asks(), ['Delete selected memories: 2', effect, small]);
   });
 
   test('keeps every memory on screen and selected when the delete is refused, and says why', async () => {

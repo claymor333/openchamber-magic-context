@@ -521,22 +521,15 @@ describe('several deleted memories', () => {
     assert.deepEqual(store.log(), [[PROJECT, 'delete', first, null, 'CONSTRAINTS', null], [RAW_IDENTITY, 'delete', second, null, 'NAMING', null]]);
   });
 
-  test('change the epoch once for each project of the workspace, however many memories it loses', async () => {
+  test('change no epoch, as the delete of one, also in a workspace', async () => {
     const store = await createMemoryStore();
-    const own = [store.memory(), store.memory(), store.memory({ project_path: 'git:def5678' })];
-    const alone = store.memory({ project_path: 'git:fff9999', status: 'permanent' });
+    const ids = [store.memory(), store.memory(), store.memory({ project_path: 'git:def5678' }),
+      store.memory({ project_path: 'git:fff9999', status: 'permanent' }), store.memory({ status: 'archived' })];
     store.workspace([PROJECT, 'git:def5678', 'git:eee8888']);
-    const service = await startMemoryService(store);
-    assert.deepEqual(await removeAll(service, ...own, alone), done);
-    assert.deepEqual(store.epochs(), { [PROJECT]: 1, 'git:def5678': 1, 'git:eee8888': 1, 'git:fff9999': 1 });
-  });
-
-  test('change no epoch when all of them were archived', async () => {
-    const store = await createMemoryStore();
-    const ids = [store.memory({ status: 'archived' }), store.memory({ status: 'archived' })];
     const service = await startMemoryService(store);
     assert.deepEqual(await removeAll(service, ...ids), done);
     assert.deepEqual(store.epochs(), {});
+    assert.equal(store.log().length, ids.length);
   });
 
   test('are kept whole, with their file links, in one recovery copy', async () => {

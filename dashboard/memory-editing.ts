@@ -188,8 +188,10 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         ...projects.size > 1 ? [...projects].map(([name, of]) => `${name}: ${of}`) : [],
         t.memoryBulkDeleteText,
         ...memories.some((memory) => unsaved.has(memory.id)) ? [t.memoryBulkDeleteDrafts] : [],
-        // Only a memory that was not archived is in a block that has to be built again.
-        memories.some((memory) => memory.status !== 'archived') ? t.memorySessionsRebuild : t.memorySessionsSmall,
+        t.memorySessionsSmall,
+        // Magic Context builds a session's memory block again when it has more than 40 changes to
+        // take in. An archived memory was taken out of the blocks when it was archived.
+        ...memories.filter((memory) => memory.status !== 'archived').length > 40 ? [t.memorySessionsMany] : [],
       ],
       confirm: fill(t.memoryBulkDeleteCount, { count }),
       cancel: t.dialogCancel,
