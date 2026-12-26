@@ -41,14 +41,24 @@ describe('dashboard config rows with editing on', () => {
     assert.match(narrow, /\.mc-config \.config-editing \.config-field \{ grid-template-columns: minmax\(0, 1fr\); \}/);
     assert.match(narrow, /grid-column: 1; grid-row: auto;/);
     assert.match(narrow, /width: 100%; justify-self: stretch;/);
+    // The control comes after the name and the description, although the page has it between them.
+    assert.match(narrow, /\.config-field > \.config-control \{ order: 1; \}/);
   });
 
   test('stack the task table on a narrow panel, so that nothing is cut', () => {
-    const narrow = container(configEditStyles, 'max-width: 560px');
+    // Beside the menu of OpenChamber the panel is 520 px wide on a 1280 px screen: the table stays there.
+    assert.doesNotMatch(configEditStyles, /max-width: 560px/);
+    const narrow = container(configEditStyles, 'max-width: 440px');
     assert.match(narrow, /\.config-task-table :is\(tbody, tr, td\) \{ display: block; \}/);
     assert.match(narrow, /\.config-task-table thead \{ display: none; \}/);
     assert.match(rule(configEditStyles, '.mc-config .config-editing .config-task-table'), /width: 100%;/);
     assert.match(configEditStyles, /\.config-task-table tr\[hidden\] \{ display: none; \}/);
+  });
+
+  test('keep a switch that cannot be changed beside its word, and a list in a task detail at its own height', () => {
+    assert.match(configEditStyles, /\.config-field > \.config-switched:has\(> \.toggle-slider\) \{ flex-direction: row; gap: 8px; \}/);
+    // `flex-basis` of a field would be its height in the column of the detail.
+    assert.match(rule(configEditStyles, '.mc-config .config-editing .config-task-param > .config-edit'), /flex: none;/);
   });
 
   test('change nothing of the page with editing off', () => {

@@ -27,6 +27,7 @@ export const configEditStyles = `
 .mc-config .config-editing .config-agent-card { min-width: 0; padding: 4px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); }
 .mc-config .config-editing .config-agent-card h3 { margin: 0; padding-top: 12px; font-size: 12px; }
 .mc-config .config-editing .config-switched { flex-direction: column; align-items: flex-start; gap: 0; }
+.mc-config .config-editing .config-field > .config-switched:has(> .toggle-slider) { flex-direction: row; gap: 8px; }
 .mc-config .config-editing .config-switched > .config-inherited { padding-left: 40px; font-size: 10px; color: var(--text-secondary); }
 .mc-config .config-editing .config-edit { font-family: var(--mono-font); }
 .mc-config .config-editing .config-edit::placeholder { font-size: 11px; color: var(--text-secondary); }
@@ -48,15 +49,9 @@ export const configEditStyles = `
 .mc-config .config-editing .config-task-table .config-task-detail > td { padding: 12px 16px; background: var(--bg-panel); }
 .mc-config .config-editing .config-task-edit-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .mc-config .config-editing .config-task-param { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mc-config .config-editing .config-task-param > .config-edit { flex: none; }
 .mc-config .config-editing .config-task-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mc-config .config-editing .config-inherited.invalid { color: var(--red); }
-@container config-section (max-width: 560px) {
-  .mc-config .config-editing .config-task-table thead { display: none; }
-  .mc-config .config-editing .config-task-table :is(tbody, tr, td) { display: block; }
-  .mc-config .config-editing .config-task-table td { border-bottom: 0; padding: 4px 0; }
-  .mc-config .config-editing .config-task-table .config-task-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
-  .mc-config .config-editing .config-task-table .config-task-detail > td { padding: 12px; }
-}
 @container config-section (min-width: 640px) {
   .mc-config .config-editing .config-field { grid-template-columns: minmax(0, 1fr) minmax(320px, 1.3fr); }
 }
@@ -64,5 +59,11 @@ export const configEditStyles = `
   .mc-config .config-editing .config-field { grid-template-columns: minmax(0, 1fr); }
   .mc-config .config-editing .config-field > :is(.config-field-header, .config-field-desc, details.config-help, .config-control) { grid-column: 1; grid-row: auto; }
   .mc-config .config-editing .config-field > :is(.config-switched, .config-numeric) { width: 100%; justify-self: stretch; }
+  .mc-config .config-editing .config-field > .config-control { order: 1; }
+  .mc-config .config-editing .config-task-table thead { display: none; }
+  .mc-config .config-editing .config-task-table :is(tbody, tr, td) { display: block; }
+  .mc-config .config-editing .config-task-table td { border-bottom: 0; padding: 4px 0; }
+  .mc-config .config-editing .config-task-table .config-task-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .mc-config .config-editing .config-task-table .config-task-detail > td { padding: 12px; }
 }
 `;
