@@ -144,6 +144,7 @@ The row keeps its stored project path. The log and the epochs use the project's 
 - The old row and its file links are kept in a recovery copy.
 - A text that is not saved stays while the page is open, also after the tab is left. It is saved only against the text that the edit began with, so a change of the text by another is not overwritten: the message then says to copy what was typed, press **Cancel**, and edit again. A change of the category or the status, also by the user, does not end the edit. When a search, a filter, or a closed category leaves its card out, the text stands over the list with **Save** and **Cancel**.
 - While a save runs, the box is read-only and **Cancel** does nothing, so nothing that is typed is lost with the answer.
+- One write runs at a time. A different action that is confirmed while it runs is not sent, and the page says that the service is busy.
 
 The category is one of the five of Magic Context. After a pick, **Apply** saves it. The memory block of the project and its workspace is built again; the log gets no entry and no copy is kept.
 

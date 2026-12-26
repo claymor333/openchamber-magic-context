@@ -64,6 +64,36 @@ describe('text typed around a save', () => {
   });
 });
 
+describe('a confirmed action while a different write runs', () => {
+  const busy = /The service is busy\. Nothing was changed\. Try again\./;
+
+  test('is not sent, and says so', async () => {
+    const view = await openEditing();
+    await open(view);
+    await type(view, 'Sent text');
+    const answer = holdWrite(view);
+    await view.press('memory-save');
+    view.sent();
+    await view.press('memory-delete');
+    await view.confirm();
+    assert.deepEqual(view.sent(), []);
+    assert.match(view.messages().join(), busy);
+    await answer();
+    assert.match(view.messages().join(), busy, 'it stays after the other one is done');
+  });
+
+  test('says nothing for the same action sent again', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.pick('memory-pick-status', 'permanent');
+    const answer = holdWrite(view);
+    for (let click = 0; click < 4; click += 1) await view.press('memory-apply-status');
+    assert.equal(view.sent().length, 1);
+    assert.deepEqual(view.messages(), []);
+    await answer();
+  });
+});
+
 describe('after the user left', () => {
   for (const [way, key] of [['the tab', 'project-tab:sessions'], ['the project', 'project-back']] as const) {
     test(`${way}, no stored text is on the page, also with an editor that was open without a change`, async () => {

@@ -111,16 +111,25 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
    * the control that sent it, beside which the reason is shown.
    */
   let failed: { id: number | null; at: From; result: WriteResult } | null = null;
-  let sending = false;
+  /** The write that runs, as its name and what it sends. */
+  let sending: string | null = null;
 
   /** `id` and `version` are those of the panel that sends it; `then` runs when it is done. */
   const write = async (name: string, body: object, id: number | null, at: From, then: () => void): Promise<void> => {
-    if (sending) return;
-    sending = true;
+    const request = JSON.stringify([name, body]);
+    if (sending !== null) {
+      // The same action once more is that action. A different one was confirmed and is dropped.
+      if (sending !== request) {
+        failed = { id, at, result: { kind: 'refused', code: 'service-busy' } };
+        page.render();
+      }
+      return;
+    }
+    sending = request;
     failed = null;
     page.render();
     const result = await page.editing.write(name, body);
-    sending = false;
+    sending = null;
     if (result.kind !== 'done') failed = { id, at, result };
     else then();
     // Also after a refusal: what is on screen is older than what made the service refuse.
@@ -215,11 +224,11 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     box.setAttribute('aria-label', suffix ? fill(t.memoryUnsaved, { id }) : t.memoryEditContent);
     box.value = draftOf(id)?.text ?? memory!.content;
     // What is typed while the save runs would be lost with its answer.
-    box.readOnly = sending;
+    box.readOnly = sending !== null;
     /** Nothing to save: the text is empty, or the stored one but for the space around it. */
     const off = (): boolean => {
       const typed = draftOf(id);
-      return sending || !typed?.text.trim() || typed.text.trim() === typed.was.trim();
+      return sending !== null || !typed?.text.trim() || typed.text.trim() === typed.was.trim();
     };
     const save = button('btn sm primary', t.memorySave, `memory-save${suffix}`, () => {
       const typed = draftOf(id);
@@ -242,14 +251,14 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
       save.setAttribute('aria-disabled', String(off()));
     });
     const cancel = button('btn sm', t.dialogCancel, `memory-edit-cancel${suffix}`, () => {
-      if (sending) return;
+      if (sending !== null) return;
       dropDraft(id);
       if (editingText === id) editingText = null;
       failed = null;
       if (memory) focus('memory-edit');
       else page.render();
     });
-    cancel.setAttribute('aria-disabled', String(sending));
+    cancel.setAttribute('aria-disabled', String(sending !== null));
     return { box, below: [append(node('div', 'mcp-edit'), save, cancel), node('p', 'mcp-edit-note', `${t.memorySaveNote} ${t.memorySessionsSmall}`)] };
   };
 
@@ -311,7 +320,7 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         count.append(button('bulk-action-link', fill(t.memorySelectVisible, { count: ids.length }), 'memory-select-visible', () => selecting.toggleAll(ids)));
       }
       const action = (text: string, focusKey: string, status: Status): HTMLElement => {
-        const off = !settled || tooMany || sending;
+        const off = !settled || tooMany || sending !== null;
         const element = button('btn sm', text, focusKey, () => { if (!off) void bulk(status, memories); });
         element.setAttribute('aria-disabled', String(off));
         return element;
@@ -332,7 +341,7 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     /** Why a write was not made, for the panel of memory `id`, or for the list when `id` is null. */
     message: reason,
     /** What the panel has to be drawn again for. */
-    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending, dropped],
+    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending !== null, dropped],
     /**
      * Text that was typed and not saved, for each memory with no card among the `visible` ones, so that
      * a filter or a closed category does not hide it. `open` is the memory of the panel.
