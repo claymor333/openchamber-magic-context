@@ -243,6 +243,31 @@ describe('unsaved text', () => {
   });
 });
 
+describe('a write that is too long for OpenChamber to carry', () => {
+  const send = async (content: string) => {
+    const sent: string[] = [];
+    const made = createEditing({
+      get: async () => ({ status: 200, body: '{}' }),
+      post: async (_path, body) => { sent.push(body); return { status: 200, body: '{"done":true}' }; },
+      onChange: () => undefined,
+    });
+    return { result: await made.write('entry-edit', { content }), sent: sent.length };
+  };
+
+  test('is not sent: the request as it travels is counted in bytes', async () => {
+    // Three bytes for each character: more than the service takes, in half the characters.
+    assert.deepEqual(await send('\u8a18'.repeat(30_000)), { result: { kind: 'refused', code: 'too-large' }, sent: 0 });
+    // Each backslash travels as four.
+    assert.deepEqual(await send('\\'.repeat(25_000)), { result: { kind: 'refused', code: 'too-large' }, sent: 0 });
+  });
+
+  test('is sent when every limit holds', async () => {
+    for (const content of ['a'.repeat(63_900), '\u8a18'.repeat(21_000), '\\'.repeat(19_000)]) {
+      assert.deepEqual(await send(content), { result: { kind: 'done' }, sent: 1 });
+    }
+  });
+});
+
 describe('a view with editing controls whose read of the editing state fails', () => {
   test('is shown as read, without a warning, and has no controls', async () => {
     let shown: boolean | null = null;

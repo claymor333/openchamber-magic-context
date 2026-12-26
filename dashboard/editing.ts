@@ -24,6 +24,18 @@ export type Editing = {
 /** Statuses that say that the write did not run. */
 const NOT_SENT = [401, 404];
 
+/**
+ * What OpenChamber and the service carry: the SDK takes so many characters, OpenChamber 80 KB for
+ * the request that holds the body as a JSON string, and the service 64 KiB for the body itself.
+ */
+const MAX_REQUEST_BYTES = 80 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
+const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
+const fits = (path: string, body: string): boolean => body.length <= GUEST_REQUEST_BODY_MAX
+  && bytesOf(body) <= MAX_BODY_BYTES
+  // OpenChamber adds the id of the viewer, of 128 characters at most.
+  && bytesOf(JSON.stringify({ method: 'POST', path, body, viewerId: 'x'.repeat(128) })) <= MAX_REQUEST_BYTES;
+
 const resultOf = ({ status, body }: { status: number; body: string }): WriteResult => {
   let answer: { done?: unknown; error?: unknown } = {};
   try {
@@ -59,11 +71,12 @@ export const createEditing = ({ get, post, onChange }: {
     allowed: () => state.data?.editing === true,
     write: async (name, body) => {
       const text = JSON.stringify(body);
-      // OpenChamber sends no longer body.
-      if (text.length > GUEST_REQUEST_BODY_MAX) return { kind: 'refused', code: 'too-large' };
+      const path = `/dashboard/write/${name}`;
+      // A longer request would not arrive, and its answer would not say why.
+      if (!fits(path, text)) return { kind: 'refused', code: 'too-large' };
       let result: WriteResult;
       try {
-        result = resultOf(await post(`/dashboard/write/${name}`, text));
+        result = resultOf(await post(path, text));
       } catch {
         result = { kind: 'unknown' };
       }
