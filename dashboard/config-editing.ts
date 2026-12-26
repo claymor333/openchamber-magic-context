@@ -197,7 +197,8 @@ export const createConfigEditing = ({ page, changed, find }: {
     const field = fieldOf(path.join('.'));
     if (text === undefined || !field || kept(field)) return [];
     const set = own(path) !== undefined;
-    const one = (change: Change): Planned[] => [{ change, from: [{ key, text }], bad: invalid(field.rule, text) }];
+    // A removal has no value to check.
+    const one = (change: Change): Planned[] => [{ change, from: [{ key, text }], bad: text !== REMOVE && invalid(field.rule, text) }];
     if (text === REMOVE) return set ? one({ path, remove: true }) : [];
     if (text === current(field)) return [];
     if (field.rule.type === 'boolean') return one({ path, value: text === 'true' });

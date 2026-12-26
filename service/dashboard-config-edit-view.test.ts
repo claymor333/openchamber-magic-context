@@ -420,6 +420,19 @@ describe('config editing: what the user is told and shown', () => {
     assert.doesNotMatch(user.text(), /ignores this value/);
   });
 
+  test('sends the removal of the value of one model also for a number setting', async () => {
+    const PERCENT = 'execute_threshold_percentage';
+    const rules = [...PERMITTED, rule(PERCENT, 'number', { min: 20, max: 90, map: 'value_or_map_with_default', fallback: 65 })];
+    const view = await open({
+      permitted: rules, values: [entry(`${PERCENT} default`, 70), entry(`${PERCENT} a/b`, 75)],
+      rows: [row(`${PERCENT}.default`, 'value', '70'), row(`${PERCENT}.a/b`, 'value', '75')],
+    });
+    await view.go('context');
+    await view.press(`config-remove:${PERCENT}.a/b`);
+    assert.equal(view.flag('config-save', 'aria-disabled'), null);
+    assert.deepEqual(await view.changes(), [gone(`${PERCENT} a/b`)]);
+  });
+
   test('that the old switch keeps the Dreamer off, and one Save turns it on', async () => {
     for (const values of [[], [entry('dreamer disable', false)]]) {
       const view = await open({ values, dreamer: { disabled: true, legacyOff: 'own' } });
