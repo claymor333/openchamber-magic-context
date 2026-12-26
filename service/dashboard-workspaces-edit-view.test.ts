@@ -510,3 +510,45 @@ describe('the keyboard focus', () => {
     assertFocus(opened, 'ws-new');
   });
 });
+
+describe('the name field after a second drawing', () => {
+  const unsaved = ({ page }: Opened) => page.byFocus('ws-save:1') !== undefined && page.byFocus('ws-discard:1') !== undefined;
+  const renamed = (opened: Opened) => { opened.service.workspaces = [team({ name: 'crew', version: 'v2' }), other]; };
+  const refresh = async ({ page }: Opened) => {
+    await Promise.all(page.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+  /** Typing shows Save against the name that is stored now, not the one of the first drawing. */
+  const comparesWithStored = async (opened: Opened) => {
+    await opened.type('ws-name:1', 'typed');
+    assert.equal(unsaved(opened), true, 'Save and Discard show');
+    assert.equal(opened.reports.at(-1), true);
+    await opened.type('ws-name:1', 'crew');
+    assert.equal(unsaved(opened), false, 'the stored name is no change');
+    await opened.type('ws-name:1', 'team');
+    assert.equal(unsaved(opened), true, 'the old stored name is a change');
+  };
+
+  test('shows Save for typed text after Refresh', async () => {
+    const opened = await open();
+    renamed(opened);
+    await refresh(opened);
+    await comparesWithStored(opened);
+  });
+
+  test('shows Save for typed text after a return to the view', async () => {
+    const opened = await open();
+    leave(opened);
+    renamed(opened);
+    await comeBack(opened);
+    await comparesWithStored(opened);
+  });
+
+  test('shows Save for typed text after a save', async () => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'crew');
+    renamed(opened);
+    await press(opened, 'ws-save:1');
+    await comparesWithStored(opened);
+  });
+});

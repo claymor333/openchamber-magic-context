@@ -65,8 +65,9 @@ const categoryNames = (chosen: string[], t: Copy): string =>
 export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>, root: HTMLElement) => {
   const picker = createResource<MemoryProjects>(() => page.get('/dashboard/memories/projects'), (text) => parseDto(memoryProjectsSchema, text), () => page.render());
   const stages = new Map<number, Stage>();
-  // The fields stay the same elements, so that a redraw keeps the caret and an input method.
-  const fields = new Map<string, HTMLInputElement>();
+  // The fields stay the same elements, so that a redraw keeps the caret and an input method. Each
+  // drawing gives its field a new handler: the old one compares with what was stored then.
+  const fields = new Map<string, { input: HTMLInputElement; onInput: (value: string) => void }>();
   let newName = '';
   let adding: { id: number; project: string; name: string } | null = null;
   /** `from` is the name when the field opened, and null after the user left with another one. */
@@ -145,14 +146,17 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
   };
 
   const field = (key: string, value: string, label: string, onInput: (value: string) => void, placeholder = ''): HTMLInputElement => {
-    let input = fields.get(key);
-    if (!input) {
+    let entry = fields.get(key);
+    if (!entry) {
       const created = node('input', 'search-input') as HTMLInputElement;
+      const made = { input: created, onInput };
       created.type = 'text';
       created.setAttribute('data-focus', key);
-      created.addEventListener('input', () => onInput(created.value));
-      fields.set(key, input = created);
+      created.addEventListener('input', () => made.onInput(created.value));
+      fields.set(key, entry = made);
     }
+    entry.onInput = onInput;
+    const { input } = entry;
     // What is typed while a write runs would be dropped with the stage.
     input.readOnly = busy;
     input.setAttribute('aria-label', label);
