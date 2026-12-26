@@ -24,6 +24,8 @@ Comments, order, spaces, line ends, and settings that are not changed keep their
 
 A user file ends readable by its owner only (0600). A project file keeps its mode, and a new one gets 0600. Backups are in the folder that the caller gives: folder 0700, files 0600, the last five of each config file. They are never in the project. The writer compares the real paths of the project and the folder, so a project that contains the data folder, such as a home directory, gets `backup_failed` for each change of an existing file. A backup holds the whole file, which can contain a key.
 
+A new config file is put in place with a hard link, so that it never replaces a file that appeared meanwhile. On a file system without hard links the writer cannot create a new config file and returns `write_failed`; it can still change a file that exists.
+
 A file over 256 KiB, before or after the change, is refused, as is one that is not UTF-8 or cannot be parsed, or that has a changed setting twice.
 
 | Code | Meaning |
@@ -35,3 +37,18 @@ A file over 256 KiB, before or after the change, is refused, as is one that is n
 | `unreadable`, `too_large`, `unparsable`, `duplicate_key`, `shape_mismatch` | The file cannot take the change. |
 | `link_refused`, `legacy_config` | A link that is not followed, or a legacy file that is still in use. |
 | `backup_failed`, `write_failed` | The backup or the file could not be written. |
+
+## For the route and the page
+
+The writer changes what it is told. These rules of Magic Context 0.49.167 mean that one small change can do more than it says. The **combined config** below is the user's file and the project's file, merged key by key as the plugin merges them. Old keys and defaults are applied after the merge.
+
+| Fact | What the route does |
+|---|---|
+| The Dreamer runs when the combined config has a `dreamer` block and `dreamer.disable` is not `true` (`config/agent-disable.ts`). Thus the first `dreamer` key other than `disable: true`, also a model or `inject_docs`, turns it on with its default schedules. | When the combined config has no block, the page says before the confirmation that the change turns the Dreamer on. |
+| A removal never turns the Dreamer off in the user's file, because the empty block stays. | The off switch writes `dreamer.disable: true`. |
+| A selected `profile` with Dreamer models also makes the block. | Read `profile` and `profiles` before the route says that there is no block. |
+| When `dreamer.tasks` exists, `verify-broad` is off if the combined config has no `verify-broad` entry and no `verify` schedule (`config/migrate-dreamer-v2.ts`, `reconcileV2TasksObject`). This also holds for an empty `tasks` object. Without `dreamer.tasks`, it runs weekly. | When a change adds the first `dreamer.tasks` entry, and sets neither the schedule of `verify` nor of `verify-broad`, also write `dreamer.tasks.verify-broad.schedule: "0 4 * * 0"`. |
+| With an old Dreamer key (`schedule`, `user_memories`, `pin_key_files`, `task_timeout_minutes`, `max_runtime_minutes`), the first `dreamer.tasks` entry turns off `verify`, `curate`, and `verify-broad` where the record does not name them, and an old `user_memories` block replaces the schedule of `review-user-memories` (`migrateDreamerV2`). `tasks` as a list, and the task names `maintain-memory`, `consolidate`, `archive-stale`, and `improve`, are old forms too. | Refuse each change under `dreamer.tasks` while either file has an old form. `npx @cortexkit/magic-context doctor` converts the user's file; a project file is converted by hand. |
+| A task entry without a `schedule` is off, not at its default. An entry with only a `promotion_threshold` is such an entry, and so is one that keeps only a comment after a removal. | Never remove a task schedule. "Back to default" writes the default schedule. Write a threshold together with the schedule that is in effect. |
+| `dreamer.disable: false` has no effect while `dreamer.enabled: false` is in either file (`config/agent-disable.ts`, `migrateLegacyEnabledForAgent`). | When the file has `dreamer.enabled`, send its removal together with `dreamer.disable`. When the other file has `enabled: false`, the page says that the Dreamer stays off until that file is changed. |
+| A token belongs to one file and its bytes. A token taken after the values were read would accept a change that came in between. | Call `configToken` before you read the values for the page, and send that token with the write. It does not cover the other file. |
