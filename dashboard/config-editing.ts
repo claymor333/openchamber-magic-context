@@ -50,8 +50,8 @@ export type ConfigForm = {
   /** What stands below the rows of a section. */
   extra: (section: string) => HTMLElement | null;
   section: (item: HTMLElement, rows: ConfigRow[]) => void;
-  /** The line with Save. */
-  bar: () => HTMLElement;
+  /** The status and the buttons for the card of the file, and what the user must know before a change. */
+  bar: () => { actions: HTMLElement; notes: HTMLElement };
 };
 
 export type ConfigEditing = ReturnType<typeof createConfigEditing>;
@@ -678,11 +678,9 @@ export const createConfigEditing = ({ page, changed, find }: {
       const notes = node('div', 'config-form-notes');
       const status = node('p', 'config-form-status');
       status.setAttribute('role', 'status');
-      const count = node('span', 'config-inherited');
-      const saveButton = button('btn sm config-save', words.configSave, 'config-save', () => void save());
+      const saveButton = button('btn sm primary config-save', words.configSaved, 'config-save', () => void save());
       const discardButton = button('btn sm', words.configDiscard, 'config-discard', discard);
-      const actions = append(node('div', 'config-form-actions'), saveButton, discardButton, count);
-      const element = append(node('div', 'config-form-bar'), notes, actions, status);
+      const actions = append(node('div', 'config-form-bar'), status, discardButton, saveButton);
       updates.push(() => {
         const found = data();
         const list = found ? changes() : [];
@@ -716,11 +714,13 @@ export const createConfigEditing = ({ page, changed, find }: {
         actions.hidden = !open();
         setAttribute(saveButton, 'aria-disabled', !writable() || !list.length || list.some((entry) => entry.bad) || !!missing.length);
         setAttribute(discardButton, 'aria-disabled', writing || !list.length && !added().length);
-        const unsaved = list.reduce((sum, entry) => sum + entry.from.length, 0);
-        count.textContent = unsaved ? fill(words.configUnsaved, { count: unsaved }) : '';
-        status.textContent = messages.get(fileName()) ?? '';
+        saveButton.textContent = list.length ? `● ${words.configSaveChanges}` : words.configSaved;
+        const said = messages.get(fileName()) ?? '';
+        status.textContent = said;
+        // A plain "Saved" is on the button already.
+        status.className = said === words.configSaved ? 'config-form-status config-said' : 'config-form-status';
       });
-      return element;
+      return { actions, notes };
     },
   };
 

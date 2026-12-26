@@ -168,7 +168,11 @@ export const renderConfigFile = (
   append(keys, node('span', 'toggle-slider'), node('span', '', t.configShowKeys));
   bar.append(keys);
   if (file.truncated) editor.append(node('p', 'note', t.truncated));
-  if (form) editor.append(form.bar());
+  if (form) {
+    const { actions, notes } = form.bar();
+    bar.append(actions);
+    editor.append(notes);
+  }
   const rows = form ? form.rows(file.rows) : file.rows;
   if (!rows.length) return append(editor, node('p', 'empty-state', t.configEmpty));
 

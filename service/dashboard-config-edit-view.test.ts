@@ -165,6 +165,30 @@ describe('config editing: the layout of dashboard v0.21.7', () => {
     assert.equal(off.byClass('config-editing').length, 0);
     assert.equal(off.byClass('config-numeric').length, 0);
   });
+
+  test('has Save in the card of the file, which says Saved while nothing is changed, with Discard beside it', async () => {
+    const view = await open();
+    const save = view.byFocus('config-save')!;
+    const inBar = (element: FakeElement | null): boolean => !!element && (element.className === 'config-action-bar' || inBar(element.parent));
+    assert.ok(inBar(save));
+    assert.ok(inBar(view.byFocus('config-discard')!));
+    // Save is the last of the card, as on the dashboard, which has no Discard.
+    assert.deepEqual(save.parent!.children.slice(-2), [view.byFocus('config-discard'), save]);
+    assert.ok(save.className.split(' ').includes('primary'));
+    assert.equal(save.textContent, 'Saved');
+    await view.type('config-input:toast_duration_ms', '6000');
+    assert.equal(save.textContent, '● Save changes');
+    await view.press('config-save');
+    assert.equal(view.byFocus('config-save')!.textContent, 'Saved');
+    // The word is on the button. The status line keeps it for screen readers only.
+    const status = view.byClass('config-form-status')[0]!;
+    assert.equal(status.textContent, 'Saved');
+    assert.ok(status.className.split(' ').includes('config-said'));
+    await view.type('config-input:toast_duration_ms', '7000');
+    view.writing.reply = { status: 503, body: '{"error":"busy"}' };
+    await view.press('config-save');
+    assert.equal(view.byClass('config-form-status')[0]!.className.split(' ').includes('config-said'), false);
+  });
 });
 
 describe('config editing: Save', () => {
