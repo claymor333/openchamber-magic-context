@@ -5,6 +5,7 @@ export class FakeElement {
   textContent = '';
   value = '';
   hidden = false;
+  readOnly = false;
   children: FakeElement[] = [];
   parent: FakeElement | null = null;
   attributes = new Map<string, string>();

@@ -131,6 +131,20 @@ describe('editing a directive', () => {
     assert.equal(view.writes().length, 1);
   });
 
+  test('does not take typing while its save runs', async () => {
+    const view = await open();
+    let answer!: (reply: { status: number; body: string }) => void;
+    view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+    await view.click('edit:directive:1');
+    view.type('directive:1', 'typed');
+    await view.click('save:directive:1');
+    assert.equal(view.byFocus('text:directive:1')!.readOnly, true);
+    answer({ status: 409, body: '{"error":"changed"}' });
+    await settle();
+    assert.equal(view.byFocus('text:directive:1')!.readOnly, false);
+    assert.equal(view.byFocus('text:directive:1')!.value, 'typed');
+  });
+
   test('keeps an open text while the view is left and drawn again, and Cancel writes nothing', async () => {
     const view = await open();
     await view.click('edit:directive:1');

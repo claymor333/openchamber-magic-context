@@ -126,6 +126,8 @@ export const createEntryWrites = (page: Page, reread: () => Promise<unknown>) =>
         open.field = field;
       }
       open.field.setAttribute('aria-label', labels.field);
+      // What is typed while a save runs would be dropped when the save closes the field.
+      open.field.readOnly = state.busy.has(key);
       const changed = entry !== null && entry.version !== open.version && !state.busy.has(key);
       const field = [
         ...entry ? [] : [node('p', 'mc-hint', labels.gone)],
