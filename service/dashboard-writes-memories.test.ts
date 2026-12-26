@@ -44,6 +44,24 @@ describe('the memories that the page reads for editing', () => {
   });
 });
 
+describe('the version of a text', () => {
+  test('changes with the text and the project, and with nothing else that a write changes', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store);
+    const version = async () => (await service.listed()).get(id)!.textVersion;
+    const first = await version();
+    assert.match(String(first), /^[A-Za-z0-9_-]{43}$/);
+    store.change((database) => database.exec("UPDATE memories SET category = 'NAMING', status = 'archived', expires_at = 5, updated_at = 99999"));
+    assert.equal(await version(), first);
+    for (const set of ["content = 'other'", "project_path = 'git:other'"]) {
+      const before = await version();
+      store.change((database) => database.exec(`UPDATE memories SET ${set} WHERE id = ${id}`));
+      assert.notEqual(await version(), before, set);
+    }
+  });
+});
+
 describe('the status of memories', () => {
   const setStatus = async (service: Awaited<ReturnType<typeof startMemoryService>>, status: string, ...ids: number[]) =>
     service.write('memory-status', { status, entries: await service.seen(...ids) });
@@ -224,7 +242,7 @@ describe('the status of memories', () => {
 
 describe('the text of a memory', () => {
   const save = async (service: Awaited<ReturnType<typeof startMemoryService>>, id: number, content: string) =>
-    service.write('memory-content', { ...(await service.seen(id))[0]!, content });
+    service.write('memory-content', { ...await service.seenText(id), content });
   const found = (store: MemoryStore, word: string) =>
     store.change((database) => database.prepare('SELECT rowid AS id FROM memories_fts WHERE memories_fts MATCH ?').all(word).map((row) => row.id));
 
@@ -279,16 +297,37 @@ describe('the text of a memory', () => {
     const id = store.memory({ content: 'Something else' });
     const elsewhere = store.memory({ content: 'Third', category: 'NAMING' });
     const service = await startMemoryService(store);
-    const body = { ...(await service.seen(id))[0]!, content: ' use   BUN for tests ' };
+    const body = { ...await service.seenText(id), content: ' use   BUN for tests ' };
     await refused(store, 409, 'duplicate', () => service.write('memory-content', body));
     assert.deepEqual(await save(service, elsewhere, 'Use Bun for tests'), done);
+  });
+
+  test('is saved after the category, the status, and the expiry date changed', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ content: 'before', expires_at: Date.now() + DAY });
+    const service = await startMemoryService(store);
+    const typed = await service.seenText(id);
+    assert.deepEqual(await service.write('memory-category', { ...(await service.seen(id))[0]!, category: 'NAMING' }), done);
+    for (const status of ['permanent', 'archived']) assert.deepEqual(await service.write('memory-status', { status, entries: await service.seen(id) }), done);
+    assert.deepEqual(await service.write('memory-content', { ...typed, content: 'after' }), done);
+    const row = store.row(id)!;
+    assert.deepEqual([row.content, row.category, row.status, row.expires_at], ['after', 'NAMING', 'archived', null]);
+  });
+
+  test('is not saved over a text that another changed', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ content: 'before' });
+    const service = await startMemoryService(store);
+    const typed = await service.seenText(id);
+    store.change((database) => database.exec(`UPDATE memories SET content = 'by an agent' WHERE id = ${id}`));
+    await refused(store, 409, 'changed', () => service.write('memory-content', { ...typed, content: 'after' }));
   });
 
   test('cannot be empty', async () => {
     const store = await createMemoryStore();
     const id = store.memory();
     const service = await startMemoryService(store);
-    const entry = (await service.seen(id))[0]!;
+    const entry = await service.seenText(id);
     for (const content of ['', '   \n\t ']) await refused(store, 400, 'invalid-request', () => service.write('memory-content', { ...entry, content }));
   });
 
@@ -297,9 +336,9 @@ describe('the text of a memory', () => {
     const secret = store.memory({ content: 'token: ghp_abcdefghijklmnopqrstuvwxyz0123456789' });
     const plain = store.memory();
     const service = await startMemoryService(store);
-    const hidden = { ...(await service.seen(secret))[0]!, content: 'new' };
+    const hidden = { ...await service.seenText(secret), content: 'new' };
     await refused(store, 409, 'text-not-editable', () => service.write('memory-content', hidden));
-    const marked = { ...(await service.seen(plain))[0]!, content: 'key <REDACTED>' };
+    const marked = { ...await service.seenText(plain), content: 'key <REDACTED>' };
     await refused(store, 409, 'text-not-editable', () => service.write('memory-content', marked));
   });
 
@@ -310,7 +349,7 @@ describe('the text of a memory', () => {
     store.manage('git:managed1');
     pastTriggers(store);
     const service = await startMemoryService(store);
-    const stale = { ...(await service.seen(id))[0]!, content: 'mine' };
+    const stale = { ...await service.seenText(id), content: 'mine' };
     const theirs = { ...(await service.seen(managed))[0]!, content: 'mine' };
     store.change((database) => database.exec(`UPDATE memories SET content = 'by an agent' WHERE id = ${id}`));
     await refused(store, 409, 'changed', () => service.write('memory-content', stale));

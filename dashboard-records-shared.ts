@@ -29,6 +29,8 @@ const memorySchema = z.object({
   sourceName: text,
   // What a write of this memory sends, so that a change after this read is seen.
   version: z.optional(z.string()),
+  // What a new text of it sends: the version of the text alone.
+  textVersion: z.optional(z.string()),
   // A part of the stored text is hidden here, so the text cannot be saved over.
   textHidden: z.optional(z.boolean()),
 });

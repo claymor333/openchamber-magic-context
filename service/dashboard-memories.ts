@@ -15,6 +15,8 @@ import { entryVersion } from './write-version.js';
 
 /** The stored fields that the page shows and that a write of a memory changes. */
 export const memoryVersion = entryVersion('memory', ['id', 'project_path', 'category', 'content', 'status', 'expires_at']);
+/** What a new text replaces. A change of the other fields leaves it, so it does not end an edit. */
+export const memoryTextVersion = entryVersion('memory-text', ['id', 'project_path', 'content']);
 
 const PAGE_SIZE = 200;
 const MAX_PROJECTS = 500;
@@ -312,6 +314,7 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
       hasEmbedding: embedded === null ? null : embedded !== 0,
       sourceName: members.get(project) ?? null,
       version: memoryVersion.of(row),
+      textVersion: memoryTextVersion.of(row),
       textHidden: redactSecretText(stringValue(row.content) ?? '') !== (stringValue(row.content) ?? ''),
     };
   }).filter(budget.fits);

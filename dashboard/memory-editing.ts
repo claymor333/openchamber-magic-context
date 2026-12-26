@@ -21,7 +21,7 @@ const CATEGORIES = [
 /** The controls of the panel that send a write. */
 type From = 'category' | 'status' | 'content' | 'actions';
 
-/** A text that is not saved yet, with the version of the memory that the edit began with. */
+/** A text that is not saved yet, with the version of the stored text that the edit began with. */
 type Draft = { version: string; text: string };
 
 /** The memories of each project that have such a text. It outlives the tab, as the texts do. */
@@ -222,14 +222,15 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
       void write('memory-content', { id, version: typed.version, content: typed.text }, id, 'content', () => {
         dropDraft(id);
         if (editingText === id) editingText = null;
-        done(id, typed.version, { content: typed.text.trim() });
+        // A box over the list has no panel that could take the new text.
+        if (memory) done(id, memory.version!, { content: typed.text.trim() });
       });
     });
     save.setAttribute('aria-disabled', String(off()));
     // The panel is not drawn again while the user types, so the button follows here.
     box.addEventListener('input', () => {
       if (memory && box.value === memory.content) dropDraft(id);
-      else keepDraft(id, { version: draftOf(id)?.version ?? memory!.version!, text: box.value });
+      else keepDraft(id, { version: draftOf(id)?.version ?? memory!.textVersion!, text: box.value });
       save.setAttribute('aria-disabled', String(off()));
     });
     const cancel = button('btn sm', t.dialogCancel, `memory-edit-cancel${suffix}`, () => {
@@ -272,7 +273,10 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
   /** The reason of the last failed write, for the panel of memory `open` or, with null, for the list. */
   const reason = (open: number | null): HTMLElement | null => {
     if (!failed || (open === null ? false : failed.id !== open)) return null;
-    const element = node('p', 'mcp-note mcp-write-message', writeMessage(failed.result, page.locale())!);
+    // A refused text was changed by another: a new read does not bring the edit up to date.
+    const textChanged = failed.at === 'content' && failed.result.kind === 'refused' && failed.result.code === 'changed';
+    const element = node('p', 'mcp-note mcp-write-message',
+      textChanged ? copy[page.locale()].memoryTextChanged : writeMessage(failed.result, page.locale())!);
     element.setAttribute('role', 'alert');
     return element;
   };

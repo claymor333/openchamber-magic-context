@@ -86,7 +86,7 @@ describe('the text of a memory', () => {
     await view.type('memory-content', 'A better fact');
     stored(view, { content: 'A better fact', version: 'w3' });
     await view.click('memory-save');
-    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'A better fact' }]]);
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 't2', content: 'A better fact' }]]);
     assert.equal(box(view), undefined);
     assert.equal(full(view), 'A better fact');
     assert.equal(view.dirty(), false);
@@ -102,6 +102,34 @@ describe('the text of a memory', () => {
     await view.click('memory-save');
     assert.equal(full(view), 'Gone from the search');
     assert.equal(view.byFocus('memory-edit'), undefined, 'nothing to edit it against');
+  });
+
+  test('is saved with the version of the text after a category was applied', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'A better fact');
+    await view.pick('memory-pick-category', 'NAMING');
+    stored(view, { category: 'NAMING' });
+    await view.click('memory-apply-category');
+    view.sent();
+    assert.equal(box(view)!.value, 'A better fact');
+    await view.click('memory-save');
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 't2', content: 'A better fact' }]]);
+  });
+
+  test('is saved with the version of the text after Archive', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'A better fact');
+    stored(view, { status: 'archived' });
+    await view.click('memory-archive');
+    await view.click('memory-archive');
+    view.sent();
+    // The card is archived, so the text stands over the list.
+    await view.click('memory-save:2');
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 't2', content: 'A better fact' }]]);
   });
 
   test('is given up with Cancel', async () => {
@@ -125,14 +153,15 @@ describe('the text of a memory', () => {
     await view.click('memory-close');
     await view.click('project-tab:sessions');
     assert.equal(view.dirty(), true);
-    stored(view, { content: 'Changed by an agent' });
+    stored(view, { content: 'Changed by an agent', version: 'w2', textVersion: 'u2' });
     await view.click('project-tab:memories');
     await open(view);
     assert.equal(box(view)!.value, 'Not saved yet');
     view.writing.reply = refusal('changed');
     await view.click('memory-save');
-    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'Not saved yet' }]]);
-    assert.match(view.messages().join(), /The entry changed after it was read\./);
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 't2', content: 'Not saved yet' }]]);
+    assert.match(view.messages().join(), /The text of this memory changed after your edit began\. Nothing was changed\. Copy your text, press Cancel, and edit the memory again\./);
+    assert.doesNotMatch(view.messages().join(), /Refresh/);
     assert.equal(box(view)!.value, 'Not saved yet');
     await view.click('memory-edit-cancel');
     assert.equal(full(view), 'Changed by an agent');

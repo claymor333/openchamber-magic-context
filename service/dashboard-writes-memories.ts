@@ -2,7 +2,7 @@
 // in dashboard-write.ts adds the checks, the transaction, and the recovery copy.
 import { createHash } from 'node:crypto';
 import * as z from 'zod/mini';
-import { identityOf, memoryVersion } from './dashboard-memories.js';
+import { identityOf, memoryTextVersion, memoryVersion } from './dashboard-memories.js';
 import type { DataWrite, StoredRow, WriteDatabase } from './dashboard-write.js';
 
 /** The most memories that one action changes. */
@@ -122,7 +122,8 @@ const content: DataWrite<ContentInput> = {
     memory_verifications: ['memory_id'],
     memory_embeddings: ['memory_id'],
   },
-  entries: (database, input) => sent(database, [input]),
+  // The text alone: a category or a status that was applied while the text was typed does not count.
+  entries: (database, input) => [{ row: rowOf(database, input.id), version: memoryTextVersion, sent: input.version }],
   touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id)!)] }),
   // A memory is read whole, however long it is.
   text: (database, input) => [{ stored: String(rowOf(database, input.id)!.content), next: input.content.trim(), limit: Infinity }],

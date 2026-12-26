@@ -125,8 +125,8 @@ describe('a filter', () => {
     await view.type('memory-content:2', 'Typed, then changed');
     view.writing.reply = refusal('changed');
     await view.press('memory-save:2');
-    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'Typed, then changed' }]]);
-    assert.match(view.messages().join(), /The entry changed after it was read\./);
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 't2', content: 'Typed, then changed' }]]);
+    assert.match(view.messages().join(), /The text of this memory changed after your edit began\./);
     assert.equal(view.byFocus('memory-content:2')!.value, 'Typed, then changed');
     view.writing.reply = { status: 200, body: '{"done":true}' };
     await view.press('memory-save:2');

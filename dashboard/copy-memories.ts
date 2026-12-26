@@ -98,6 +98,7 @@ const en = {
   memoryDeleteTitle: 'Delete memory #{id}',
   memoryDeleteText: 'It cannot be undone here. The old entry is kept in a recovery copy.',
   memoryUnsaved: 'Memory #{id} is not saved',
+  memoryTextChanged: 'The text of this memory changed after your edit began. Nothing was changed. Copy your text, press Cancel, and edit the memory again.',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -200,6 +201,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'Eliminar la memoria #{id}',
     memoryDeleteText: 'No se puede deshacer aquí. La entrada anterior se guarda en una copia de recuperación.',
     memoryUnsaved: 'La memoria #{id} no está guardada',
+    memoryTextChanged: 'El texto de esta memoria cambió después de empezar a editarlo. No se cambió nada. Copia tu texto, pulsa Cancelar y vuelve a editar la memoria.',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -298,6 +300,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'Supprimer le souvenir #{id}',
     memoryDeleteText: 'Cette action ne peut pas être annulée ici. L’ancienne entrée est conservée dans une copie de récupération.',
     memoryUnsaved: 'Le souvenir #{id} n’est pas enregistré',
+    memoryTextChanged: 'Le texte de ce souvenir a changé après le début de votre modification. Rien n’a été modifié. Copiez votre texte, appuyez sur Annuler et modifiez à nouveau le souvenir.',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -396,6 +399,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'Erinnerung #{id} löschen',
     memoryDeleteText: 'Das lässt sich hier nicht rückgängig machen. Der alte Eintrag bleibt in einer Wiederherstellungskopie.',
     memoryUnsaved: 'Erinnerung #{id} ist nicht gespeichert',
+    memoryTextChanged: 'Der Text dieser Erinnerung hat sich geändert, nachdem du mit dem Bearbeiten begonnen hast. Nichts wurde geändert. Kopiere deinen Text, drücke Abbrechen und bearbeite die Erinnerung erneut.',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -494,6 +498,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'メモリ #{id} を削除',
     memoryDeleteText: 'ここでは取り消せません。以前の内容は復旧用コピーに保存されます。',
     memoryUnsaved: 'メモリ #{id} は未保存です',
+    memoryTextChanged: '編集を始めた後に、このメモリの本文が変更されました。何も変更していません。入力した本文をコピーし、キャンセルを押してから、もう一度編集してください。',
   },
   ko: {
     tabMemories: '메모리',
@@ -592,6 +597,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: '메모리 #{id} 삭제',
     memoryDeleteText: '여기서는 되돌릴 수 없습니다. 이전 항목은 복구 사본에 보관됩니다.',
     memoryUnsaved: '메모리 #{id}이(가) 저장되지 않았습니다',
+    memoryTextChanged: '편집을 시작한 뒤에 이 메모리의 본문이 바뀌었습니다. 아무것도 변경하지 않았습니다. 입력한 본문을 복사하고 취소를 누른 다음 다시 편집하세요.',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -690,6 +696,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'Usuń wspomnienie #{id}',
     memoryDeleteText: 'Nie można tego tu cofnąć. Stary wpis jest przechowywany w kopii zapasowej do odzyskania.',
     memoryUnsaved: 'Wspomnienie #{id} nie jest zapisane',
+    memoryTextChanged: 'Tekst tego wspomnienia zmienił się po rozpoczęciu edycji. Niczego nie zmieniono. Skopiuj swój tekst, naciśnij Anuluj i edytuj wspomnienie ponownie.',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -788,6 +795,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'Excluir a memória #{id}',
     memoryDeleteText: 'Não é possível desfazer aqui. A entrada antiga é mantida em uma cópia de recuperação.',
     memoryUnsaved: 'A memória #{id} não foi salva',
+    memoryTextChanged: 'O texto desta memória mudou depois que você começou a editar. Nada foi alterado. Copie seu texto, pressione Cancelar e edite a memória novamente.',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -886,6 +894,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: '#{id} numaralı anıyı sil',
     memoryDeleteText: 'Bu işlem burada geri alınamaz. Eski kayıt bir kurtarma kopyasında saklanır.',
     memoryUnsaved: '#{id} numaralı anı kaydedilmedi',
+    memoryTextChanged: 'Düzenlemeye başladıktan sonra bu anının metni değişti. Hiçbir şey değiştirilmedi. Metninizi kopyalayın, İptal’e basın ve anıyı yeniden düzenleyin.',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -984,6 +993,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: 'Видалити спогад #{id}',
     memoryDeleteText: 'Тут це не можна скасувати. Старий запис зберігається в копії для відновлення.',
     memoryUnsaved: 'Спогад #{id} не збережено',
+    memoryTextChanged: 'Текст цього спогаду змінився після початку редагування. Нічого не змінено. Скопіюйте свій текст, натисніть «Скасувати» та відредагуйте спогад знову.',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -1082,6 +1092,7 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: '删除记忆 #{id}',
     memoryDeleteText: '此处无法撤销。旧条目会保存在恢复副本中。',
     memoryUnsaved: '记忆 #{id} 尚未保存',
+    memoryTextChanged: '开始编辑后，这条记忆的文本发生了变化。未做任何更改。请复制你的文本，按“取消”，然后重新编辑。',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1180,5 +1191,6 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryDeleteTitle: '刪除記憶 #{id}',
     memoryDeleteText: '此處無法復原。舊項目會保存在復原副本中。',
     memoryUnsaved: '記憶 #{id} 尚未儲存',
+    memoryTextChanged: '開始編輯後，這則記憶的文字發生了變化。未做任何變更。請複製你的文字，按「取消」，然後重新編輯。',
   },
 };

@@ -121,7 +121,7 @@ While something is kept, the **Config** view says how many copies there are and 
 
 ## Memory writes
 
-The rules are those of dashboard v0.21.7. A memory is named by its number and the version that the page read, which covers its project, category, text, status, and expiry date.
+The rules are those of dashboard v0.21.7. A memory is named by its number and the version that the page read, which covers its project, category, text, status, and expiry date. A new text is checked against the version of the text alone, which covers its project and text.
 
 ### Status
 
@@ -141,7 +141,7 @@ The row keeps its stored project path. The log and the epochs use the project's 
 
 - The rules are those of Magic Context's own update, which does more than the dashboard's: the memory becomes private (not shareable), its classification marker and memory mural cue are cleared, and its file links and embedding are deleted, so that Magic Context makes them again. The log gets an `update` entry. The epoch does not change.
 - The old row and its file links are kept in a recovery copy.
-- A text that is not saved stays while the page is open, also after the tab is left. It is saved only against the version that the edit began with, so a change by another is not overwritten. When a search, a filter, or a closed category leaves its card out, the text stands over the list with **Save** and **Cancel**.
+- A text that is not saved stays while the page is open, also after the tab is left. It is saved only against the text that the edit began with, so a change of the text by another is not overwritten: the message then says to copy what was typed, press **Cancel**, and edit again. A change of the category or the status, also by the user, does not end the edit. When a search, a filter, or a closed category leaves its card out, the text stands over the list with **Save** and **Cancel**.
 - While a save runs, the box is read-only and **Cancel** does nothing, so nothing that is typed is lost with the answer.
 
 The category is one of the five of Magic Context. After a pick, **Apply** saves it. The memory block of the project and its workspace is built again; the log gets no entry and no copy is kept.

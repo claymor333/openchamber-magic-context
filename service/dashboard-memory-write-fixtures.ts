@@ -75,7 +75,7 @@ export const hashOf = (content: string): string =>
   createHash('md5').update(content.toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex');
 
 export type Row = Record<string, unknown>;
-export type Listed = { id: number; version: string; content: string; textHidden?: boolean };
+export type Listed = { id: number; version: string; textVersion?: string; content: string; textHidden?: boolean };
 
 export const createMemoryStore = async () => {
   const root = await temporaryRoot();
@@ -156,5 +156,7 @@ export const startMemoryService = async (store: MemoryStore, editing: Parameters
     const found = await listed();
     return ids.map((id) => ({ id, version: found.get(id)!.version ?? 'none' }));
   };
-  return { ...service, listed, seen };
+  /** What a save of a new text sends: the version of the text alone. */
+  const seenText = async (id: number) => ({ id, version: (await listed()).get(id)!.textVersion ?? 'none' });
+  return { ...service, listed, seen, seenText };
 };

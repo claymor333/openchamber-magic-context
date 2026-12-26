@@ -5335,6 +5335,7 @@ import path6 from "node:path";
 import { createHash as createHash4 } from "node:crypto";
 import path5 from "node:path";
 var memoryVersion = entryVersion("memory", ["id", "project_path", "category", "content", "status", "expires_at"]);
+var memoryTextVersion = entryVersion("memory-text", ["id", "project_path", "content"]);
 var PAGE_SIZE = 200;
 var MAX_PROJECTS2 = 500;
 var MAX_ENTRY_BYTES2 = 7500000;
@@ -5571,6 +5572,7 @@ var memoryPage = async (database, query) => {
       hasEmbedding: embedded === null ? null : embedded !== 0,
       sourceName: members.get(project) ?? null,
       version: memoryVersion.of(row),
+      textVersion: memoryTextVersion.of(row),
       textHidden: redactSecretText(stringValue(row.content) ?? "") !== (stringValue(row.content) ?? "")
     };
   }).filter(budget.fits);
@@ -8153,7 +8155,7 @@ var content = {
     memory_verifications: ["memory_id"],
     memory_embeddings: ["memory_id"]
   },
-  entries: (database, input) => sent2(database, [input]),
+  entries: (database, input) => [{ row: rowOf(database, input.id), version: memoryTextVersion, sent: input.version }],
   touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id))] }),
   text: (database, input) => [{ stored: String(rowOf(database, input.id).content), next: input.content.trim(), limit: Infinity }],
   recovery: (database, input) => {
