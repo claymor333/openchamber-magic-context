@@ -63,7 +63,7 @@ When no answer comes, or one that says nothing, the page says that the result is
 - Leaving the view closes a text field that you did not change. A changed text stays open. The directives are forgotten and read again on return.
 - While a text is not saved, the page tells OpenChamber, which asks before it closes the page. This works while the page stays open: a reload drops the text.
 - A write goes ahead of the reads that wait, and it is not dropped when the user leaves the view.
-- After a write, `reloadFresh` of a resource reads once more when a read that may be older is still open. A list in pages reads its first pages again. If the user left the view meanwhile, the read is dropped and the list is forgotten.
+- After a write, `reloadFresh` of a resource reads once more when a read that may be older is still open. A list in pages reads its first pages again. If the user left the view meanwhile, the read is dropped and the list is forgotten. With no read open, only a resource that still has data is read again, so that no text comes back into a view that was emptied.
 - A failed read of the setting shows no edit controls and marks no view as old.
 
 ## User directives

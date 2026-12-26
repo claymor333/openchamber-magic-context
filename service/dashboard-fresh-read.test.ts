@@ -58,10 +58,41 @@ describe('the read after a write', () => {
 
   test('is an ordinary read when none is open', async () => {
     const { service, read } = resource();
-    void read.reloadFresh();
+    void read.reload();
     await service.answer(0);
-    assert.equal(read.data!.value, 0);
+    void read.reloadFresh();
+    await service.answer(1);
+    assert.equal(read.data!.value, 1);
+    assert.equal(service.sent.length, 2);
+  });
+
+  test('reads nothing into a resource that was emptied, as the view that the user left', async () => {
+    const { service, read } = resource();
+    void read.reload();
+    await service.answer(0);
+    // The user leaves the tab before the answer to the write.
+    read.reset();
+    void read.reloadFresh();
+    await settle();
     assert.equal(service.sent.length, 1);
+    assert.equal(read.data, null);
+  });
+
+  test('reads nothing into a list in pages that was emptied', async () => {
+    const service = held();
+    const list = createPaged<number, Body>({
+      request: service.request,
+      parse: (body) => JSON.parse(body) as Body,
+      items: (body) => [body.value],
+      next: () => null,
+    }, () => undefined);
+    void list.reload();
+    await service.answer(0);
+    list.reset();
+    void list.reloadFresh();
+    await settle();
+    assert.equal(service.sent.length, 1);
+    assert.equal(list.data, null);
   });
 
   test('is not sent after a reset, or after the user left the view', async () => {

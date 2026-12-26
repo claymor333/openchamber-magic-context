@@ -91,6 +91,9 @@ describe('the answer to a write', () => {
   test('sends JSON to the route of the write, and then reads the state again', async () => {
     const posts: string[] = [];
     const { made, reads } = editing(async (path, body) => { posts.push(`${path} ${body}`); return { status: 200, body: '{"done":true}' }; });
+    // A write comes from a control, which the page shows only after this read.
+    await made.state.reload();
+    reads.length = 0;
     await made.write('entry-mark', { id: 1, version: 'v' });
     await settle();
     assert.deepEqual(posts, ['/dashboard/write/entry-mark {"id":1,"version":"v"}']);

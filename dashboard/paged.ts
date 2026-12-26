@@ -114,7 +114,7 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
     get loading() { return loading; },
     reload: () => start(false),
     // A return to the view keeps a list in pages, so one that could not be read anew is forgotten.
-    reloadFresh: freshReader({ running: () => loading ? running : null, reload: () => start(false), generation: () => generation, left: reset }),
+    reloadFresh: freshReader({ running: () => loading ? running : null, has: () => data !== null, reload: () => start(false), generation: () => generation, left: reset }),
     more: () => start(true),
     reset,
   };

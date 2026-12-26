@@ -25,16 +25,19 @@ export type Resource<T> = {
 /**
  * The `reloadFresh` of a resource. `running` is the open read, or null. A follow-up is dropped like
  * any waiting read: by a reset, and when the user left the view; `left` then says what to forget.
+ * With no read open, only a resource that `has` data is read again: an emptied one is not on screen,
+ * and a read would put its text back.
  */
-export const freshReader = ({ running, reload, generation, left = () => undefined }: {
+export const freshReader = ({ running, has, reload, generation, left = () => undefined }: {
   running: () => Promise<void> | null;
+  has: () => boolean;
   reload: () => Promise<void>;
   generation: () => number;
   left?: () => void;
 }): (() => Promise<void>) => {
   let waiting: { asked: number; done: Promise<void> } | null = null;
   return () => {
-    if (!running()) return reload();
+    if (!running()) return has() ? reload() : Promise.resolve();
     const asked = generation();
     if (waiting?.asked === asked) return waiting.done;
     const stayed = sinceNow();
@@ -101,7 +104,7 @@ export const createResource = <T extends { state: ReadState }>(
     get failure() { return failure; },
     get loading() { return loading; },
     reload,
-    reloadFresh: freshReader({ running: () => loading ? running : null, reload, generation: () => generation }),
+    reloadFresh: freshReader({ running: () => loading ? running : null, has: () => data !== null, reload, generation: () => generation }),
     reset: () => {
       generation += 1;
       loading = false;
