@@ -65,11 +65,13 @@ export type ConfigForm = {
 
 export type ConfigEditing = ReturnType<typeof createConfigEditing>;
 
-export const createConfigEditing = ({ page, changed, find }: {
+export const createConfigEditing = ({ page, changed, find, keep }: {
   page: Page;
   /** Reads the shown file again after a write. */
   changed: () => Promise<void>;
   find: (name: string) => HTMLElement | null;
+  /** Draws with the setting that the user reads kept at its place. */
+  keep: (draw: () => void) => void;
 }) => {
   let target: ConfigTargetName | null = null;
   let generation = 0;
@@ -287,7 +289,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     suggested.delete(key);
     messages.delete(fileName());
     const added = suggest(field, text);
-    refresh();
+    keep(refresh);
     // The default takes a row of its own.
     if (added) page.render();
   };
@@ -507,7 +509,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       if (element.value === '') page.drafts.clear(key);
       else page.drafts.set(key, element.value);
       messages.delete(fileName());
-      refresh();
+      keep(refresh);
     });
     return element;
   };
@@ -626,7 +628,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       element.addEventListener('input', () => {
         if (element.value === '') page.drafts.clear(textKey(name));
         else page.drafts.set(textKey(name), element.value);
-        refresh();
+        keep(refresh);
       });
       return element;
     };

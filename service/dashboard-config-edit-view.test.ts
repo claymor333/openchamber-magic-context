@@ -330,6 +330,39 @@ describe('config editing: while the settings are not read', () => {
       assert.equal(scroller.scrollTop, 290, scrolls);
     }
   });
+
+  test('keeps it at its place when a notice comes while the user types', async (t) => {
+    for (const scrolls of ['document', 'view'] as const) {
+      const view = await open();
+      await view.click('config-input:toast_duration_ms');
+      const scroller = layOut(t, view, scrolls, 250);
+      const before = reading(view);
+      await view.type('config-input:toast_duration_ms', '70000');
+      assert.match(view.text(), /Save leaves it out|toast_duration_ms/);
+      assert.equal(view.byClass('config-form-notes')[0]!.children.length, 1, scrolls);
+      assert.deepEqual(reading(view), before, scrolls);
+      assert.equal(scroller.scrollTop, 340, scrolls);
+    }
+  });
+
+  test('keeps it at its place when typing in an add field takes the text about a save away', async (t) => {
+    const fallback = { ...rule('historian.opencode.fallback_models', 'model_list'), group: 'model' };
+    const model = (name: string, type: string) => ({ ...rule(`historian.opencode.${name}`, type), group: 'model' });
+    const models = [model('model', 'model'), model('variant', 'variant'), fallback];
+    const rows = [...USER_ROWS, ...models.map(({ key }) => ({ key, group: 'memory', show: 'unset', value: null, about: null }))];
+    for (const scrolls of ['document', 'view'] as const) {
+      const view = await open({ permitted: [...PERMITTED, ...models], rows });
+      await view.type('config-input:toast_duration_ms', '6000');
+      await view.press('config-save');
+      await view.go('models');
+      const scroller = layOut(t, view, scrolls, 150);
+      const before = reading(view);
+      await view.type(`config-list-add:${fallback.key}`, 'a');
+      assert.equal(view.byClass('config-form-status')[0]!.textContent, '', scrolls);
+      assert.deepEqual(reading(view), before, scrolls);
+      assert.equal(scroller.scrollTop, 110, scrolls);
+    }
+  });
 });
 
 describe('config editing: the layout of dashboard v0.21.7', () => {

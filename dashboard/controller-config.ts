@@ -43,6 +43,7 @@ export const configView: ViewFactory = (page) => {
       await Promise.all([overview.reloadFresh(), target === 'projects' && selected ? project.reloadFresh() : undefined]);
     },
     find: (name) => content.querySelector?.<HTMLElement>(`[data-focus="${name}"]`) ?? null,
+    keep: (draw) => keepReading(content, draw),
   });
   const shown = (): ConfigTargetName | null => target === 'user' ? { scope: 'user' } : selected ? { scope: 'project', id: selected } : null;
   element.append(append(node('div', 'section-header'), title), append(node('div', 'tab-pills'), userChoice, projectsChoice), content, copies.element);
