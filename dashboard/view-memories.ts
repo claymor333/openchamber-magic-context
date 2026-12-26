@@ -88,8 +88,8 @@ export const renderCategory = ({ category, count, list, collapsed, onToggle, onO
     node('span', 'category-count', `(${new Intl.NumberFormat(locale).format(count)})`),
     node('span', 'category-divider'),
     chevron);
-  // It stands for the loaded memories only.
-  const row = selecting ? append(node('div', 'mcp-category-row'),
+  // It stands for the loaded memories only. A closed category has none on screen.
+  const row = selecting && !collapsed ? append(node('div', 'mcp-category-row'),
     checkbox(list?.data?.items.map((memory) => memory.id) ?? [], selecting, fill(t.memorySelectCategory, { category }), `memory-select-category:${category}`),
     head) : head;
   if (collapsed) return [row];

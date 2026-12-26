@@ -173,6 +173,25 @@ describe('the status of selected memories', () => {
     assert.match(view.text(), /2 selected/);
   });
 
+  test('holds only memories of open categories, and a closed one has no checkbox', async () => {
+    const view = await openEditing();
+    await view.check('memory-select:3');
+    await view.check('memory-select:2');
+    await view.click('memory-category:CONSTRAINTS');
+    assert.equal(view.byFocus('memory-select-category:CONSTRAINTS'), undefined);
+    assert.ok(view.byFocus('memory-select-category:NAMING'), 'an open one has it');
+    assert.match(view.text(), /1 selected/);
+    await view.click('memory-category:CONSTRAINTS');
+    assert.match(view.text(), /1 selected/, 'it does not come back');
+    assert.equal((view.byFocus('memory-select:2') as unknown as { checked: boolean }).checked, false);
+    await view.click('memory-bulk-archive');
+    await view.confirm();
+    assert.deepEqual(view.sent(), [['memory-status', { status: 'archived', entries: [{ id: 3, version: 'v3' }] }]]);
+    await view.check('memory-select:2');
+    await view.click('memory-collapse-all');
+    assert.equal(bar(view), undefined);
+  });
+
   test('asks with the number, the undo, and the effect, and sends nothing on Cancel', async () => {
     const view = await openEditing();
     await pickTwo(view);

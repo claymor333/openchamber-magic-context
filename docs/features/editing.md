@@ -125,7 +125,7 @@ The rules are those of dashboard v0.21.7. A memory is named by its number and th
 
 ### Status
 
-The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The dashboard's bulk **Delete** is not there. A change of a filter clears the selection.
+The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. Only memories of open categories are selected: closing a category gives up its selection, and its heading has no checkbox. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The dashboard's bulk **Delete** is not there. A change of a filter clears the selection.
 
 - **Active** removes an expiry date that has passed and keeps one that has not. **Permanent** removes each expiry date. **Archived** keeps it.
 - A memory that a merge replaced stays linked to the memory that replaced it, as in the dashboard, so a restored one can be injected beside that one. The panel names that memory, and the dialogs of **Restore** and **Make permanent** give the number of merged memories.

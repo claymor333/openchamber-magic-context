@@ -294,15 +294,16 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     selecting: (): Selecting | null => page.editing.allowed() ? selecting : null,
     /**
      * The bar over the list while something is selected. `visible` are the memories of the open
-     * categories, `loaded` all that are held, and `settled` says that no list is being read.
+     * categories, and `settled` says that no list is being read.
      */
-    bar: (visible: MemoryRecord[], loaded: Map<number, MemoryRecord>, settled: boolean): HTMLElement | null => {
+    bar: (visible: MemoryRecord[], settled: boolean): HTMLElement | null => {
+      const listed = new Map(visible.map((memory) => [memory.id, memory]));
       if (!page.editing.allowed()) selected.clear();
-      // A memory that left the lists is no longer selected.
-      else if (settled) for (const id of selected) if (!loaded.has(id)) selected.delete(id);
+      // A memory that left the lists, or whose category was closed, is no longer selected.
+      else if (settled) for (const id of selected) if (!listed.has(id)) selected.delete(id);
       if (!selected.size) return null;
       const t = copy[page.locale()];
-      const memories = [...selected].flatMap((id) => loaded.get(id) ?? []);
+      const memories = [...selected].flatMap((id) => listed.get(id) ?? []);
       const ids = visible.map((memory) => memory.id);
       const tooMany = selected.size > MOST;
       const count = node('span', 'bulk-action-count', fill(t.memorySelected, { count: selected.size }));

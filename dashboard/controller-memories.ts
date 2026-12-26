@@ -337,10 +337,9 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       const listed = () => [actions, drafts, results].some((box) => at(box, held) !== null);
       const wasListed = listed();
       replaceKeepingFocus(results, ...content());
-      const loaded = [...lists.values()].flatMap((list) => list.data?.items ?? []);
       const visible = openLists().flatMap((list) => list.data?.items ?? []);
       const settled = !stats.loading && [...lists.values()].every((list) => !list.loading);
-      const bar = editing.bar(visible, new Map(loaded.map((memory) => [memory.id, memory])), settled);
+      const bar = editing.bar(visible, settled);
       // The panel says why its own write was not made.
       const message = opened ? null : editing.message(null);
       replaceKeepingFocus(actions, ...bar ? [bar] : [], ...message ? [message] : []);
