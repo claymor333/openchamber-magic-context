@@ -8195,29 +8195,56 @@ var category = {
     bumpEpochs(database, sharing(database, rows), now);
   }
 };
+var DELETE_TABLES = { ...TABLES, memory_verifications: ["memory_id"], memory_embeddings: ["memory_id"] };
+var keptOf = (database, rows) => [
+  { table: "memories", rows },
+  { table: "memory_verifications", rows: rows.flatMap((row) => linksOf(database, Number(row.id))) }
+];
+var erase = (database, row, now) => {
+  const id = Number(row.id);
+  log(database, "delete", row, null, now);
+  database.run("DELETE FROM memory_verifications WHERE memory_id = ?", id);
+  database.run("DELETE FROM memory_embeddings WHERE memory_id = ?", id);
+  database.run("DELETE FROM memories WHERE id = ?", id);
+};
 var deleteBody = strictObject({ id: int(), version: string2() });
 var remove2 = {
   body: deleteBody,
-  tables: { ...TABLES, memory_verifications: ["memory_id"], memory_embeddings: ["memory_id"] },
+  tables: DELETE_TABLES,
   entries: (database, input) => sent2(database, [input]),
   touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id))] }),
   text: () => [],
-  recovery: (database, input) => [
-    { table: "memories", rows: [rowOf(database, input.id)] },
-    { table: "memory_verifications", rows: linksOf(database, input.id) }
-  ],
+  recovery: (database, input) => keptOf(database, [rowOf(database, input.id)]),
+  apply: (database, input, { now }) => erase(database, rowOf(database, input.id), now)
+};
+var bulkDeleteBody = strictObject({ entries });
+var deletePlan = (database, { entries: named }) => {
+  const rows = rowsOf3(database, named);
+  return { rows, epochs: sharing(database, rows.filter((row) => row.status !== "archived")) };
+};
+var removeSeveral = {
+  body: bulkDeleteBody,
+  tables: DELETE_TABLES,
+  entries: (database, input) => sent2(database, input.entries),
+  touches: (database, input) => {
+    const { rows, epochs } = deletePlan(database, input);
+    return { projects: [...rows.map(storedOf), ...epochs] };
+  },
+  text: () => [],
+  recovery: (database, input) => keptOf(database, deletePlan(database, input).rows),
   apply: (database, input, { now }) => {
-    log(database, "delete", rowOf(database, input.id), null, now);
-    database.run("DELETE FROM memory_verifications WHERE memory_id = ?", input.id);
-    database.run("DELETE FROM memory_embeddings WHERE memory_id = ?", input.id);
-    database.run("DELETE FROM memories WHERE id = ?", input.id);
+    const { rows, epochs } = deletePlan(database, input);
+    for (const row of rows)
+      erase(database, row, now);
+    bumpEpochs(database, epochs, now);
   }
 };
 var memoryWrites = {
   "memory-status": status2,
   "memory-content": content,
   "memory-category": category,
-  "memory-delete": remove2
+  "memory-delete": remove2,
+  "memory-bulk-delete": removeSeveral
 };
 
 // service/dashboard-writes-notes.ts

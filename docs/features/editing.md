@@ -156,7 +156,19 @@ The message that says why a write was not made stands beside the control that se
 
 ### Delete
 
-**Delete** in the panel opens a dialog. It removes the memory, its file links, and its embedding, and adds a `delete` entry to the log. The old row and file links are kept in a recovery copy; the embedding is not, because Magic Context makes it from the text again. A text of that memory that was not saved is given up. There is no delete for several memories at once.
+**Delete** in the panel opens a dialog. It removes the memory, its file links, and its embedding, and adds a `delete` entry to the log. The old row and file links are kept in a recovery copy; the embedding is not, because Magic Context makes it from the text again. A text of that memory that was not saved is given up.
+
+### Delete of several memories
+
+The write `memory-bulk-delete` takes up to 200 memories, each with its version, and deletes them in one transaction: all of them, or none when one changed, is gone, or is managed. Each is deleted as one alone is, with its own `delete` log entry. One recovery copy holds all their rows and file links. Unlike the delete of one, and unlike the dashboard, it also raises the memory epoch, once for each project that loses a memory that was not archived and for each project of its workspace, so running sessions rebuild their memory block.
+
+### Putting a deleted memory back by hand
+
+1. Find the file in `recovery/` by its `action` (`memory-delete` or `memory-bulk-delete`) and `time`.
+2. In one transaction on the Magic Context database, with `PRAGMA foreign_keys = ON`, insert the `rows` of the `memories` table first, each with all its columns, its `id` included, then the rows of `memory_verifications`. The search index follows by itself, and Magic Context makes the embedding again.
+3. Raise `project_memory_epoch` in `project_state` for the project of the memory and for the others of its workspace, so that running sessions take it in again. `project_path` there is the project's identity, `git:…` or `dir:…`.
+
+The insert is refused when a memory with the same text is in that project and category again, and for a project that Magic Context manages.
 
 ## For a new write
 

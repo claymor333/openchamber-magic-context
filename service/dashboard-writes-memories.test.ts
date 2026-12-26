@@ -1,8 +1,11 @@
 // The writes of memories against the rows that dashboard v0.21.7 makes (src-tauri/src/db.rs,
 // update_memory_status and bulk_update_memory_status), with the differences that the protection adds.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { after, afterEach, describe, test } from 'node:test';
-import { removeRoots } from './dashboard-fixtures.js';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { insert, removeRoots } from './dashboard-fixtures.js';
 import { closeServices } from './dashboard-write-fixtures.js';
 import {
   createMemoryStore, DAY, hashOf, PROJECT, RAW_IDENTITY, RAW_PATH, startMemoryService, type MemoryStore,
@@ -495,5 +498,126 @@ describe('a deleted memory', () => {
     await refused(store, 409, 'changed', () => service.write('memory-delete', { id: 999, version: entry.version }));
     const off = await startMemoryService(store, { readSettings: async () => ({ 'allow-editing': 'false' }) });
     await refused(store, 403, 'editing-off', () => off.write('memory-delete', entry));
+  });
+});
+
+describe('several deleted memories', () => {
+  type Service = Awaited<ReturnType<typeof startMemoryService>>;
+  const removeAll = async (service: Service, ...ids: number[]) => service.write('memory-bulk-delete', { entries: await service.seen(...ids) });
+
+  test('are gone with what belongs to them, with one log entry each', async () => {
+    const store = await createMemoryStore();
+    const first = store.memory({ content: 'Delete me first' });
+    const second = store.memory({ content: 'Delete me too', category: 'NAMING', project_path: RAW_PATH });
+    const other = store.memory();
+    const service = await startMemoryService(store);
+    const kept = store.row(other);
+    assert.deepEqual(await removeAll(service, first, second), done);
+    assert.deepEqual(store.rows('memories'), [kept]);
+    for (const table of ['memory_verifications', 'memory_embeddings']) {
+      assert.deepEqual(store.rows(table).map((row) => row.memory_id), [other], table);
+    }
+    assert.deepEqual(store.change((database) => database.prepare("SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'delete'").all()), []);
+    assert.deepEqual(store.log(), [[PROJECT, 'delete', first, null, 'CONSTRAINTS', null], [RAW_IDENTITY, 'delete', second, null, 'NAMING', null]]);
+  });
+
+  test('change the epoch once for each project of the workspace, however many memories it loses', async () => {
+    const store = await createMemoryStore();
+    const own = [store.memory(), store.memory(), store.memory({ project_path: 'git:def5678' })];
+    const alone = store.memory({ project_path: 'git:fff9999', status: 'permanent' });
+    store.workspace([PROJECT, 'git:def5678', 'git:eee8888']);
+    const service = await startMemoryService(store);
+    assert.deepEqual(await removeAll(service, ...own, alone), done);
+    assert.deepEqual(store.epochs(), { [PROJECT]: 1, 'git:def5678': 1, 'git:eee8888': 1, 'git:fff9999': 1 });
+  });
+
+  test('change no epoch when all of them were archived', async () => {
+    const store = await createMemoryStore();
+    const ids = [store.memory({ status: 'archived' }), store.memory({ status: 'archived' })];
+    const service = await startMemoryService(store);
+    assert.deepEqual(await removeAll(service, ...ids), done);
+    assert.deepEqual(store.epochs(), {});
+  });
+
+  test('are kept whole, with their file links, in one recovery copy', async () => {
+    const store = await createMemoryStore();
+    const ids = [store.memory({ content: 'x'.repeat(20_000) }), store.memory()];
+    const service = await startMemoryService(store);
+    const rows = store.rows('memories');
+    const links = store.rows('memory_verifications');
+    assert.deepEqual(await removeAll(service, ...ids), done);
+    assert.deepEqual((await store.copies()).map(({ action, kept }) => [action, kept]),
+      [['memory-bulk-delete', [{ table: 'memories', rows }, { table: 'memory_verifications', rows: links }]]]);
+  });
+
+  test('can be put back by hand from that copy', async () => {
+    const store = await createMemoryStore();
+    const ids = [store.memory({ merged_from: '[7]', expires_at: 5 }), store.memory({ status: 'archived' })];
+    const service = await startMemoryService(store);
+    const before = { memories: store.rows('memories'), links: store.rows('memory_verifications') };
+    assert.deepEqual(await removeAll(service, ...ids), done);
+    const [copy] = await store.copies();
+    store.change((database) => {
+      database.exec('PRAGMA foreign_keys = ON');
+      for (const { table, rows } of copy!.kept) for (const row of rows) insert(database, table, row as Record<string, SQLInputValue>);
+    });
+    assert.deepEqual({ memories: store.rows('memories'), links: store.rows('memory_verifications') }, before);
+    assert.deepEqual(store.change((database) => database.prepare("SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'fact'").all().length), 2);
+  });
+
+  test('are all kept when one changed, is gone, or belongs to a managed project', async () => {
+    const store = await createMemoryStore();
+    const first = store.memory();
+    const second = store.memory();
+    const managed = store.memory({ project_path: 'git:managed1' });
+    store.manage('git:managed1');
+    pastTriggers(store);
+    const service = await startMemoryService(store);
+    const entries = await service.seen(first, second);
+    const theirs = (await service.seen(managed))[0]!;
+    const send = (all: unknown[]) => () => service.write('memory-bulk-delete', { entries: all });
+    await refused(store, 409, 'managed-project', send([...entries, theirs]));
+    await refused(store, 409, 'changed', send([...entries, { id: 999, version: theirs.version }]));
+    store.change((database) => database.exec(`UPDATE memories SET status = 'archived' WHERE id = ${second}`));
+    await refused(store, 409, 'changed', send(entries));
+  });
+
+  test('are all kept when the copy cannot be written, the database is busy, or editing is off', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store);
+    const entries = await service.seen(id);
+    const without = await startMemoryService(store, { dataDirectory: undefined });
+    await refused(store, 500, 'copy-failed', () => without.write('memory-bulk-delete', { entries }));
+    await fs.writeFile(path.join(store.data, 'recovery'), 'not a folder');
+    await refused(store, 500, 'copy-failed', () => service.write('memory-bulk-delete', { entries }));
+    await fs.rm(path.join(store.data, 'recovery'));
+    const other = new DatabaseSync(store.file);
+    other.exec('BEGIN IMMEDIATE');
+    try {
+      assert.deepEqual(await service.write('memory-bulk-delete', { entries }), { status: 503, body: { error: 'busy' } });
+    } finally {
+      other.close();
+    }
+    const off = await startMemoryService(store, { readSettings: async () => ({ 'allow-editing': 'false' }) });
+    await refused(store, 403, 'editing-off', () => off.write('memory-bulk-delete', { entries }));
+    assert.deepEqual(await store.copies(), []);
+    assert.ok(store.row(id));
+  });
+
+  test('are 200 at most, each once', async () => {
+    const store = await createMemoryStore();
+    const ids = Array.from({ length: 201 }, () => store.memory());
+    const service = await startMemoryService(store);
+    // The page of the list holds the 200 newest.
+    const all = await service.seen(...ids.slice(1));
+    const [entry] = all;
+    for (const body of [{ entries: [...all, { id: ids[0], version: entry!.version }] }, { entries: [] }, { entries: [entry, entry] },
+      { entries: [entry], extra: 1 }]) {
+      await refused(store, 400, 'invalid-request', () => service.write('memory-bulk-delete', body));
+    }
+    assert.deepEqual(await service.write('memory-bulk-delete', { entries: all }), done);
+    assert.deepEqual(store.rows('memories').map((row) => row.id), [ids[0]]);
+    assert.equal(store.log().length, 200);
   });
 });

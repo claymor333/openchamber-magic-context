@@ -169,27 +169,62 @@ const category: DataWrite<CategoryInput> = {
   },
 };
 
+const DELETE_TABLES = { ...TABLES, memory_verifications: ['memory_id'], memory_embeddings: ['memory_id'] };
+
+/** The rows of memories and their file links. An embedding is not kept: Magic Context makes it from the text again. */
+const keptOf = (database: WriteDatabase, rows: StoredRow[]) => [
+  { table: 'memories', rows },
+  { table: 'memory_verifications', rows: rows.flatMap((row) => linksOf(database, Number(row.id))) },
+];
+
+/** One memory and what belongs to it, as the dashboard deletes it. */
+const erase = (database: WriteDatabase, row: StoredRow, now: number): void => {
+  const id = Number(row.id);
+  log(database, 'delete', row, null, now);
+  database.run('DELETE FROM memory_verifications WHERE memory_id = ?', id);
+  database.run('DELETE FROM memory_embeddings WHERE memory_id = ?', id);
+  database.run('DELETE FROM memories WHERE id = ?', id);
+};
+
 const deleteBody = z.strictObject({ id: z.int(), version: z.string() });
 
-/**
- * One memory and what belongs to it, as the dashboard deletes it. The embedding is not kept: Magic
- * Context makes it from the text again.
- */
 const remove: DataWrite<z.infer<typeof deleteBody>> = {
   body: deleteBody,
-  tables: { ...TABLES, memory_verifications: ['memory_id'], memory_embeddings: ['memory_id'] },
+  tables: DELETE_TABLES,
   entries: (database, input) => sent(database, [input]),
   touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id)!)] }),
   text: () => [],
-  recovery: (database, input) => [
-    { table: 'memories', rows: [rowOf(database, input.id)!] },
-    { table: 'memory_verifications', rows: linksOf(database, input.id) },
-  ],
+  recovery: (database, input) => keptOf(database, [rowOf(database, input.id)!]),
+  apply: (database, input, { now }) => erase(database, rowOf(database, input.id)!, now),
+};
+
+const bulkDeleteBody = z.strictObject({ entries });
+
+/** What the deletion of several memories touches: they, and the blocks that hold those not archived. */
+const deletePlan = (database: WriteDatabase, { entries: named }: z.infer<typeof bulkDeleteBody>) => {
+  const rows = rowsOf(database, named);
+  return { rows, epochs: sharing(database, rows.filter((row) => row.status !== 'archived')) };
+};
+
+/**
+ * Several selected memories as one action. Each is deleted as one alone is. The blocks that lose a
+ * memory are then built again, once, instead of running sessions taking up to 200 small changes.
+ */
+const removeSeveral: DataWrite<z.infer<typeof bulkDeleteBody>> = {
+  body: bulkDeleteBody,
+  tables: DELETE_TABLES,
+  entries: (database, input) => sent(database, input.entries),
+  touches: (database, input) => {
+    const { rows, epochs } = deletePlan(database, input);
+    return { projects: [...rows.map(storedOf), ...epochs] };
+  },
+  text: () => [],
+  recovery: (database, input) => keptOf(database, deletePlan(database, input).rows),
   apply: (database, input, { now }) => {
-    log(database, 'delete', rowOf(database, input.id)!, null, now);
-    database.run('DELETE FROM memory_verifications WHERE memory_id = ?', input.id);
-    database.run('DELETE FROM memory_embeddings WHERE memory_id = ?', input.id);
-    database.run('DELETE FROM memories WHERE id = ?', input.id);
+    // Planned before the first row is gone.
+    const { rows, epochs } = deletePlan(database, input);
+    for (const row of rows) erase(database, row, now);
+    bumpEpochs(database, epochs, now);
   },
 };
 
@@ -198,4 +233,5 @@ export const memoryWrites: Record<string, DataWrite> = {
   'memory-content': content,
   'memory-category': category,
   'memory-delete': remove,
+  'memory-bulk-delete': removeSeveral,
 };
