@@ -201,4 +201,20 @@ describe('the button that removes the kept copies', () => {
       assert.equal(document.activeElement, field);
     });
   }
+
+  test('shows no copies after a delete that worked, until a newer count arrives', async () => {
+    const { page, service, inDialog } = await open(3);
+    await page.click('recovery-clear');
+    service.copies = 0;
+    page.hold('/dashboard/editing');
+    inDialog('confirm-yes')!.emit('click');
+    await settle();
+    assert.equal(page.byFocus('recovery-clear'), undefined);
+    assert.doesNotMatch(page.text(), /kept: 3/);
+    assert.match(page.text(), /were deleted/);
+    // A change after the delete keeps a new copy.
+    service.copies = 1;
+    await page.release();
+    assert.match(page.text(), /kept: 1/);
+  });
 });

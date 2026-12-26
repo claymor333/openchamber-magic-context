@@ -15,6 +15,8 @@ export const createRecoveryCopies = (page: Page) => {
   // The delete button goes away with the copies, so this line says that it worked and takes the focus.
   let done = false;
   let visit = 0;
+  // The read that still counts the copies of before a delete that worked.
+  let deleted: unknown = null;
   const status = node('p', 'mc-copies-done');
   status.setAttribute('role', 'status');
   status.setAttribute('tabindex', '-1');
@@ -38,6 +40,8 @@ export const createRecoveryCopies = (page: Page) => {
       const result = await page.editing.write('recovery-clear', {});
       message = left === visit ? writeMessage(result, page.locale()) : null;
       done = result.kind === 'done' && left === visit;
+      // `write` has started the next read, so what is here now is the old count.
+      if (result.kind === 'done') deleted = state.data;
       page.render();
       // A field that the user went to in the meantime keeps the focus. The read of the new count may
       // have taken the button away before the answer was here.
@@ -59,7 +63,7 @@ export const createRecoveryCopies = (page: Page) => {
       message = null;
     },
     render: (): void => {
-      const kept = state.data ? state.data.copies : 0;
+      const kept = state.data && state.data !== deleted ? state.data.copies : 0;
       const signature = JSON.stringify([page.locale(), kept, message, done]);
       if (signature === drawn) return;
       drawn = signature;
