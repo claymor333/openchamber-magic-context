@@ -567,6 +567,10 @@ describe('config editing: what the user is told and shown', () => {
     const view = await open({ dreamer: { oldKeys: true, oldKeysFile: '/work/one/.cortexkit/magic-context.jsonc' } });
     assert.match(view.text(), /old form/);
     assert.match(view.text(), /The file with them: \/work\/one\/\.cortexkit\/magic-context\.jsonc/);
+    // The notice and its file are one box.
+    const boxes = view.byClass('note').filter((box) => /old form|The file with them/.test(box.text));
+    assert.equal(boxes.length, 1);
+    assert.match(boxes[0]!.text, /old form.*The file with them/s);
     assert.equal(view.input('dreamer.tasks.verify.schedule')!.readOnly, true);
     assert.equal(view.input('toast_duration_ms')!.readOnly, false);
   });

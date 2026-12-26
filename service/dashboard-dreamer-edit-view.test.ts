@@ -154,6 +154,9 @@ describe('dreamer editing: the switch of a task', () => {
     const view = await open({ dreamer: { oldKeys: true, oldKeysFile: '/home/x/magic-context.jsonc' } });
     assert.match(view.text(), /old form/);
     assert.match(view.text(), /The file with them: \/home\/x\/magic-context\.jsonc/);
+    // The notice and its file are one box.
+    const boxes = view.byClass('dreamer-note').filter((box) => /old form|The file with them/.test(box.text));
+    assert.equal(boxes.length, 1);
     assert.equal(view.flag('dream-switch:verify', 'aria-disabled'), 'true');
     await view.press('dream-switch:verify');
     await view.press('dream-switch:verify');
