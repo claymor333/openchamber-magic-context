@@ -59,6 +59,24 @@ describe('a drawing while the user is in a text field', () => {
     assert.equal(focused(), field);
   });
 
+  // A phone keyboard composes every word, so a search that waited would filter after the word only.
+  test('does not wait in a search field, whose results follow what is typed', async () => {
+    page = await openPage();
+    page.answers['/dashboard/logs'] = {
+      ...envelope, path: '/tmp/x.log', cursor: '1', reset: true, skipped: false,
+      entries: [{ id: 1, at: null, level: null, session: null, component: 'general', text: 'alpha entry', truncated: false }],
+    };
+    await page.start();
+    await page.open('logs');
+    assert.match(page.text(), /alpha entry/);
+    const search = page.root.find((element) => element.tagName === 'input' && element.className === 'search-input')!;
+    search.focus();
+    (page.document.listener('compositionstart') as (event: object) => void)({ target: search });
+    search.value = 'nothing like it';
+    search.emit('input');
+    assert.doesNotMatch(page.text(), /alpha entry/);
+  });
+
   test('does not wait for an input method whose field no longer has the focus', async () => {
     const { emit, draw } = await editing();
     await emit('compositionstart');

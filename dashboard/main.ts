@@ -110,17 +110,18 @@ const noticeFor = (resources: Resource<{ state: string }>[]): { text: string; wa
   return { text: readAt ? fill(t.readAt, { time: clockTime(readAt, locale) }) : t.loading, warn: false };
 };
 
-// The field in which an input method composes. A drawing moves a field, which ends the composition.
-let composing: EventTarget | null = null;
+// The field in which an input method composes. A drawing that moves a field ends the composition.
+// A search box (`data-live`) stays in place, and its results need the drawing.
+let composing: HTMLElement | null = null;
 let drawWaits = false;
-document.addEventListener('compositionstart', (event) => { composing = event.target; });
+document.addEventListener('compositionstart', (event) => { composing = event.target as HTMLElement; });
 document.addEventListener('compositionend', () => {
   composing = null;
   if (drawWaits) queueMicrotask(renderActive);
 });
 
 const renderActive = (): void => {
-  drawWaits = composing !== null && composing === document.activeElement;
+  drawWaits = composing !== null && composing === document.activeElement && composing.getAttribute('data-live') === null;
   if (drawWaits) return;
   const { text, warn } = noticeFor(active.resources());
   if (notice.textContent !== text) notice.textContent = text;

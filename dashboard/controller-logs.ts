@@ -20,6 +20,7 @@ export const logsView: ViewFactory = (page) => {
   const live = node('span', 'mc-live');
   const search = node('input', 'search-input') as HTMLInputElement;
   search.type = 'search';
+  search.setAttribute('data-live', '');
   const sessionSlot = node('div');
   const componentSlot = node('div');
   const pause = button('btn sm', '', 'logs-pause', () => {

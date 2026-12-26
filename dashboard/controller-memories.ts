@@ -47,6 +47,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   searchInput.type = 'text';
   searchInput.maxLength = SEARCH_MOST;
   searchInput.setAttribute('data-focus', 'memory-search');
+  searchInput.setAttribute('data-live', '');
   const statusSelect = node('select', 'mcp-select') as HTMLSelectElement;
   statusSelect.setAttribute('data-focus', 'memory-status');
   const statusOptions = STATUSES.map(([value]) => {

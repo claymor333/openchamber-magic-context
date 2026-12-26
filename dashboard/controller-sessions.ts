@@ -26,6 +26,7 @@ export const sessionsTab: ProjectTabFactory = (page, project) => {
   const searchInput = node('input', 'search-input') as HTMLInputElement;
   searchInput.type = 'text';
   searchInput.setAttribute('data-focus', 'session-search');
+  searchInput.setAttribute('data-live', '');
   searchInput.maxLength = SEARCH_MOST;
   const harnessSelect = node('select', 'mcp-select') as HTMLSelectElement;
   harnessSelect.setAttribute('data-focus', 'session-harness');
