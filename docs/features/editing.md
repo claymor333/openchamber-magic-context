@@ -135,6 +135,18 @@ The panel offers **active**, **permanent**, and **archived** with **Apply**, and
 
 The row keeps its stored project path. The log and the epochs use the project's identity.
 
+### Text and category
+
+**Edit Content** in the panel puts the text in a box, with **Save** and **Cancel**. The text is saved trimmed, and an empty one is refused. There is no edit button for a memory with a hidden credential.
+
+- The rules are those of Magic Context's own update, which does more than the dashboard's: the memory becomes private (not shareable), its classification marker and memory mural cue are cleared, and its file links and embedding are deleted, so that Magic Context makes them again. The log gets an `update` entry. The epoch does not change.
+- The old row and its file links are kept in a recovery copy.
+- A text that is not saved stays while the page is open, also after the tab is left. It is saved only against the version that the edit began with, so a change by another is not overwritten.
+
+The category is one of the five of Magic Context. After a pick, **Apply** saves it. The memory block of the project and its workspace is built again; the log gets no entry and no copy is kept.
+
+Both are refused with a message when another memory of the category has the same text, however it is written in upper and lower case and spaces.
+
 ## For a new write
 
 1. In `service/dashboard-writes-<view>.ts`, make a `DataWrite` (see `service/dashboard-write.ts`):

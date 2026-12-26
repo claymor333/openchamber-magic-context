@@ -13,6 +13,14 @@ const MOST = 200;
 const STATUSES = ['active', 'permanent', 'archived'] as const;
 type Status = (typeof STATUSES)[number];
 
+const CATEGORIES = [
+  ['PROJECT_RULES', 'categoryProjectRules'], ['ARCHITECTURE', 'categoryArchitecture'], ['CONSTRAINTS', 'categoryConstraints'],
+  ['CONFIG_VALUES', 'categoryConfigValues'], ['NAMING', 'categoryNaming'],
+] as const;
+
+/** A text that is not saved yet, with the version of the memory that the edit began with. */
+type Draft = { version: string; text: string };
+
 const NOTES = {
   active: ['memoryStatusNoteActive', 'memorySessionsRebuild'],
   permanent: ['memoryStatusNotePermanent', 'memorySessionsRebuild'],
@@ -40,8 +48,11 @@ export const checkbox = (ids: number[], selecting: Selecting, label: string, foc
 };
 
 export type PanelEditing = {
-  /** Takes the place of the status in the table of fields. */
+  /** Take the place of the category and the status in the table of fields. */
+  category: HTMLElement;
   status: HTMLElement;
+  /** Takes the place of the memory's text while it is edited, or goes under it. */
+  content: { box: HTMLElement | null; below: HTMLElement[] };
   /** Under the memory: what can be done with all of it. */
   actions: HTMLElement[];
 };
@@ -49,17 +60,29 @@ export type PanelEditing = {
 export const createMemoryEditing = (page: Page, { reload, done }: {
   /** Reads again what a write may have changed. */
   reload: () => void;
-  /** A change of this memory is made, so its panel closes, as in the dashboard. */
-  done: (id: number) => void;
+  /**
+   * A change of this memory is made, which was sent with `version`. As in the dashboard, the panel
+   * stays open with `changed`, or closes when only the status changed.
+   */
+  done: (id: number, version: string, changed?: Partial<MemoryRecord>) => void;
 }) => {
   const selected = new Set<number>();
   /** The status that was picked in the panel and is not applied yet. */
   let picked: string | null = null;
+  let pickedCategory: string | null = null;
+  /** The memory whose text is in the box. One with a draft is in the box too. */
+  let editingText: number | null = null;
+  const draftKey = (id: number): string => `memory:${id}`;
+  const draftOf = (id: number): Draft | null => {
+    const text = page.drafts.get(draftKey(id));
+    return text === undefined ? null : JSON.parse(text) as Draft;
+  };
   /** Why the last write was not made. `id` is the memory of the panel that sent it, or null. */
   let failed: { id: number | null; result: WriteResult } | null = null;
   let sending = false;
 
-  const write = async (name: string, body: object, id: number | null): Promise<void> => {
+  /** `id` and `version` are those of the panel that sends it; `then` runs when it is done. */
+  const write = async (name: string, body: object, id: number | null, then: () => void): Promise<void> => {
     if (sending) return;
     sending = true;
     failed = null;
@@ -67,11 +90,7 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
     const result = await page.editing.write(name, body);
     sending = false;
     if (result.kind !== 'done') failed = { id, result };
-    else if (id === null) selected.clear();
-    else {
-      picked = null;
-      done(id);
-    }
+    else then();
     // Also after a refusal: what is on screen is older than what made the service refuse.
     reload();
     page.render();
@@ -106,7 +125,93 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
         ? [t.memoryRestoreTitle, [t.memoryRestoreText, ...permanent ? [fill(t.memoryRestorePermanent, { count: permanent })] : [], t.memorySessionsRebuild], t.memoryRestore]
         : [t.memoryPermanentTitle, [t.memoryPermanentText, t.memorySessionsRebuild], t.memoryMakePermanent];
     if (!await confirmDialog({ title: fill(title, { count }), lines, confirm, cancel: t.dialogCancel })) return;
-    await write('memory-status', { status, entries }, null);
+    await write('memory-status', { status, entries }, null, () => selected.clear());
+  };
+
+  const setStatus = (memory: MemoryRecord, status: string): Promise<void> =>
+    write('memory-status', { status, entries: [named(memory)] }, memory.id, () => {
+      picked = null;
+      done(memory.id, memory.version!);
+    });
+
+  const menu = (focusKey: string, label: string, options: Array<[string, string]>, value: string, pick: (value: string) => void): HTMLElement => {
+    const select = node('select', 'mcp-select') as HTMLSelectElement;
+    select.setAttribute('data-focus', focusKey);
+    select.setAttribute('aria-label', label);
+    select.append(...options.map(([name, text]) => {
+      const option = node('option', '', text) as HTMLOptionElement;
+      option.value = name;
+      return option;
+    }));
+    select.value = value;
+    select.addEventListener('change', () => {
+      pick(select.value);
+      failed = null;
+      page.render();
+    });
+    return select;
+  };
+
+  const categoryCell = (memory: MemoryRecord): HTMLElement => {
+    const t = copy[page.locale()];
+    const offered: Array<[string, string]> = CATEGORIES.map(([name, key]) => [name, t[key]]);
+    if (!CATEGORIES.some(([name]) => name === memory.category)) offered.unshift([memory.category, memory.category]);
+    const chosen = pickedCategory ?? memory.category;
+    const cell = append(node('div', 'mcp-edit'),
+      menu('memory-pick-category', t.memoryCategory, offered, chosen, (value) => { pickedCategory = value; }));
+    if (chosen !== memory.category) {
+      cell.append(button('btn sm', t.memoryApply, 'memory-apply-category', () => {
+        void write('memory-category', { ...named(memory), category: chosen }, memory.id, () => {
+          pickedCategory = null;
+          done(memory.id, memory.version!, { category: chosen });
+        });
+      }), node('p', 'mcp-edit-note', t.memorySessionsRebuild));
+    }
+    return cell;
+  };
+
+  const textParts = (memory: MemoryRecord): PanelEditing['content'] => {
+    const t = copy[page.locale()];
+    const draft = draftOf(memory.id);
+    if (!draft && editingText !== memory.id) {
+      return {
+        box: null,
+        below: [memory.textHidden ? node('p', 'mcp-edit-note', t.memoryTextHidden) : button('btn sm', t.memoryEditContent, 'memory-edit', () => {
+          editingText = memory.id;
+          page.render();
+          document.querySelector?.<HTMLElement>('[data-focus="memory-content"]')?.focus();
+        })],
+      };
+    }
+    const box = node('textarea', 'mcp-editor') as HTMLTextAreaElement;
+    box.setAttribute('data-focus', 'memory-content');
+    box.setAttribute('aria-label', t.memoryEditContent);
+    box.value = draft?.text ?? memory.content;
+    /** Nothing to save: the text is the old one, or empty. */
+    const off = (): boolean => sending || !draftOf(memory.id)?.text.trim();
+    const save = button('btn sm primary', t.memorySave, 'memory-save', () => {
+      const typed = draftOf(memory.id);
+      if (!typed || off()) return;
+      void write('memory-content', { id: memory.id, version: typed.version, content: typed.text }, memory.id, () => {
+        page.drafts.clear(draftKey(memory.id));
+        editingText = null;
+        done(memory.id, typed.version, { content: typed.text.trim() });
+      });
+    });
+    save.setAttribute('aria-disabled', String(off()));
+    // The panel is not drawn again while the user types, so the button follows here.
+    box.addEventListener('input', () => {
+      if (box.value === memory.content) page.drafts.clear(draftKey(memory.id));
+      else page.drafts.set(draftKey(memory.id), JSON.stringify({ version: draftOf(memory.id)?.version ?? memory.version!, text: box.value }));
+      save.setAttribute('aria-disabled', String(off()));
+    });
+    const cancel = button('btn sm', t.dialogCancel, 'memory-edit-cancel', () => {
+      page.drafts.clear(draftKey(memory.id));
+      editingText = null;
+      failed = null;
+      page.render();
+    });
+    return { box, below: [append(node('div', 'mcp-edit'), save, cancel), node('p', 'mcp-edit-note', `${t.memorySaveNote} ${t.memorySessionsSmall}`)] };
   };
 
   return {
@@ -156,53 +261,43 @@ export const createMemoryEditing = (page: Page, { reload, done }: {
       return element;
     },
     /** What the panel has to be drawn again for. */
-    state: () => [page.editing.allowed(), picked, failed, sending],
+    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending],
     panel: (memory: MemoryRecord): PanelEditing | undefined => {
-      if (!page.editing.allowed()) return undefined;
+      // No version: the memory was just saved and no list holds it anew, so there is nothing to check against.
+      if (!page.editing.allowed() || !memory.version) return undefined;
       const t = copy[page.locale()];
-      const select = node('select', 'mcp-select') as HTMLSelectElement;
-      select.setAttribute('data-focus', 'memory-pick-status');
-      select.setAttribute('aria-label', t.memoryStatus);
-      const offered: string[] = STATUSES.includes(memory.status as Status) ? [...STATUSES] : [memory.status, ...STATUSES];
-      select.append(...offered.map((value) => {
-        const option = node('option', '', value) as HTMLOptionElement;
-        option.value = value;
-        return option;
-      }));
       const chosen = picked ?? memory.status;
-      select.value = chosen;
-      select.addEventListener('change', () => {
-        picked = select.value;
-        failed = null;
-        page.render();
-      });
-      const status = append(node('div', 'mcp-edit'), select);
+      const offered: string[] = STATUSES.includes(memory.status as Status) ? [...STATUSES] : [memory.status, ...STATUSES];
+      const status = append(node('div', 'mcp-edit'),
+        menu('memory-pick-status', t.memoryStatus, offered.map((value) => [value, value]), chosen, (value) => { picked = value; }));
       if (chosen !== memory.status) {
         status.append(secondClickButton({
           className: 'btn sm', label: t.memoryApply, again: t.confirmAgain, focusKey: 'memory-apply-status',
-          run: () => write('memory-status', { status: chosen, entries: [named(memory)] }, memory.id),
+          run: () => setStatus(memory, chosen),
         }), ...NOTES[chosen as Status].map((key) => node('p', 'mcp-edit-note', t[key])));
       }
       return {
+        category: categoryCell(memory),
         status,
+        content: textParts(memory),
         actions: memory.status === 'archived' ? [] : [
           secondClickButton({
             className: 'btn sm', label: t.memoryArchive, again: t.confirmAgain, focusKey: 'memory-archive',
-            run: () => write('memory-status', { status: 'archived', entries: [named(memory)] }, memory.id),
+            run: () => setStatus(memory, 'archived'),
           }),
           node('p', 'mcp-edit-note', t.memoryArchiveNote),
         ],
       };
     },
-    /** The panel closed, so what was picked in it is given up. */
+    /** The panel closed, so what was picked in it is given up. A text that is not saved stays. */
     closed: (): void => {
-      picked = null;
+      picked = pickedCategory = editingText = null;
       if (failed?.id !== null) failed = null;
     },
     /** A filter changed or the user left: the selection does not carry over. */
     reset: (): void => {
       selected.clear();
-      picked = null;
+      picked = pickedCategory = editingText = null;
       failed = null;
     },
   };

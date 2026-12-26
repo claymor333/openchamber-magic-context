@@ -41,14 +41,15 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
   const panel = append(node('div', 'slide-panel'),
     append(node('div', 'mcp-panel-head'), node('h2', 'mcp-panel-title', title), button('btn sm', t.memoryClose, 'memory-close', onClose)),
     table([
-      [t.memoryCategory, Object.hasOwn(CATEGORY_NAMES, memory.category) ? t[CATEGORY_NAMES[memory.category as keyof typeof CATEGORY_NAMES]] : memory.category],
+      [t.memoryCategory, edit?.category ?? (Object.hasOwn(CATEGORY_NAMES, memory.category) ? t[CATEGORY_NAMES[memory.category as keyof typeof CATEGORY_NAMES]] : memory.category)],
       [t.memoryStatus, edit?.status ?? memory.status],
       [t.memorySource, memory.sourceType ?? '—'],
       [t.memoryImportanceField, memory.importance === null ? '—' : `${memory.importance} ${t.memoryScored}`],
       [t.memoryScope, memory.scope === null ? '—' : `${memory.scope}${sharing}`],
       [t.memoryProject, memory.project],
     ]),
-    node('div', 'mcp-memory-full', memory.content),
+    edit?.content.box ?? node('div', 'mcp-memory-full', memory.content),
+    ...edit ? [append(node('div', 'mcp-text-actions'), ...edit.content.below)] : [],
     node('div', 'category-header', t.memoryStats),
     table([
       [t.memorySeenField, times(memory.seenCount)],

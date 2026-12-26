@@ -8070,9 +8070,11 @@ var directiveWrites = {
 };
 
 // service/dashboard-writes-memories.ts
+import { createHash as createHash6 } from "node:crypto";
 var MOST = 200;
 var entry = strictObject({ id: int(), version: string2() });
 var entries = array(entry).check(_minLength(1), _maxLength(MOST), refine((found) => new Set(found.map(({ id }) => id)).size === found.length));
+var CATEGORIES = ["PROJECT_RULES", "ARCHITECTURE", "CONSTRAINTS", "CONFIG_VALUES", "NAMING"];
 var COLUMNS = ["id", "project_path", "category", "content", "status", "expires_at", "updated_at"];
 var TABLES = {
   memories: COLUMNS,
@@ -8136,7 +8138,65 @@ var status2 = {
       log(database, "archive", row, null, now);
   }
 };
-var memoryWrites = { "memory-status": status2 };
+var hashOf2 = (content) => createHash6("md5").update(content.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
+var contentBody = strictObject({ id: int(), version: string2(), content: string2().check(refine((text) => text.trim() !== "")) });
+var rewritten = (database, { id, content }) => {
+  const row = rowOf(database, id);
+  return String(row.content) === content.trim() ? undefined : row;
+};
+var linksOf = (database, id) => database.all("SELECT * FROM memory_verifications WHERE memory_id = ?", id);
+var content = {
+  body: contentBody,
+  tables: {
+    ...TABLES,
+    memories: [...COLUMNS, "normalized_hash", "shareable", "classified_at", "mural_cue", "mural_cue_hash", "mural_cue_at", "mural_cue_rejection_count"],
+    memory_verifications: ["memory_id"],
+    memory_embeddings: ["memory_id"]
+  },
+  entries: (database, input) => sent2(database, [input]),
+  touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id))] }),
+  text: (database, input) => [{ stored: String(rowOf(database, input.id).content), next: input.content.trim(), limit: Infinity }],
+  recovery: (database, input) => {
+    const row = rewritten(database, input);
+    return row ? [{ table: "memories", rows: [row] }, { table: "memory_verifications", rows: linksOf(database, input.id) }] : [];
+  },
+  apply: (database, input, { now }) => {
+    const row = rewritten(database, input);
+    if (!row)
+      return;
+    const text = input.content.trim();
+    database.run(`UPDATE memories SET content = ?, normalized_hash = ?, updated_at = ?, shareable = 0, classified_at = NULL,
+      mural_cue = NULL, mural_cue_hash = NULL, mural_cue_at = NULL, mural_cue_rejection_count = 0 WHERE id = ?`, text, hashOf2(text), now, input.id);
+    database.run("DELETE FROM memory_verifications WHERE memory_id = ?", input.id);
+    database.run("DELETE FROM memory_embeddings WHERE memory_id = ?", input.id);
+    log(database, "update", row, text, now);
+  }
+};
+var categoryBody = strictObject({ id: int(), version: string2(), category: _enum(CATEGORIES) });
+var moved = (database, { id, category }) => {
+  const row = rowOf(database, id);
+  return row.category === category ? [] : [row];
+};
+var category = {
+  body: categoryBody,
+  tables: TABLES,
+  entries: (database, input) => sent2(database, [input]),
+  touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id)), ...sharing(database, moved(database, input))] }),
+  text: () => [],
+  recovery: () => [],
+  apply: (database, input, { now }) => {
+    const rows = moved(database, input);
+    if (!rows.length)
+      return;
+    database.run("UPDATE memories SET category = ?, updated_at = ? WHERE id = ?", input.category, now, input.id);
+    bumpEpochs(database, sharing(database, rows), now);
+  }
+};
+var memoryWrites = {
+  "memory-status": status2,
+  "memory-content": content,
+  "memory-category": category
+};
 
 // service/dashboard-writes-notes.ts
 var sent3 = { id: int(), version: string2() };
@@ -8273,14 +8333,14 @@ var remove2 = {
     bumpEpochs2(database, old, now);
   }
 };
-var category = _enum(SHARE_CATEGORIES);
+var category2 = _enum(SHARE_CATEGORIES);
 var saveBody = strictObject({
   ...chosen,
   name: optional(string2()),
   add: optional(array(strictObject({ identity: string2(), name: optional(string2()) }))),
   remove: optional(array(string2())),
   displayNames: optional(array(strictObject({ identity: string2(), name: string2() }))),
-  shareCategories: optional(array(category))
+  shareCategories: optional(array(category2))
 });
 var plan = (database, input, projects) => {
   const current = workspace(database, input.id);
@@ -8717,7 +8777,7 @@ var createEditing = (config, options = {}) => {
 };
 
 // service/log-tail.ts
-import { createHash as createHash6, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash7, randomBytes as randomBytes3 } from "node:crypto";
 import fs8 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES2 = 64 * 1024;
@@ -8786,7 +8846,7 @@ var parseMagicContextLogLine = (line) => {
     cacheWrite: numberIn("cache(?:\\.write| write)")
   };
 };
-var eventId = (event) => createHash6("sha256").update(JSON.stringify(event)).digest("hex");
+var eventId = (event) => createHash7("sha256").update(JSON.stringify(event)).digest("hex");
 
 class MagicContextLogTailProvider {
   candidates;

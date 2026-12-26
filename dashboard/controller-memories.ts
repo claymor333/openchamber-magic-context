@@ -68,6 +68,8 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   /** Holds the panel of the opened memory. It is drawn apart from the list, so it keeps its scroll position. */
   const overlay = node('div');
   let opened: MemoryRecord | null = null;
+  /** The version of the opened memory that a write replaced. A list may still hold it for a moment. */
+  let replaced: string | null = null;
   let drawn = '';
   const mural = createMural(page, project.identity);
   element.append(mural.element, filters, actions, results, overlay);
@@ -142,7 +144,14 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       void mural.resource.reloadFresh();
       openLists().forEach((list) => void list.reloadFresh());
     },
-    done: (id) => { if (opened?.id === id) close(); },
+    done: (id, version, changed) => {
+      if (opened?.id !== id || opened.version !== version) return;
+      if (!changed) return close();
+      replaced = version;
+      // Without a version until a list holds it anew, so nothing is changed against the old one.
+      opened = { ...opened, ...changed, version: '' };
+      if (changed.category) collapsed.delete(changed.category);
+    },
   });
 
   const forget = (): void => {
@@ -159,7 +168,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   /** The memory as its list holds it now. One that no list holds stays as it was. */
   const latest = (memory: MemoryRecord): MemoryRecord => {
     for (const list of lists.values()) {
-      const found = list.data?.items.find((item) => item.id === memory.id);
+      const found = list.data?.items.find((item) => item.id === memory.id && (replaced === null || item.version !== replaced));
       if (found) return found;
     }
     return memory;
@@ -181,6 +190,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   };
   const open = (memory: MemoryRecord): void => {
     opened = memory;
+    replaced = null;
     page.render();
     overlay.querySelector?.<HTMLElement>('[data-focus="memory-close"]')?.focus();
   };

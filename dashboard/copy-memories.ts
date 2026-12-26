@@ -90,6 +90,10 @@ const en = {
   memoryPermanentTitle: 'Make selected memories permanent: {count}',
   memoryPermanentText: 'Permanent memories never expire. Each expiry date is removed and cannot be restored here. You can change the status back.',
   memoryBulkLimit: 'Select 200 memories at most.',
+  memoryEditContent: 'Edit Content',
+  memorySave: 'Save',
+  memorySaveNote: 'Saving makes the memory private and drops its classification and file links until Dreamer works on it again.',
+  memoryTextHidden: 'A part of this text is hidden, so it cannot be edited here.',
 };
 
 // Every locale has every key of `en`, or the type check fails.
@@ -184,6 +188,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Hacer permanentes las memorias seleccionadas: {count}',
     memoryPermanentText: 'Las memorias permanentes nunca caducan. Cada fecha de caducidad se elimina y no se puede recuperar aquí. Puedes volver a cambiar el estado.',
     memoryBulkLimit: 'Selecciona como máximo 200 memorias.',
+    memoryEditContent: 'Editar contenido',
+    memorySave: 'Guardar',
+    memorySaveNote: 'Al guardar, la memoria pasa a ser privada y pierde su clasificación y sus enlaces a archivos hasta que Dreamer vuelva a trabajar en ella.',
+    memoryTextHidden: 'Una parte de este texto está oculta, así que no se puede editar aquí.',
   },
   fr: {
     tabMemories: 'Mémoires',
@@ -274,6 +282,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Rendre permanents les souvenirs sélectionnés : {count}',
     memoryPermanentText: 'Les souvenirs permanents n’expirent jamais. Chaque date d’expiration est supprimée et ne peut pas être rétablie ici. Vous pouvez remettre l’ancien statut.',
     memoryBulkLimit: 'Sélectionnez au plus 200 souvenirs.',
+    memoryEditContent: 'Modifier le contenu',
+    memorySave: 'Enregistrer',
+    memorySaveNote: 'L’enregistrement rend le souvenir privé et supprime sa classification et ses liens vers des fichiers jusqu’à ce que Dreamer le retraite.',
+    memoryTextHidden: 'Une partie de ce texte est masquée, il ne peut donc pas être modifié ici.',
   },
   de: {
     tabMemories: 'Erinnerungen',
@@ -364,6 +376,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Ausgewählte Erinnerungen dauerhaft machen: {count}',
     memoryPermanentText: 'Dauerhafte Erinnerungen laufen nie ab. Jedes Ablaufdatum wird entfernt und kann hier nicht wiederhergestellt werden. Der Status lässt sich zurückstellen.',
     memoryBulkLimit: 'Wähle höchstens 200 Erinnerungen aus.',
+    memoryEditContent: 'Inhalt bearbeiten',
+    memorySave: 'Speichern',
+    memorySaveNote: 'Beim Speichern wird die Erinnerung privat und verliert Einstufung und Dateiverknüpfungen, bis Dreamer sie erneut bearbeitet.',
+    memoryTextHidden: 'Ein Teil dieses Texts ist ausgeblendet, daher kann er hier nicht bearbeitet werden.',
   },
   ja: {
     tabMemories: 'メモリ',
@@ -454,6 +470,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: '選択したメモリを永続にする: {count} 件',
     memoryPermanentText: '永続メモリは期限切れになりません。有効期限はすべて削除され、ここでは元に戻せません。ステータスは戻せます。',
     memoryBulkLimit: '選択できるのは 200 件までです。',
+    memoryEditContent: '内容を編集',
+    memorySave: '保存',
+    memorySaveNote: '保存するとメモリは非公開になり、Dreamer が再び処理するまで分類とファイルの関連付けが削除されます。',
+    memoryTextHidden: 'このテキストは一部が非表示のため、ここでは編集できません。',
   },
   ko: {
     tabMemories: '메모리',
@@ -544,6 +564,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: '선택한 메모리를 영구로 설정: {count}개',
     memoryPermanentText: '영구 메모리는 만료되지 않습니다. 모든 만료일이 삭제되며 여기서 복원할 수 없습니다. 상태는 다시 바꿀 수 있습니다.',
     memoryBulkLimit: '메모리는 200개까지만 선택하세요.',
+    memoryEditContent: '내용 편집',
+    memorySave: '저장',
+    memorySaveNote: '저장하면 메모리가 비공개가 되며 Dreamer가 다시 처리할 때까지 분류와 파일 연결이 삭제됩니다.',
+    memoryTextHidden: '이 텍스트는 일부가 숨겨져 있어 여기서 편집할 수 없습니다.',
   },
   pl: {
     tabMemories: 'Pamięć',
@@ -634,6 +658,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Ustaw zaznaczone wspomnienia jako trwałe: {count}',
     memoryPermanentText: 'Trwałe wspomnienia nigdy nie wygasają. Każda data wygaśnięcia zostanie usunięta i nie da się jej tu przywrócić. Status można zmienić z powrotem.',
     memoryBulkLimit: 'Zaznacz najwyżej 200 wspomnień.',
+    memoryEditContent: 'Edytuj treść',
+    memorySave: 'Zapisz',
+    memorySaveNote: 'Zapisanie czyni wspomnienie prywatnym i usuwa jego klasyfikację oraz powiązania z plikami, dopóki Dreamer nie zajmie się nim ponownie.',
+    memoryTextHidden: 'Część tego tekstu jest ukryta, więc nie można go tu edytować.',
   },
   'pt-BR': {
     tabMemories: 'Memórias',
@@ -724,6 +752,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Tornar permanentes as memórias selecionadas: {count}',
     memoryPermanentText: 'Memórias permanentes nunca expiram. Cada data de expiração é removida e não pode ser restaurada aqui. Você pode voltar o status.',
     memoryBulkLimit: 'Selecione no máximo 200 memórias.',
+    memoryEditContent: 'Editar conteúdo',
+    memorySave: 'Salvar',
+    memorySaveNote: 'Ao salvar, a memória fica privada e perde a classificação e os vínculos com arquivos até o Dreamer trabalhar nela de novo.',
+    memoryTextHidden: 'Uma parte deste texto está oculta, por isso não pode ser editado aqui.',
   },
   tr: {
     tabMemories: 'Anılar',
@@ -814,6 +846,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Seçili anıları kalıcı yap: {count}',
     memoryPermanentText: 'Kalıcı anıların süresi dolmaz. Tüm sona erme tarihleri silinir ve burada geri getirilemez. Durumu geri alabilirsiniz.',
     memoryBulkLimit: 'En fazla 200 anı seçin.',
+    memoryEditContent: 'İçeriği düzenle',
+    memorySave: 'Kaydet',
+    memorySaveNote: 'Kaydedince anı özel olur; sınıflandırması ve dosya bağlantıları Dreamer yeniden işleyene kadar silinir.',
+    memoryTextHidden: 'Bu metnin bir bölümü gizli olduğundan burada düzenlenemez.',
   },
   uk: {
     tabMemories: 'Спогади',
@@ -904,6 +940,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: 'Зробити вибрані спогади постійними: {count}',
     memoryPermanentText: 'Постійні спогади не завершуються. Кожну дату завершення буде видалено, і тут її не відновити. Статус можна повернути.',
     memoryBulkLimit: 'Виберіть не більше 200 спогадів.',
+    memoryEditContent: 'Редагувати вміст',
+    memorySave: 'Зберегти',
+    memorySaveNote: 'Після збереження спогад стає приватним і втрачає класифікацію та зв’язки з файлами, доки Dreamer не опрацює його знову.',
+    memoryTextHidden: 'Частину цього тексту приховано, тому його не можна редагувати тут.',
   },
   'zh-CN': {
     tabMemories: '记忆',
@@ -994,6 +1034,10 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: '将所选记忆设为永久：{count} 条',
     memoryPermanentText: '永久记忆永不过期。所有到期日期都会被移除，此处无法恢复。状态可以改回。',
     memoryBulkLimit: '最多选择 200 条记忆。',
+    memoryEditContent: '编辑内容',
+    memorySave: '保存',
+    memorySaveNote: '保存后，该记忆会变为私有，分类和文件关联会被清除，直到 Dreamer 再次处理。',
+    memoryTextHidden: '此文本有一部分被隐藏，因此无法在此编辑。',
   },
   'zh-TW': {
     tabMemories: '記憶',
@@ -1084,5 +1128,9 @@ export const memoriesCopy: Record<Locale, typeof en> = {
     memoryPermanentTitle: '將所選記憶設為永久：{count} 筆',
     memoryPermanentText: '永久記憶永不過期。所有到期日都會被移除，此處無法還原。狀態可以改回。',
     memoryBulkLimit: '最多選取 200 筆記憶。',
+    memoryEditContent: '編輯內容',
+    memorySave: '儲存',
+    memorySaveNote: '儲存後，該記憶會變為私有，分類和檔案關聯會被清除，直到 Dreamer 再次處理。',
+    memoryTextHidden: '此文字有一部分被隱藏，因此無法在此編輯。',
   },
 };

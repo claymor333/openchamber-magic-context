@@ -1,5 +1,6 @@
 // The writes of memories. Their rules are those of dashboard v0.21.7 (src-tauri/src/db.rs). The gate
 // in dashboard-write.ts adds the checks, the transaction, and the recovery copy.
+import { createHash } from 'node:crypto';
 import * as z from 'zod/mini';
 import { identityOf, memoryVersion } from './dashboard-memories.js';
 import type { DataWrite, StoredRow, WriteDatabase } from './dashboard-write.js';
@@ -11,6 +12,7 @@ const entry = z.strictObject({ id: z.int(), version: z.string() });
 const entries = z.array(entry).check(z.minLength(1), z.maxLength(MOST),
   z.refine((found) => new Set(found.map(({ id }) => id)).size === found.length));
 
+const CATEGORIES = ['PROJECT_RULES', 'ARCHITECTURE', 'CONSTRAINTS', 'CONFIG_VALUES', 'NAMING'] as const;
 const COLUMNS = ['id', 'project_path', 'category', 'content', 'status', 'expires_at', 'updated_at'];
 const TABLES = {
   memories: COLUMNS,
@@ -93,4 +95,81 @@ const status: DataWrite<StatusInput> = {
   },
 };
 
-export const memoryWrites: Record<string, DataWrite> = { 'memory-status': status };
+/** As Magic Context marks a text: lower case, each run of space as one, MD5. */
+const hashOf = (content: string): string =>
+  createHash('md5').update(content.toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex');
+
+const contentBody = z.strictObject({ id: z.int(), version: z.string(), content: z.string().check(z.refine((text) => text.trim() !== '')) });
+type ContentInput = z.infer<typeof contentBody>;
+
+/** The row whose text changes, or undefined when the new text is the old one. */
+const rewritten = (database: WriteDatabase, { id, content }: ContentInput): StoredRow | undefined => {
+  const row = rowOf(database, id)!;
+  return String(row.content) === content.trim() ? undefined : row;
+};
+const linksOf = (database: WriteDatabase, id: number): StoredRow[] =>
+  database.all('SELECT * FROM memory_verifications WHERE memory_id = ?', id);
+
+/**
+ * A new text, by the rules of Magic Context's own update (storage-memory.ts), which does more than
+ * the dashboard's: what was made from the old text is dropped, so that the Dreamer makes it again.
+ */
+const content: DataWrite<ContentInput> = {
+  body: contentBody,
+  tables: {
+    ...TABLES,
+    memories: [...COLUMNS, 'normalized_hash', 'shareable', 'classified_at', 'mural_cue', 'mural_cue_hash', 'mural_cue_at', 'mural_cue_rejection_count'],
+    memory_verifications: ['memory_id'],
+    memory_embeddings: ['memory_id'],
+  },
+  entries: (database, input) => sent(database, [input]),
+  touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id)!)] }),
+  // A memory is read whole, however long it is.
+  text: (database, input) => [{ stored: String(rowOf(database, input.id)!.content), next: input.content.trim(), limit: Infinity }],
+  recovery: (database, input) => {
+    const row = rewritten(database, input);
+    return row ? [{ table: 'memories', rows: [row] }, { table: 'memory_verifications', rows: linksOf(database, input.id) }] : [];
+  },
+  apply: (database, input, { now }) => {
+    const row = rewritten(database, input);
+    if (!row) return;
+    const text = input.content.trim();
+    // Another memory with this text in the same project and category breaks the unique key.
+    database.run(`UPDATE memories SET content = ?, normalized_hash = ?, updated_at = ?, shareable = 0, classified_at = NULL,
+      mural_cue = NULL, mural_cue_hash = NULL, mural_cue_at = NULL, mural_cue_rejection_count = 0 WHERE id = ?`,
+      text, hashOf(text), now, input.id);
+    database.run('DELETE FROM memory_verifications WHERE memory_id = ?', input.id);
+    database.run('DELETE FROM memory_embeddings WHERE memory_id = ?', input.id);
+    log(database, 'update', row, text, now);
+  },
+};
+
+const categoryBody = z.strictObject({ id: z.int(), version: z.string(), category: z.enum(CATEGORIES) });
+type CategoryInput = z.infer<typeof categoryBody>;
+
+const moved = (database: WriteDatabase, { id, category }: CategoryInput): StoredRow[] => {
+  const row = rowOf(database, id)!;
+  return row.category === category ? [] : [row];
+};
+
+/** The category is the heading under which a memory is injected, so the block is built again. */
+const category: DataWrite<CategoryInput> = {
+  body: categoryBody,
+  tables: TABLES,
+  entries: (database, input) => sent(database, [input]),
+  touches: (database, input) => ({ projects: [storedOf(rowOf(database, input.id)!), ...sharing(database, moved(database, input))] }),
+  text: () => [],
+  recovery: () => [],
+  apply: (database, input, { now }) => {
+    const rows = moved(database, input);
+    if (!rows.length) return;
+    database.run('UPDATE memories SET category = ?, updated_at = ? WHERE id = ?', input.category, now, input.id);
+    bumpEpochs(database, sharing(database, rows), now);
+  },
+};
+
+export const memoryWrites: Record<string, DataWrite> = {
+  'memory-status': status,
+  'memory-content': content,
+  'memory-category': category,
+};

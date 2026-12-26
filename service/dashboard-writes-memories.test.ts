@@ -5,7 +5,7 @@ import { after, afterEach, describe, test } from 'node:test';
 import { removeRoots } from './dashboard-fixtures.js';
 import { closeServices } from './dashboard-write-fixtures.js';
 import {
-  createMemoryStore, DAY, PROJECT, RAW_IDENTITY, RAW_PATH, startMemoryService, type MemoryStore,
+  createMemoryStore, DAY, hashOf, PROJECT, RAW_IDENTITY, RAW_PATH, startMemoryService, type MemoryStore,
 } from './dashboard-memory-write-fixtures.js';
 
 after(async () => { await removeRoots(); });
@@ -215,5 +215,150 @@ describe('the status of memories', () => {
     const service = await startMemoryService(store, { readSettings: async () => ({ 'allow-editing': 'false' }) });
     const entries = await service.seen(id);
     await refused(store, 403, 'editing-off', () => service.write('memory-status', { status: 'archived', entries }));
+  });
+});
+
+describe('the text of a memory', () => {
+  const save = async (service: Awaited<ReturnType<typeof startMemoryService>>, id: number, content: string) =>
+    service.write('memory-content', { ...(await service.seen(id))[0]!, content });
+  const found = (store: MemoryStore, word: string) =>
+    store.change((database) => database.prepare('SELECT rowid AS id FROM memories_fts WHERE memories_fts MATCH ?').all(word).map((row) => row.id));
+
+  test('is saved trimmed, and what was made from the old text is dropped', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ content: 'The old words', expires_at: 5 });
+    const service = await startMemoryService(store);
+    const before = store.row(id)!;
+    assert.deepEqual(await save(service, id, '  New   Words here \n'), done);
+    const after = store.row(id)!;
+    assert.equal(after.content, 'New   Words here');
+    assert.equal(after.normalized_hash, hashOf('new words here'));
+    assert.deepEqual([after.shareable, after.classified_at, after.mural_cue, after.mural_cue_hash, after.mural_cue_at, after.mural_cue_rejection_count],
+      [0, null, null, null, null, 0]);
+    assert.ok(Number(after.updated_at) > 1_000_000);
+    for (const kept of ['project_path', 'category', 'status', 'expires_at', 'importance', 'created_at']) assert.equal(after[kept], before[kept], kept);
+    assert.deepEqual(store.rows('memory_verifications'), []);
+    assert.deepEqual(store.rows('memory_embeddings'), []);
+    assert.deepEqual(found(store, 'old'), []);
+    assert.deepEqual(found(store, 'new'), [id]);
+    assert.deepEqual(store.log(), [[PROJECT, 'update', id, null, 'CONSTRAINTS', 'New   Words here']]);
+    // Running sessions get the change as a small addition, not as a new block.
+    assert.deepEqual(store.epochs(), {});
+  });
+
+  test('keeps the old row and its file links in a recovery copy', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ content: 'before' });
+    const service = await startMemoryService(store);
+    const row = store.row(id)!;
+    const links = store.rows('memory_verifications');
+    assert.deepEqual(await save(service, id, 'after'), done);
+    assert.deepEqual((await store.copies()).map(({ action, kept }) => [action, kept]),
+      [['memory-content', [{ table: 'memories', rows: [row] }, { table: 'memory_verifications', rows: links }]]]);
+  });
+
+  test('that did not change changes nothing', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ content: 'same' });
+    const service = await startMemoryService(store);
+    const row = store.row(id);
+    assert.deepEqual(await save(service, id, ' same '), done);
+    assert.deepEqual(store.row(id), row);
+    assert.equal(store.rows('memory_verifications').length, 1);
+    assert.deepEqual(store.log(), []);
+    assert.deepEqual(await store.copies(), []);
+  });
+
+  test('is refused when another memory of the category has it, however it is written', async () => {
+    const store = await createMemoryStore();
+    store.memory({ content: 'Use Bun for tests' });
+    const id = store.memory({ content: 'Something else' });
+    const elsewhere = store.memory({ content: 'Third', category: 'NAMING' });
+    const service = await startMemoryService(store);
+    const body = { ...(await service.seen(id))[0]!, content: ' use   BUN for tests ' };
+    await refused(store, 409, 'duplicate', () => service.write('memory-content', body));
+    assert.deepEqual(await save(service, elsewhere, 'Use Bun for tests'), done);
+  });
+
+  test('cannot be empty', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store);
+    const entry = (await service.seen(id))[0]!;
+    for (const content of ['', '   \n\t ']) await refused(store, 400, 'invalid-request', () => service.write('memory-content', { ...entry, content }));
+  });
+
+  test('is not saved over when a part of it is hidden, and takes no mark of a hidden part', async () => {
+    const store = await createMemoryStore();
+    const secret = store.memory({ content: 'token: ghp_abcdefghijklmnopqrstuvwxyz0123456789' });
+    const plain = store.memory();
+    const service = await startMemoryService(store);
+    const hidden = { ...(await service.seen(secret))[0]!, content: 'new' };
+    await refused(store, 409, 'text-not-editable', () => service.write('memory-content', hidden));
+    const marked = { ...(await service.seen(plain))[0]!, content: 'key <REDACTED>' };
+    await refused(store, 409, 'text-not-editable', () => service.write('memory-content', marked));
+  });
+
+  test('is refused for a memory that changed, and for a managed project', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const managed = store.memory({ project_path: 'git:managed1' });
+    store.manage('git:managed1');
+    const service = await startMemoryService(store);
+    const stale = { ...(await service.seen(id))[0]!, content: 'mine' };
+    const theirs = { ...(await service.seen(managed))[0]!, content: 'mine' };
+    store.change((database) => database.exec(`UPDATE memories SET content = 'by an agent' WHERE id = ${id}`));
+    await refused(store, 409, 'changed', () => service.write('memory-content', stale));
+    await refused(store, 409, 'managed-project', () => service.write('memory-content', theirs));
+  });
+
+  test('keeps the stored path on the row and logs under the identity', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ project_path: RAW_PATH });
+    const service = await startMemoryService(store);
+    assert.deepEqual(await save(service, id, 'new text'), done);
+    assert.equal(store.row(id)!.project_path, RAW_PATH);
+    assert.deepEqual(store.log().map((entry) => entry[0]), [RAW_IDENTITY]);
+  });
+});
+
+describe('the category of a memory', () => {
+  const move = async (service: Awaited<ReturnType<typeof startMemoryService>>, id: number, category: string) =>
+    service.write('memory-category', { ...(await service.seen(id))[0]!, category });
+
+  test('changes the row and rebuilds the block of the workspace, without a log entry or a copy', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    store.workspace([PROJECT, 'git:def5678']);
+    const service = await startMemoryService(store);
+    const before = store.row(id)!;
+    assert.deepEqual(await move(service, id, 'NAMING'), done);
+    const after = store.row(id)!;
+    assert.equal(after.category, 'NAMING');
+    assert.ok(Number(after.updated_at) > 1_000_000);
+    assert.deepEqual({ ...after, category: 0, updated_at: 0 }, { ...before, category: 0, updated_at: 0 });
+    assert.deepEqual(store.epochs(), { [PROJECT]: 1, 'git:def5678': 1 });
+    assert.deepEqual(store.log(), []);
+    assert.deepEqual(await store.copies(), []);
+  });
+
+  test('that is the one it has changes nothing', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store);
+    const row = store.row(id);
+    assert.deepEqual(await move(service, id, 'CONSTRAINTS'), done);
+    assert.deepEqual(store.row(id), row);
+    assert.deepEqual(store.epochs(), {});
+  });
+
+  test('is refused when the new one has the same text, and for a category that is not of the five', async () => {
+    const store = await createMemoryStore();
+    store.memory({ content: 'Twice', category: 'NAMING' });
+    const id = store.memory({ content: 'twice' });
+    const service = await startMemoryService(store);
+    const entry = (await service.seen(id))[0]!;
+    await refused(store, 409, 'duplicate', () => service.write('memory-category', { ...entry, category: 'NAMING' }));
+    await refused(store, 400, 'invalid-request', () => service.write('memory-category', { ...entry, category: 'OTHER' }));
   });
 });

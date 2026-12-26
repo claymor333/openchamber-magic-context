@@ -38,6 +38,9 @@ export const memoryStyles = `
 .mcp .mcp-memories .btn[aria-disabled="true"] { cursor: default; opacity: 0.6; }
 .mcp .mcp-memories .mcp-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mcp .mcp-memories .mcp-edit-note { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--text-secondary); }
+.mcp .mcp-memories .mcp-editor { display: block; box-sizing: border-box; width: 100%; min-height: 150px; resize: vertical; padding: 12px; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-control); border-radius: var(--radius-md); font-family: var(--mono-font); font-size: 12px; line-height: 1.6; }
+.mcp .mcp-memories .slide-panel > .mcp-text-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.mcp .mcp-memories .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .mcp .mcp-memories .mcp-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .mcp .mcp-memories .mcp-panel-actions > p { flex-basis: 100%; margin: 0; }
 @media (max-width: 600px) { .mcp .mcp-memories .bulk-action-bar { padding-left: 10px; padding-right: 10px; } }

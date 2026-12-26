@@ -2,6 +2,7 @@
 import { projectsView } from '../dashboard/controller-projects.js';
 import { card as project, sessions } from './dashboard-session-harness.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+import type { Page } from '../dashboard/view.js';
 import type { FakeElement } from './fake-dom.js';
 
 export { envelope, settle };
@@ -19,7 +20,8 @@ export const openEditing = async ({ editing = true, memories = [memory(3, { cate
   const stored = { editing, memories: memories as FakeMemory[] };
   const listed = (query: Record<string, string>) => stored.memories.filter((found) => (!query.category || found.category === query.category)
     && (query.status !== 'live' || found.status !== 'archived'));
-  const view = await openView(projectsView, ({ path, query }: Ask) => {
+  let page: Page;
+  const view = await openView((made) => { page = made; return projectsView(made); }, ({ path, query }: Ask) => {
     if (path === '/dashboard/projects') return { ...envelope, cards: [project], truncated: false };
     if (path === '/dashboard/sessions') return sessions;
     if (path === '/dashboard/editing') return { ...envelope, editing: stored.editing, copies: 0 };
@@ -32,6 +34,12 @@ export const openEditing = async ({ editing = true, memories = [memory(3, { cate
     if (path === '/dashboard/memories') return { ...envelope, memories: listed(query), offset: 0, hasMore: false, truncated: false };
     return null;
   });
+  // The page asks OpenChamber to warn before it closes while a text is not saved.
+  let dirty = false;
+  const { set, clear } = page!.drafts;
+  const texts = new Set<string>();
+  page!.drafts.set = (key, text) => { texts.add(key); dirty = true; set(key, text); };
+  page!.drafts.clear = (key) => { texts.delete(key); dirty = texts.size > 0; clear(key); };
   await view.click('project:git:abc1234');
   await view.click('project-tab:memories');
   view.asked();
@@ -50,6 +58,7 @@ export const openEditing = async ({ editing = true, memories = [memory(3, { cate
     ...view,
     stored,
     sent,
+    dirty: () => dirty,
     dialog,
     /** The title and lines of the open dialog. */
     asks: () => dialog()?.findAll((element) => element.tagName === 'h2' || element.tagName === 'p').map((element) => element.textContent),

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, mock, test } from 'node:test';
+import { memory, openEditing, settle, type Opened } from './dashboard-memory-editing-harness.js';
+
+afterEach(() => mock.timers.reset());
+
+const refusal = (code: string, status = 409) => ({ status, body: JSON.stringify({ error: code }) });
+const open = async (view: Opened, id = 2) => view.click(`memory:${id}`);
+const full = (view: Opened) => view.byClass('mcp-memory-full')[0]?.textContent;
+const box = (view: Opened) => view.byFocus('memory-content');
+const saveOff = (view: Opened) => view.byFocus('memory-save')!.getAttribute('aria-disabled') === 'true';
+/** What the service holds after a write of memory 2. */
+const stored = (view: Opened, over: object) => {
+  view.stored.memories = view.stored.memories.map((found) => found.id === 2 ? { ...found, version: 'w2', ...over } : found);
+};
+
+describe('the category of a memory', () => {
+  test('is picked, then applied, and the panel stays open with it', async () => {
+    const view = await openEditing();
+    await open(view);
+    const select = view.byFocus('memory-pick-category')!;
+    assert.equal(select.value, 'CONSTRAINTS');
+    assert.deepEqual(select.children.map((option) => option.textContent),
+      ['Project rules', 'Architecture', 'Constraints', 'Config values', 'Naming']);
+    assert.equal(view.byFocus('memory-apply-category'), undefined);
+    await view.pick('memory-pick-category', 'NAMING');
+    assert.match(view.text(), /rebuild their memory block on the next turn/);
+    stored(view, { category: 'NAMING' });
+    await view.click('memory-apply-category');
+    assert.deepEqual(view.sent(), [['memory-category', { id: 2, version: 'v2', category: 'NAMING' }]]);
+    assert.equal(view.byFocus('memory-pick-category')!.value, 'NAMING');
+    assert.equal(view.byFocus('memory-apply-category'), undefined);
+    // The controls are those of what the list holds now.
+    await view.pick('memory-pick-status', 'permanent');
+    await view.click('memory-apply-status');
+    await view.click('memory-apply-status');
+    assert.deepEqual(view.sent(), [['memory-status', { status: 'permanent', entries: [{ id: 2, version: 'w2' }] }]]);
+  });
+
+  test('opens a closed category that the memory moves to', async () => {
+    const view = await openEditing();
+    await view.click('memory-category:NAMING');
+    await open(view);
+    await view.pick('memory-pick-category', 'NAMING');
+    stored(view, { category: 'NAMING' });
+    await view.click('memory-apply-category');
+    assert.equal(view.byFocus('memory-category:NAMING')!.getAttribute('aria-expanded'), 'true');
+    assert.equal(view.byFocus('memory-pick-category')!.value, 'NAMING');
+  });
+
+  test('keeps the pick when another memory has the same text there', async () => {
+    const view = await openEditing();
+    await open(view);
+    view.writing.reply = refusal('duplicate');
+    await view.pick('memory-pick-category', 'NAMING');
+    await view.click('memory-apply-category');
+    assert.match(view.messages().join(), /already/);
+    assert.equal(view.byFocus('memory-pick-category')!.value, 'NAMING');
+  });
+});
+
+describe('the text of a memory', () => {
+  test('has no edit button while editing is off', async () => {
+    const view = await openEditing({ editing: false });
+    await open(view);
+    assert.equal(view.byFocus('memory-edit'), undefined);
+    assert.equal(view.byFocus('memory-pick-category'), undefined);
+  });
+
+  test('is edited in a box, and saved with the version that the edit began with', async () => {
+    const view = await openEditing();
+    await open(view);
+    assert.equal(view.byFocus('memory-edit')!.textContent, 'Edit Content');
+    await view.click('memory-edit');
+    assert.equal(box(view)!.value, 'Fact 2');
+    assert.equal(full(view), undefined);
+    assert.equal(saveOff(view), true, 'nothing to save yet');
+    await view.type('memory-content', '  ');
+    assert.equal(saveOff(view), true, 'empty');
+    await view.type('memory-content', 'A better fact');
+    assert.equal(saveOff(view), false);
+    stored(view, { content: 'A better fact' });
+    await view.click('memory-save');
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'A better fact' }]]);
+    assert.equal(box(view), undefined);
+    assert.equal(full(view), 'A better fact');
+    assert.equal(view.dirty(), false);
+  });
+
+  test('shows the saved text also when no list holds the memory any more', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'Gone from the search');
+    view.stored.memories = view.stored.memories.filter((found) => found.id !== 2);
+    await view.click('memory-save');
+    assert.equal(full(view), 'Gone from the search');
+    assert.equal(view.byFocus('memory-edit'), undefined, 'nothing to edit it against');
+  });
+
+  test('is given up with Cancel', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'Draft');
+    assert.equal(view.dirty(), true);
+    await view.click('memory-edit-cancel');
+    assert.equal(box(view), undefined);
+    assert.equal(full(view), 'Fact 2');
+    assert.equal(view.dirty(), false);
+    assert.deepEqual(view.sent(), []);
+  });
+
+  test('that is not saved stays for the next visit, with the version that it began with', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'Not saved yet');
+    await view.click('memory-close');
+    await view.click('project-tab:sessions');
+    assert.equal(view.dirty(), true);
+    stored(view, { content: 'Changed by an agent' });
+    await view.click('project-tab:memories');
+    await open(view);
+    assert.equal(box(view)!.value, 'Not saved yet');
+    view.writing.reply = refusal('changed');
+    await view.click('memory-save');
+    assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'Not saved yet' }]]);
+    assert.match(view.messages().join(), /The entry changed after it was read\./);
+    assert.equal(box(view)!.value, 'Not saved yet');
+    await view.click('memory-edit-cancel');
+    assert.equal(full(view), 'Changed by an agent');
+  });
+
+  test('keeps what was typed when the panel is drawn again', async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'Half typed');
+    stored(view, { retrievalCount: 99 });
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    assert.equal(box(view)!.value, 'Half typed');
+  });
+
+  test('cannot be edited when a part of it is hidden', async () => {
+    const view = await openEditing({ memories: [memory(2, { content: 'token <REDACTED>', textHidden: true })] });
+    await open(view);
+    assert.equal(view.byFocus('memory-edit'), undefined);
+    assert.match(view.text(), /A part of this text is hidden, so it cannot be edited here\./);
+    assert.ok(view.byFocus('memory-pick-category'), 'the category and status can still change');
+  });
+});
