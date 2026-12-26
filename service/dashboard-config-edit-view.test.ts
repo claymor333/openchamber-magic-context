@@ -619,6 +619,40 @@ describe('config editing: the model settings', () => {
     assert.match(view.text(), /own settings/);
   });
 
+  test('the form for one task adds nothing over an entry with its own settings or a hidden value, and says so', async () => {
+    for (const kept of [entry('dreamer pi tasks verify model', { model: 'a/one', thinking_level: 'high' }),
+      entry('dreamer pi tasks verify model', null, true)]) {
+      const view = await models({ values: [...USER_VALUES, kept] });
+      await view.go('schedule');
+      const harness = view.byFocus('config-task-harness')!;
+      const task = view.byFocus('config-task-task')!;
+      task.value = 'verify';
+      task.emit('change');
+      harness.value = 'pi';
+      harness.emit('change');
+      await view.type('config-task-model', 'b/task');
+      assert.equal(view.flag('config-task-confirm', 'aria-disabled'), 'true');
+      assert.match(view.text(), /is not changed/);
+      await view.press('config-task-confirm');
+      assert.equal(await view.changes(), null);
+    }
+  });
+
+  test('a text typed before the file got its own settings there is not sent, and the page says so', async () => {
+    for (const kept of [entry('historian opencode model', { model: 'a/one', variant: 'high' }),
+      entry('historian opencode model', null, true)]) {
+      const values: object[] = [...USER_VALUES];
+      const view = await models({ values });
+      await view.type('config-input:historian.opencode.model', 'b/typed');
+      await view.go('general');
+      await view.type('config-input:toast_duration_ms', '6000');
+      values.push(kept);
+      await view.again();
+      assert.match(view.text(), /is not changed/);
+      assert.deepEqual(await view.changes(), [set('toast_duration_ms', 6_000)]);
+    }
+  });
+
   test('a project has no field for a Historian model, and shows what it inherits', async () => {
     const view = await project();
     assert.equal(view.anywhere('config-input:historian.opencode.model'), undefined);

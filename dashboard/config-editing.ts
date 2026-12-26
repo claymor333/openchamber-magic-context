@@ -105,6 +105,9 @@ export const createConfigEditing = ({ page, changed, find }: {
       : rule.type === 'model_list' && !stringList(value);
   };
 
+  /** What the file says there stays: the page cannot show it, so it would be lost. */
+  const kept = (field: Field): boolean => !!own(field.path)?.hidden || ownForm(field);
+
   /** What the file says now, as the control shows it. A list is its JSON text. */
   const current = ({ path, rule, map }: Field): string => {
     const task = scheduleTask(path);
@@ -157,7 +160,7 @@ export const createConfigEditing = ({ page, changed, find }: {
     const key = draftKey(path);
     const text = page.drafts.get(key);
     const field = fieldOf(path.join('.'));
-    if (text === undefined || !field) return [];
+    if (text === undefined || !field || kept(field)) return [];
     const set = own(path) !== undefined;
     const one = (change: Change): Planned[] => [{ change, from: [{ key, text }], bad: invalid(field.rule, text) }];
     if (text === REMOVE) return set ? one({ path, remove: true }) : [];
@@ -482,13 +485,17 @@ export const createConfigEditing = ({ page, changed, find }: {
       const text = qualifier.value.trim();
       return text === '' || (chosen() === 'opencode' ? validVariant(text) : !!levels()?.includes(text));
     };
-    const ready = () => validModel(model.value.trim()) && qualifierFine();
+    /** The setting of the chosen task that the file keeps as it is. */
+    const taken = (): string | undefined => ['model', ...qualifier.value.trim() === '' ? [] : [qualifierOf(chosen())]]
+      .map((name) => ['dreamer', chosen(), 'tasks', task.value, name].join('.'))
+      .find((key) => { const field = fieldOf(key); return !!field && kept(field); });
+    const ready = () => validModel(model.value.trim()) && qualifierFine() && !taken();
     const add = button('btn sm', words.configAdd, 'config-task-confirm', () => {
       if (!free() || !ready()) return;
       const base = ['dreamer', chosen(), 'tasks', task.value];
       const set = (name: string, value: string) => {
         const field = fieldOf([...base, name].join('.'));
-        if (field && !ownForm(field)) edit(field, value);
+        if (field && !kept(field)) edit(field, value);
       };
       set('model', model.value.trim());
       if (qualifier.value.trim() !== '') set(qualifierOf(chosen()), qualifier.value.trim());
@@ -509,7 +516,9 @@ export const createConfigEditing = ({ page, changed, find }: {
       if (pick) pick.hidden = chosen() !== 'opencode';
       disable(pick, !free());
       disable(add, !free() || !ready());
-      note.textContent = model.value.trim() !== '' && !validModel(model.value.trim()) ? words.modelFormat
+      const stays = model.value.trim() === '' ? undefined : taken();
+      note.textContent = stays ? fill(words.modelKept, { name: stays })
+        : model.value.trim() !== '' && !validModel(model.value.trim()) ? words.modelFormat
         : qualifierFine() ? '' : chosen() === 'opencode' ? words.variantFormat : levels()?.join(', ') ?? '';
     });
     return append(node('div', 'config-add'), node('span', 'config-inherited', words.modelTaskTitle), task, harness, model, pick, qualifier, add, note);
@@ -632,6 +641,10 @@ export const createConfigEditing = ({ page, changed, find }: {
         const dreamer = list.some((entry) => entry.change.path[0] === 'dreamer');
         const missing = found ? noDefault() : [];
         const offered = [...paths().values()].some((path) => suggested.has(draftKey(path)));
+        const stay = found ? [...paths().values()].filter((path) => {
+          const field = fieldOf(path.join('.'));
+          return draft(path) !== undefined && !!field && kept(field);
+        }) : [];
         // What the changes make of `dreamer.disable`, when they set it.
         const off = list.find((entry) => entry.change.path.join('.') === 'dreamer.disable');
         const turned = off && 'value' in off.change ? off.change.value : undefined;
@@ -642,6 +655,7 @@ export const createConfigEditing = ({ page, changed, find }: {
           found?.dreamer.oldKeys ? words.dreamerOldKeys : null,
           offered ? words.configDefaultAdded : null,
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
+          ...stay.map((path) => fill(words.modelKept, { name: path.join('.') })),
           found?.dreamer.legacyOff === 'user' ? words.dreamerOffUser : null,
           !dreamer || turned === true || found!.dreamer.legacyOff === 'user' ? null
             : turned === undefined && found!.dreamer.disabled ? words.dreamerOffNote : !found!.dreamer.block ? words.dreamerTurnsOn : null,
