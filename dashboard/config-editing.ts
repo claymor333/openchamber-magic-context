@@ -7,6 +7,7 @@ import { copy, type Copy } from './copy.js';
 import { TASKS } from './dreamer-rules.js';
 import { HARNESSES, modelName, pickButton, qualifierOf, validModel, validVariant, type Harness } from './model-field.js';
 import { needsRestart } from './config-fields.js';
+import { LANGUAGE_CODES } from './languages.js';
 import { append, button, fill, node } from './dom.js';
 import { validText } from '../service/config-keys.js';
 import { writeMessage } from './editing.js';
@@ -23,6 +24,11 @@ type Field = { path: string[]; rule: PermittedSetting; map: boolean };
 /** A change of Save, with the drafts that it comes from. */
 type Planned = { change: Change; from: Array<{ key: string; text: string }>; bad: boolean };
 
+const languages = new Intl.DisplayNames(['en'], { type: 'language' });
+/** The list of dashboard v0.21.7: every language by its name. */
+const languageOptions = (): Array<readonly [string, string]> => LANGUAGE_CODES
+  .map((code) => [code, `${languages.of(code) ?? code} (${code})`] as const)
+  .sort((a, b) => a[1].localeCompare(b[1]));
 /** Magic Context requires a `default` beside the values for single models of these settings. */
 const withDefault = (rule: PermittedSetting): boolean => rule.map === 'value_or_map_with_default';
 /** Whether a path names one entry of the setting's map. */
@@ -441,13 +447,20 @@ export const createConfigEditing = ({ page, changed, find }: {
   const harnessOf = (rule: PermittedSetting): string => rule.key.split('.')[1]!;
   const disable = (element: HTMLElement | null, on: boolean): void => { if (element) setAttribute(element, 'aria-disabled', on); };
 
-  /** A value from a fixed list, as the thinking level of a Pi or OMP model. */
-  const choice = (row: ConfigRow, field: Field, name: string): HTMLElement => {
+  /** A value from a fixed list, as the output language or the thinking level of a Pi or OMP model. */
+  const choice = (
+    row: ConfigRow, field: Field, name: string,
+    values: ReadonlyArray<readonly [string, string]> = (field.rule.values ?? []).map((value) => [value, value] as const),
+    none = inherited(field) || '—',
+  ): HTMLElement => {
     const element = node('select', 'config-edit') as HTMLSelectElement;
     element.setAttribute('data-focus', `config-input:${row.key}`);
     element.setAttribute('aria-label', name);
-    element.append(...['', ...field.rule.values ?? []].map((value) => {
-      const option = node('option', '', value || inherited(field) || '—') as HTMLOptionElement;
+    // A value of the file that the list does not have stays, so that the control says what the file says.
+    const now = current(field);
+    const extra = now && !values.some(([value]) => value === now) ? [[now, now] as const] : [];
+    element.append(...[['', none] as const, ...values, ...extra].map(([value, label]) => {
+      const option = node('option', '', label) as HTMLOptionElement;
       option.value = value;
       return option;
     }));
@@ -652,6 +665,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       if (field.map && !own(field.path) && !added().some((path) => path.join('.') === row.key) && !above(field.path)) return null;
       if (field.rule.type === 'boolean') return toggle(row, field, label);
       if (field.rule.type === 'choice') return choice(row, field, label);
+      if (field.rule.type === 'language') return choice(row, field, label, languageOptions(), t().configNoOverride);
       return field.rule.type === 'model_list' ? modelList(row, field, label) : input(row, field, label);
     },
     add: (row, next) => {

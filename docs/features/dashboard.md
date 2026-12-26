@@ -205,6 +205,8 @@ While the extension keeps [recovery copies or config backups](editing.md#recover
 
 While Allow editing is on, the page takes the arrangement of the dashboard: the name and the description of a setting stand on the left, the control on the right, and a line separates the rows. Below a panel width of 440 px the control stands below the text. The two columns are those of the dashboard from a panel width of 640 px; the panel is narrower inside OpenChamber, so below that the right column is narrower. With editing off the page stays as before.
 
+**Output Language** is a list with **No override** and the languages of the dashboard, by their English name and code. **No override** removes the setting. A code that the file holds and the list does not have stays selected.
+
 While Allow editing is on, the general settings that the [config writer](config-writing.md) permits have a control: a switch, or a field. Every other setting stays as shown before, and so does a value that holds a secret. The project form also lists the permitted settings that the project does not set, with **Inherited:** or **Default:** as the hint of the empty field.
 
 - The card of the file has **Discard changes** and the Save button, which reads **Saved** while nothing is changed and **● Save changes** otherwise. Saving writes only what was changed, to the one file on screen, with one backup. **Discard changes** gives the texts up. Each file keeps its own unsaved texts, and a section with one has a dot.

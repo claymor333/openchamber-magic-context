@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { configView } from '../dashboard/controller-config.js';
+import { validText } from './config-keys.js';
 import type { FakeElement } from './fake-dom.js';
 import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
 
@@ -77,6 +78,7 @@ const open = async (over: Over = {}) => {
     assert.ok(element, `${focus} is on screen`);
     element.value = value;
     element.emit('input');
+    if (element.tagName === 'select') element.emit('change');
     await settle();
   };
   const flag = (focus: string, name: string) => view.byFocus(focus)?.getAttribute(name) ?? null;
@@ -191,6 +193,39 @@ describe('config editing: the layout of dashboard v0.21.7', () => {
   });
 });
 
+describe('config editing: the output language', () => {
+  const options = (view: Awaited<ReturnType<typeof open>>) =>
+    view.byFocus('config-input:language')!.children.map((option) => [option.value, option.textContent] as const);
+
+  test('is a list with "No override" and the languages of dashboard v0.21.7, by name', async () => {
+    const view = await open();
+    assert.equal(view.byFocus('config-input:language')!.tagName, 'select');
+    assert.equal((view.byFocus('config-input:language') as unknown as { value: string }).value, 'de');
+    const [none, ...rest] = options(view);
+    assert.deepEqual(none, ['', 'No override']);
+    assert.equal(rest.length, 184);
+    assert.ok(rest.some(([value, label]) => value === 'de' && label === 'German (de)'));
+    const labels = rest.map(([, label]) => label!);
+    assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b)));
+    assert.deepEqual(rest.filter(([value]) => !validText('language', value)), []);
+  });
+
+  test('sends the chosen code, and removes the setting for "No override"', async () => {
+    const view = await open();
+    await view.type('config-input:language', 'ja');
+    assert.deepEqual(await view.changes(), [set('language', 'ja')]);
+    await view.type('config-input:language', '');
+    assert.deepEqual(await view.changes(), [gone('language')]);
+  });
+
+  test('keeps a code of the file that the list does not have', async () => {
+    const view = await open({ values: [entry('language', 'xx')] });
+    assert.equal((view.byFocus('config-input:language') as unknown as { value: string }).value, 'xx');
+    assert.ok(options(view).some(([value, label]) => value === 'xx' && label === 'xx'));
+    assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+  });
+});
+
 describe('config editing: Save', () => {
   test('sends only what was changed, with the token that was read, and reads again', async () => {
     const view = await open();
@@ -264,7 +299,8 @@ describe('config editing: Save', () => {
     view.writing.reply = { status: 503, body: '{"error":"busy"}' };
     await view.press('config-save');
     assert.equal(view.input('toast_duration_ms')!.readOnly, true);
-    assert.equal(view.input('language')!.readOnly, true);
+    // A list has no read-only state, so it is disabled.
+    assert.equal((view.input('language') as unknown as { disabled: boolean }).disabled, true);
     assert.equal(view.flag('config-input:enabled', 'aria-disabled'), 'true');
     assert.equal(view.flag('config-discard', 'aria-disabled'), 'true');
     await view.click('config-input:enabled');
@@ -273,6 +309,7 @@ describe('config editing: Save', () => {
     assert.equal(view.sent().length, 1);
     assert.equal(view.input('toast_duration_ms')!.value, '6000');
     assert.equal(view.input('toast_duration_ms')!.readOnly, false);
+    assert.equal((view.input('language') as unknown as { disabled: boolean }).disabled, false);
     assert.equal(view.flag('config-input:enabled', 'aria-checked'), 'true');
   });
 
@@ -471,17 +508,15 @@ describe('config editing: what the user is told and shown', () => {
     assert.deepEqual(await view.changes(), [gone(`${PERCENT} a/b`)]);
   });
 
-  test('keeps Save off and names the setting for a cache time or a language that Magic Context does not accept', async () => {
+  test('keeps Save off and names the setting for a cache time that Magic Context does not accept', async () => {
     const view = await open({ values: USER_VALUES, rows: USER_ROWS });
-    for (const [tab, name, text] of [['context', 'cache_ttl.openai/gpt-5.5', '5 minutes'], ['general', 'language', 'xx']] as const) {
-      await view.go(tab);
-      await view.type(`config-input:${name}`, text);
-      assert.equal(view.flag(`config-input:${name}`, 'aria-invalid'), 'true');
-      assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
-      assert.ok(view.text().includes(`${name}: Magic Context does not accept this value`), name);
-      await view.press('config-discard');
-    }
-    await view.type('config-input:language', 'ja');
+    await view.go('context');
+    await view.type('config-input:cache_ttl.openai/gpt-5.5', '5 minutes');
+    assert.equal(view.flag('config-input:cache_ttl.openai/gpt-5.5', 'aria-invalid'), 'true');
+    assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+    assert.ok(view.text().includes('cache_ttl.openai/gpt-5.5: Magic Context does not accept this value'));
+    await view.press('config-discard');
+    await view.type('config-input:cache_ttl.openai/gpt-5.5', '30m');
     assert.equal(view.flag('config-save', 'aria-disabled'), null);
   });
 
