@@ -8964,13 +8964,13 @@ var shown = (scope, config) => settingsOf(scope, config).slice(0, MAX_ENTRIES2).
   const hidden = at.some(holdsSecret) || holdsSecret(value);
   return { path: at.map(redactSecretText), value: hidden ? null : value, hidden };
 });
-var hasBlock = (user, project) => {
-  if (dreamerOf(combinedConfig(user, project)))
-    return true;
-  const name = project.profile ?? user.profile;
+var profileOf = (user, project) => {
+  const selected = [project.profile, user.profile].map((value) => typeof value === "string" ? value.trim() : "").find(Boolean);
   const profiles = record2(user.profiles);
-  return typeof name === "string" && !!profiles && Object.hasOwn(profiles, name) && !!record2(record2(profiles[name])?.dreamer);
+  const config = selected && profiles && Object.hasOwn(profiles, selected) ? record2(profiles[selected]) : undefined;
+  return config ? { name: selected, config } : null;
 };
+var hasBlock = (user, project) => !!dreamerOf(combinedConfig(user, project)) || !!record2(profileOf(user, project)?.config.dreamer);
 var hasBlockWithout = (user, project) => hasBlock(user, { ...project, dreamer: undefined });
 var schedulesOf = (tasks) => Object.fromEntries(Object.keys(TASK_DEFAULTS).map((task) => [task, redactSecretText(effectiveSchedule(tasks, task))]));
 var permittedIn = (scope) => PERMITTED_KEYS.filter((item) => item.scopes.includes(scope) && item.value.type !== "removal").map(({ key, group, value, map }) => ({
@@ -8994,6 +8994,7 @@ var nothing = (state, observedAt) => ({
   permitted: [],
   values: [],
   inherited: [],
+  profile: null,
   dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} }
 });
 var readSettings = async (paths, at, now = () => new Date) => {
@@ -9010,6 +9011,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
   const blocked = token.code !== "ok" ? token.code : user.blocked ?? project?.blocked ?? (userToken.code !== "ok" ? userToken.code : null);
   const own = project?.config ?? {};
   const both = combinedConfig(user.config, own);
+  const profile = profileOf(user.config, own);
   const legacyOff = dreamerOf(both)?.enabled !== false ? null : directory && dreamerOf(user.config)?.enabled === false ? "user" : "own";
   return {
     schemaVersion: 1,
@@ -9021,6 +9023,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
     permitted: permittedIn(at.scope),
     values: shown(at.scope, directory ? own : user.config),
     inherited: directory ? shown("user", user.config) : [],
+    profile: profile ? { name: redactSecretText(profile.name), paths: shown("user", profile.config).map((item) => item.path) } : null,
     dreamer: {
       block: hasBlock(user.config, own),
       inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,

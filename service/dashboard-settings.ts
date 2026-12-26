@@ -83,13 +83,17 @@ const shown = (scope: ConfigScope, config: Config): SettingEntry[] => settingsOf
     return { path: at.map(redactSecretText), value: hidden ? null : value, hidden };
   });
 
-/** A selected profile with Dreamer models makes the `dreamer` block that turns the Dreamer on. */
-const hasBlock = (user: Config, project: Config): boolean => {
-  if (dreamerOf(combined(user, project))) return true;
-  const name = project.profile ?? user.profile;
+/** The profile of the user file that the project, or else the user, selects (`resolveConfigProfile`). */
+const profileOf = (user: Config, project: Config): { name: string; config: Config } | null => {
+  const selected = [project.profile, user.profile].map((value) => typeof value === 'string' ? value.trim() : '').find(Boolean);
   const profiles = record(user.profiles);
-  return typeof name === 'string' && !!profiles && Object.hasOwn(profiles, name) && !!record(record(profiles[name])?.dreamer);
+  const config = selected && profiles && Object.hasOwn(profiles, selected) ? record(profiles[selected]) : undefined;
+  return config ? { name: selected!, config } : null;
 };
+
+/** A selected profile with Dreamer models makes the `dreamer` block that turns the Dreamer on. */
+const hasBlock = (user: Config, project: Config): boolean =>
+  !!dreamerOf(combined(user, project)) || !!record(profileOf(user, project)?.config.dreamer);
 
 /** Whether the Dreamer of a project runs also without the `dreamer` block of its own file. */
 const hasBlockWithout = (user: Config, project: Config): boolean => hasBlock(user, { ...project, dreamer: undefined });
@@ -111,7 +115,7 @@ const permittedIn = (scope: ConfigScope): PermittedSetting[] => PERMITTED_KEYS
   }));
 
 const nothing = (state: 'missing' | 'error', observedAt: string): Settings => ({
-  schemaVersion: 1, observedAt, state, id: null, token: null, blocked: null, permitted: [], values: [], inherited: [],
+  schemaVersion: 1, observedAt, state, id: null, token: null, blocked: null, permitted: [], values: [], inherited: [], profile: null,
   dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} },
 });
 
@@ -129,6 +133,7 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
   const blocked = token.code !== 'ok' ? token.code : user.blocked ?? project?.blocked ?? (userToken.code !== 'ok' ? userToken.code : null);
   const own = project?.config ?? {};
   const both = combined(user.config, own);
+  const profile = profileOf(user.config, own);
   // Magic Context reads the old switch from the merged files, where the project's own value wins.
   const legacyOff = dreamerOf(both)?.enabled !== false ? null
     : directory && dreamerOf(user.config)?.enabled === false ? 'user' as const : 'own' as const;
@@ -143,6 +148,7 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
     permitted: permittedIn(at.scope),
     values: shown(at.scope, directory ? own : user.config),
     inherited: directory ? shown('user', user.config) : [],
+    profile: profile ? { name: redactSecretText(profile.name), paths: shown('user', profile.config).map((item) => item.path) } : null,
     dreamer: {
       block: hasBlock(user.config, own),
       inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,

@@ -34,6 +34,8 @@ export const settingsSchema = z.object({
   values: z.array(entry),
   /** For a project, the permitted settings of the user file. */
   inherited: z.array(entry),
+  /** The selected profile of the user file, with the model settings that it sets; the project file wins over it. */
+  profile: z.nullable(z.object({ name: z.string(), paths: z.array(z.array(z.string())) })),
   /** The Dreamer as Magic Context reads both files. */
   dreamer: z.object({
     block: z.boolean(),

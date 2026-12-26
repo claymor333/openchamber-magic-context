@@ -23,6 +23,7 @@ const open = async (over: Over = {}) => {
   const settingsOf = () => ({
     ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null, permitted: [],
     values: over.values ?? [], inherited: over.inherited ?? [],
+    profile: null,
     dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: null, oldKeys: false,
       schedules: state.schedules, inheritedSchedules: DEFAULTS, defaults: DEFAULTS, ...over.dreamer },
   });

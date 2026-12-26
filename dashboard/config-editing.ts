@@ -178,6 +178,15 @@ export const createConfigEditing = ({ page, changed, find }: {
     }).map((path) => path.join('.'));
   };
 
+  /** The models of the user file that the selected profile replaces, and that no project file sets. */
+  const overridden = (): string[] => {
+    const profile = data()!.profile;
+    if (!profile) return [];
+    const user = target?.scope === 'user';
+    return profile.paths.filter((path) => user ? own(path) !== undefined || draft(path) !== undefined
+      : above(path) !== undefined && own(path) === undefined && draft(path) === undefined).map((path) => path.join('.'));
+  };
+
   /** The settings that Save would leave with values for single models and no default. */
   const noDefault = (): string[] => (data()?.permitted ?? []).filter(withDefault).filter((rule) => {
     const touchedHere = [...paths().values()].filter((path) => entryOf(rule, path));
@@ -696,6 +705,7 @@ export const createConfigEditing = ({ page, changed, find }: {
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
           ...stay.map((path) => fill(words.modelKept, { name: path.join('.') })),
           ...list.filter((entry) => entry.bad).map((entry) => fill(words.configRefusedValue, { name: entry.change.path.join('.') })),
+          ...found ? overridden().map((name) => fill(words.configProfile, { name, profile: found.profile!.name })) : [],
           ...found ? ignoredThresholds().map((name) => fill(words.configThresholdIgnored, { name })) : [],
           found?.dreamer.legacyOff === 'user' ? words.dreamerOffUser : null,
           !dreamer || turned === true || found!.dreamer.legacyOff === 'user' ? null

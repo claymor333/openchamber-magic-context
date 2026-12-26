@@ -41,6 +41,7 @@ type Over = {
   dreamer?: object;
   permitted?: object[];
   picker?: (current: string) => Promise<string | null>;
+  profile?: object;
 };
 
 const open = async (over: Over = {}) => {
@@ -52,6 +53,7 @@ const open = async (over: Over = {}) => {
       || !['language'].includes((item as { key: string }).key) && !(item as { key: string }).key.startsWith('historian.')),
     values: over.values ?? (query.scope === 'user' ? USER_VALUES : [entry('toast_duration_ms', 9_000)]),
     inherited: over.inherited ?? (query.scope === 'user' ? [] : USER_VALUES),
+    profile: over.profile ?? null,
     dreamer: { block: true, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false,
       schedules: { verify: '0 3 * * *' }, inheritedSchedules: {}, defaults: { verify: '0 3 * * *' }, ...over.dreamer },
   });
@@ -445,6 +447,21 @@ describe('config editing: what the user is told and shown', () => {
     }
     await view.type('config-input:language', 'ja');
     assert.equal(view.flag('config-save', 'aria-disabled'), null);
+  });
+
+  test('says which models of the user file the selected profile overrides', async () => {
+    const profile = { name: 'work', paths: [['historian', 'opencode', 'model'], ['dreamer', 'opencode', 'model']] };
+    const named = (text: string) => [...text.matchAll(/(\S+): the profile work overrides this model/g)].map((found) => found[1]);
+    const values = [entry('historian opencode model', 'a/one'), entry('historian pi model', 'a/pi')];
+    assert.deepEqual(named((await open({ profile, values })).text()), ['historian.opencode.model']);
+    const inherited = [entry('historian opencode model', 'a/one'), entry('dreamer opencode model', 'a/two')];
+    const view = await open({ profile, inherited, values: [entry('dreamer opencode model', 'b/own')] });
+    await view.click('config-projects');
+    await view.click('config-project-aaaa');
+    await settle();
+    // The project's own model wins over the profile.
+    assert.deepEqual(named(view.text()), ['historian.opencode.model']);
+    assert.deepEqual(named((await open({ values })).text()), []);
   });
 
   test('that the old switch keeps the Dreamer off, and one Save turns it on', async () => {

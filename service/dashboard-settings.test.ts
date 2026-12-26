@@ -189,6 +189,19 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
     assert.deepEqual([data.dreamer.block, data.dreamer.schedules.curate], [true, '0 4 * * 0']);
   });
 
+  test('names the profile that is selected, with the models that it sets', async () => {
+    const profiles = '"profiles": { "work": { "historian": { "opencode": { "model": "a/one" } } }, "other": {} }';
+    const at = await setup(`{ "profile": "work", ${profiles} }`, '{}');
+    const expected = { name: 'work', paths: [['historian', 'opencode', 'model']] };
+    assert.deepEqual((await at.settings('scope=user')).profile, expected);
+    assert.deepEqual((await at.projectSettings()).profile, expected);
+    await fs.writeFile(at.projectFile, '{ "profile": "other" }');
+    assert.deepEqual((await at.projectSettings()).profile, { name: 'other', paths: [] });
+    assert.deepEqual((await at.settings('scope=user')).profile, expected);
+    await fs.writeFile(at.userFile, `{ "profile": "gone", ${profiles} }`);
+    assert.equal((await at.settings('scope=user')).profile, null);
+  });
+
   test('drops the empty block of a project when the user file or its profile has one', async () => {
     for (const user of ['{ "dreamer": {} }', '{ "profile": "p", "profiles": { "p": { "dreamer": {} } } }']) {
       const at = await setup(user, '{\n  "dreamer": {\n    "inject_docs": false\n  }\n}\n');
