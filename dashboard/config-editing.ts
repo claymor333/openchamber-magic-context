@@ -606,8 +606,11 @@ export const createConfigEditing = ({ page, changed, find }: {
         if (listed && !has(rule.key)) more(rule.key);
       }
       for (const path of added()) if (!list.some((row) => row.key === path.join('.'))) more(path.join('.'));
+      // A setting that takes values for single models only has its row for the default, as in the dashboard.
+      const beside = (row: ConfigRow) => row.show === 'unset' && has(`${row.key}.default`)
+        && data()!.permitted.some((rule) => rule.key === row.key && rule.map === 'map');
       // A switch that the user turned shows the settings below it at once.
-      return list.map((row) => {
+      return list.filter((row) => !beside(row)).map((row) => {
         const field = fieldOf(row.key);
         return field?.rule.type === 'boolean' && (draft(field.path) !== undefined || row.value !== null || own(field.path) || above(field.path))
           ? { ...row, show: 'value' as const, value: shownValue(field) } : row;

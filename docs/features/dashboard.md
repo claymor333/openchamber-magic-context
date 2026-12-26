@@ -203,7 +203,7 @@ While the extension keeps [recovery copies or config backups](editing.md#recover
 
 ### Changing settings
 
-While Allow editing is on, the page takes the arrangement of the dashboard: the name and the description of a setting stand on the left, the control on the right, and a line separates the rows. Below a panel width of 440 px the control stands below the text. The two columns are those of the dashboard from a panel width of 640 px; the panel is narrower inside OpenChamber, so below that the right column is narrower. With editing off the page stays as before.
+While Allow editing is on, the page takes the arrangement of the dashboard: the name and the description of a setting stand on the left, the control on the right, and a line separates the rows. Below a panel width of 440 px the control stands below the text. The two columns are those of the dashboard from a panel width of 640 px; the panel is narrower inside OpenChamber, so below that the right column is narrower. A setting that takes values for single models only, such as `execute_threshold_tokens`, has one row, for its default, as in the dashboard. With editing off the page stays as before.
 
 **Output Language** is a list with **No override** and the languages of the dashboard, by their English name and code. **No override** removes the setting. A code that the file holds and the list does not have stays selected.
 

@@ -723,6 +723,20 @@ describe('config editing: the Dreamer schedule table of dashboard v0.21.7', () =
   });
 });
 
+describe('config editing: a setting that takes values for single models only', () => {
+  const rules = [...PERMITTED, rule('execute_threshold_tokens', 'number', { min: 5_000, max: 2_000_000, integer: true, map: 'map' })];
+  const rows = [...USER_ROWS, row('execute_threshold_tokens.default', 'unset', null)];
+  const labels = (view: Awaited<ReturnType<typeof open>>) => view.byClass('config-field-label')
+    .map((element) => element.textContent).filter((text) => text === 'Execute Threshold (tokens)');
+
+  test('has one row, as the dashboard has one, and the form that adds a model', async () => {
+    const view = await open({ permitted: rules, rows });
+    await view.go('context');
+    assert.equal(labels(view).length, 1);
+    assert.ok(view.byFocus('config-add:execute_threshold_tokens'));
+  });
+});
+
 describe('config editing: the model settings', () => {
   const model = (key: string, type: string, values: string[] | null = null) => ({ ...rule(key, type, { values }), group: 'model' });
   const LEVELS = ['off', 'low', 'high'];
