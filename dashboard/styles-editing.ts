@@ -7,6 +7,7 @@ export const editingStyles = `
 .mc-dialog-actions .mc-danger { color: var(--chart-bad); border-color: var(--chart-bad); }
 .mc-copies { flex-shrink: 0; border-top: 1px solid var(--border); }
 .mc-copies-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 20px; font-size: 12px; color: var(--text-secondary); }
-.mc-copies-failed { color: var(--chart-bad); }
+.mc-copies-failed { margin: 0; color: var(--chart-bad); }
+.mc-copies > .mc-copies-failed { padding: 8px 20px; font-size: 12px; }
 .mc-copies-done { margin: 0; padding: 8px 20px; font-size: 12px; color: var(--text-secondary); }
 `;

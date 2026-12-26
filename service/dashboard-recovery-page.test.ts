@@ -117,4 +117,56 @@ describe('the button that removes the kept copies', () => {
     assert.doesNotMatch(page.text(), /recovery copies and settings backups were deleted/);
     assert.notEqual((document.activeElement as unknown as FakeElement | null)?.getAttribute?.('data-focus'), 'recovery-done');
   });
+
+  /** The service deletes the copies, and no answer comes back. */
+  const unanswered = async () => {
+    const opened = await open(3);
+    (document as unknown as { body: FakeElement }).body.append(opened.page.view.element as unknown as FakeElement);
+    opened.page.byFocus('recovery-clear')!.focus();
+    await opened.page.click('recovery-clear');
+    const lost = Promise.reject(new Error('no answer'));
+    lost.catch(() => undefined);
+    opened.page.writing.wait = lost;
+    opened.service.copies = 0;
+    opened.inDialog('confirm-yes')!.emit('click');
+    await settle();
+    const alerts = () => (opened.page.view.element as unknown as FakeElement).findAll((element) => element.getAttribute('role') === 'alert');
+    return { ...opened, alerts };
+  };
+
+  test('says that the result of a delete is unknown when no answer comes, also when nothing is kept now', async () => {
+    const { page, alerts } = await unanswered();
+    assert.equal(page.byFocus('recovery-clear'), undefined);
+    assert.equal(alerts().length, 1);
+    assert.match(alerts()[0]!.textContent, /No answer came, so the result is unknown/);
+    // The button went away with the copies, so the focus goes to that line.
+    assert.equal(document.activeElement, alerts()[0]);
+  });
+
+  test('moves the focus to that line also when the new count arrives after the answer', async () => {
+    const opened = await open(3);
+    (document as unknown as { body: FakeElement }).body.append(opened.page.view.element as unknown as FakeElement);
+    opened.page.byFocus('recovery-clear')!.focus();
+    await opened.page.click('recovery-clear');
+    opened.page.writing.reply = { status: 504, body: '' };
+    opened.service.copies = 0;
+    opened.page.hold('/dashboard/editing');
+    opened.inDialog('confirm-yes')!.emit('click');
+    await settle();
+    assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'recovery-clear');
+    await opened.page.release();
+    assert.equal(opened.page.byFocus('recovery-clear'), undefined);
+    assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'recovery-failed');
+    assert.match(opened.page.text(), /No answer came/);
+  });
+
+  test('forgets that line when the user leaves the view, also after new copies', async () => {
+    const { page, service, alerts } = await unanswered();
+    page.view.leave!();
+    service.copies = 1;
+    await Promise.all(page.view.resources().map((resource) => resource.reload()));
+    page.view.render();
+    assert.ok(page.byFocus('recovery-clear'));
+    assert.equal(alerts().length, 0);
+  });
 });
