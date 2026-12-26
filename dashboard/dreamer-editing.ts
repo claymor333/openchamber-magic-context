@@ -9,7 +9,7 @@ import { confirmDialog } from './confirm.js';
 import { copy, type Copy } from './copy.js';
 import { cronSaid, CUSTOM, FALLBACK_CRON, PRESETS, TASKS, THRESHOLDS } from './dreamer-rules.js';
 import { append, button, fill, node } from './dom.js';
-import { writeMessage, type WriteResult } from './editing.js';
+import { writeMessage, type WriteResult, runningWrites } from './editing.js';
 import { HARNESSES, modelName, pickButton, qualifierOf, thinkingLevels, validModel, validVariant, type Harness } from './model-field.js';
 import { createResource, type Resource } from './resource.js';
 import type { Page } from './view.js';
@@ -41,6 +41,8 @@ type Editor = {
   status: HTMLElement;
 };
 
+const runningOf = runningWrites(false);
+
 export type DreamerEditing = ReturnType<typeof createDreamerEditing>;
 
 export const createDreamerEditing = ({ page, project, changed, find }: {
@@ -56,7 +58,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     (body) => parseDto(settingsSchema, body), () => page.render());
   /** Grows when the user leaves. A late answer then draws nothing and reads nothing. */
   let generation = 0;
-  let writing = false;
+  const running = runningOf(page, project.identity);
   let open = false;
   let armed: { task: string; timer: ReturnType<typeof setTimeout> } | null = null;
   let message = '';
@@ -155,16 +157,20 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   const send = async (
     name: string, body: object, done: string, saved: () => void = () => undefined, from: string | null = null,
   ): Promise<WriteResult | null> => {
-    if (writing) return null;
-    writing = true;
+    if (running.write) return null;
+    running.write = true;
     message = '';
     switched = from;
     page.render();
     const asked = generation;
     const result = await page.editing.write(name, body);
-    writing = false;
+    running.write = false;
     if (result.kind === 'done') saved();
-    if (asked !== generation) return null;
+    if (asked !== generation) {
+      // The tab was left meanwhile. The one on screen reads for itself.
+      running.reread?.();
+      return null;
+    }
     message = writeMessage(result, page.locale()) ?? done;
     void settings.reloadFresh();
     changed();
@@ -176,7 +182,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   const savedText = (): string => data()!.dreamer.block ? t().dreamerSaved : `${t().configSaved} · ${t().restartNeeded}`;
 
   const toggle = (task: string): void => {
-    if (writing || !writable()) return;
+    if (running.write || !writable()) return;
     if (armed?.task !== task) {
       disarm();
       message = '';
@@ -202,7 +208,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   });
 
   const save = (): void => {
-    if (writing || !writable() || bad()) return;
+    if (running.write || !writable() || bad()) return;
     const changes = changesOf();
     if (!changes.length) return;
     void send('config-save', {
@@ -226,7 +232,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     keptHost.replaceChildren();
   };
   const cancel = (): void => {
-    if (writing) return;
+    if (running.write) return;
     forgetDrafts();
     close();
     page.render();
@@ -235,7 +241,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
 
   const removable = (): number => data()?.values.filter((entry) => entry.path[0] === 'dreamer').length ?? 0;
   const revert = async (): Promise<void> => {
-    if (writing || !writable() || !removable()) return;
+    if (running.write || !writable() || !removable()) return;
     const asked = generation;
     const token = data()!.token;
     const sure = await confirmDialog({
@@ -254,7 +260,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   };
 
   const showHarness = (next: Harness): void => {
-    if (writing || next === harness) return;
+    if (running.write || next === harness) return;
     harness = next;
     editor = null;
     page.render();
@@ -283,7 +289,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     input.addEventListener('input', () => edit(task, modelField, input.value));
     const pick = harness === 'opencode' ? pickButton(page, words.modelChoose, `dream-pick:${task}`, () => input.value.trim(), (model) => {
       // A choice for a closed editor is dropped.
-      if (!writing && writable() && editor?.tasks === of()) edit(task, modelField, model);
+      if (!running.write && writable() && editor?.tasks === of()) edit(task, modelField, model);
     }, () => {
       message = t().modelPickFailed;
       page.render();
@@ -302,7 +308,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
         option.value = value;
         return option;
       }));
-      list.addEventListener('change', () => { if (!writing) edit(task, qualifierField, list.value); });
+      list.addEventListener('change', () => { if (!running.write) edit(task, qualifierField, list.value); });
       qualifier = list;
     }
     qualifier.setAttribute('data-focus', `dream-qualifier:${task}`);
@@ -325,7 +331,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
         return option;
       }));
       select.addEventListener('change', () => {
-        if (writing) return;
+        if (running.write) return;
         if (select.value !== CUSTOM) {
           custom.delete(task);
           edit(task, 'schedule', select.value);
@@ -395,12 +401,21 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     ];
   };
 
+  /** What this tab does when a write ends that was sent before it was opened again. */
+  const reread = (): void => {
+    void settings.reloadFresh();
+    changed();
+    page.render();
+  };
+
   const setAttribute = (element: HTMLElement, name: string, on: boolean): void => {
     if (on) element.setAttribute(name, 'true');
     else element.removeAttribute(name);
   };
 
   const discard = (): void => {
+    // A write that is refused would leave nothing of what it sent.
+    if (running.write) return;
     forgetDrafts();
     close();
     page.render();
@@ -429,6 +444,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     kept.failed.hidden = !page.editing.allowed();
     kept.unsaved.textContent = words.configUnsaved;
     kept.discard.textContent = words.configDiscard;
+    setAttribute(kept.discard, 'aria-disabled', running.write);
     if (keptHost.children[0] !== kept.element) keptHost.replaceChildren(kept.element);
     if (host.children.length) host.replaceChildren();
     editor = null;
@@ -457,19 +473,19 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       controls.words.textContent = check.text;
       controls.words.className = check.ok ? 'dreamer-cron-human' : 'dreamer-cron-human invalid';
       // Text that is typed while a write runs would be lost.
-      controls.select.disabled = writing;
-      controls.cron.readOnly = writing;
+      controls.select.disabled = running.write;
+      controls.cron.readOnly = running.write;
       if (controls.model && controls.qualifier) {
         const modelField: ModelField = `model:${harness}`;
         const qualifierField: ModelField = `qualifier:${harness}`;
         const model = draft(task, modelField) ?? current(task, modelField);
         if (controls.model.value !== model) controls.model.value = model;
-        controls.model.readOnly = writing;
+        controls.model.readOnly = running.write;
         const qualifier = draft(task, qualifierField) ?? current(task, qualifierField);
         if (controls.qualifier.value !== qualifier) controls.qualifier.value = qualifier;
-        if (harness === 'opencode') (controls.qualifier as HTMLInputElement).readOnly = writing;
-        else controls.qualifier.disabled = writing;
-        if (controls.pick) setAttribute(controls.pick, 'aria-disabled', writing || !writable());
+        if (harness === 'opencode') (controls.qualifier as HTMLInputElement).readOnly = running.write;
+        else controls.qualifier.disabled = running.write;
+        if (controls.pick) setAttribute(controls.pick, 'aria-disabled', running.write || !writable());
         controls.model.setAttribute('aria-invalid', String(invalid(modelField, model)));
         controls.said.textContent = invalid(modelField, model) ? words.modelFormat
           : invalid(qualifierField, qualifier) ? words.variantFormat : '';
@@ -477,15 +493,15 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       if (controls.threshold) {
         const threshold = draft(task, 'threshold') ?? current(task, 'threshold');
         if (controls.threshold.value !== threshold) controls.threshold.value = threshold;
-        controls.threshold.readOnly = writing;
+        controls.threshold.readOnly = running.write;
       }
     }
     const changes = changesOf();
     const models = changes.some(({ change }) => 'value' in change && change.path[1] !== 'tasks');
     editor.notes.replaceChildren(...notes(), ...models ? [node('p', 'mcp-note dreamer-note', words.modelNote)] : []);
-    setAttribute(editor.save, 'aria-disabled', writing || !writable() || bad() || !changes.length);
-    setAttribute(editor.cancel, 'aria-disabled', writing);
-    setAttribute(editor.revert, 'aria-disabled', writing || !writable());
+    setAttribute(editor.save, 'aria-disabled', running.write || !writable() || bad() || !changes.length);
+    setAttribute(editor.cancel, 'aria-disabled', running.write);
+    setAttribute(editor.revert, 'aria-disabled', running.write || !writable());
     editor.revert.hidden = !removable();
     editor.status.textContent = message;
   };
@@ -495,6 +511,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     kept: keptHost,
     resources: (): Resource<Settings>[] => page.editing.allowed() ? [settings] : [],
     render: (): void => {
+      running.reread = reread;
       renderEditor();
       if (page.editing.allowed() && !settings.data && !settings.loading && !settings.failure) void settings.reload();
     },
@@ -537,7 +554,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       element.setAttribute('aria-checked', String(on));
       element.setAttribute('aria-label', name);
       element.setAttribute('title', name);
-      setAttribute(element, 'aria-disabled', writing || !writable());
+      setAttribute(element, 'aria-disabled', running.write || !writable());
       element.append(node('span', 'dreamer-toggle-knob'));
       const again = !data()!.dreamer.block ? words.dreamerAgainTurnsOn : on ? words.dreamerAgainDisable : words.dreamerAgainEnable;
       const said = armed?.task === task ? again : switched === task ? message : '';
@@ -553,6 +570,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       custom.clear();
       harness = 'opencode';
       settings.reset();
+      if (running.reread === reread) running.reread = null;
     },
   };
 };

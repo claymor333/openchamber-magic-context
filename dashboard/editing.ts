@@ -95,12 +95,34 @@ export const writeMessage = (result: WriteResult, locale: Locale): string | null
 };
 
 /**
+ * The write that runs for one tab of a project, `none` when there is none. It is kept for the page,
+ * as entry-writes.ts keeps its own, so that a project that is closed and opened again knows of it.
+ * `reread` is what the tab on screen does when a write ends that an earlier one of it sent.
+ */
+export type Running<T> = { write: T; reread: (() => void) | null };
+export const runningWrites = <T>(none: T) => {
+  const pages = new WeakMap<object, Map<string, Running<T>>>();
+  return (page: object, project: string): Running<T> => {
+    const projects = pages.get(page) ?? new Map<string, Running<T>>();
+    pages.set(page, projects);
+    const running = projects.get(project) ?? { write: none, reread: null };
+    projects.set(project, running);
+    return running;
+  };
+};
+
+/**
  * Stands where unsaved changes cannot be shown where they are edited, with a way to give them up.
  * The button goes with them, so the focus moves to the control `next`, which stays. It must be one
  * that a narrow page shows too, which the menu at the left is not.
  */
-export const unsavedNotice = (locale: Locale, next: string, discard: () => void): HTMLElement =>
-  append(node('div', 'mc-unsaved'), node('p', 'note', copy[locale].unsavedKept), append(node('div'), button('btn sm', copy[locale].configDiscard, 'unsaved-discard', () => {
+export const unsavedNotice = (locale: Locale, next: string, discard: () => void, busy = false): HTMLElement => {
+  const giveUp = button('btn sm', copy[locale].configDiscard, 'unsaved-discard', () => {
+    // A write that is refused would leave nothing of what it sent.
+    if (busy) return;
     discard();
     document.body.querySelector<HTMLElement>(`[data-focus="${next}"]`)?.focus({ preventScroll: true });
-  })));
+  });
+  if (busy) giveUp.setAttribute('aria-disabled', 'true');
+  return append(node('div', 'mc-unsaved'), node('p', 'note', copy[locale].unsavedKept), append(node('div'), giveUp));
+};

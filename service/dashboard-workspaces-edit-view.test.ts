@@ -937,3 +937,44 @@ describe('unsaved workspace changes while editing is off', () => {
     assert.equal(opened.sent().at(-1)![1].version, 'v1');
   });
 });
+
+describe('Discard changes while a save runs', () => {
+  const refusal = { status: 409, body: '{"error":"changed"}' };
+  const saving = async () => {
+    const opened = await open();
+    await opened.type('ws-name:1', 'crew');
+    const answer = holdWrite(opened);
+    await press(opened, 'ws-save:1');
+    return { opened, answer };
+  };
+  const tryDiscard = async (opened: Opened) => {
+    assert.equal(opened.page.byFocus('unsaved-discard')!.getAttribute('aria-disabled'), 'true');
+    await press(opened, 'unsaved-discard');
+    assert.equal(opened.reports.at(-1), true);
+    assert.ok(opened.page.byFocus('unsaved-discard'));
+  };
+
+  test('does nothing while editing is off, and the text of a refused save is kept', async () => {
+    const { opened, answer } = await saving();
+    opened.service.editing = false;
+    await comeBack(opened);
+    await tryDiscard(opened);
+    await answer(refusal);
+    assert.equal(opened.page.byFocus('unsaved-discard')!.getAttribute('aria-disabled'), null);
+    opened.service.editing = true;
+    await comeBack(opened);
+    assert.equal(opened.page.byFocus('ws-name:1')!.value, 'crew');
+  });
+
+  test('does nothing where the workspaces cannot be read, and the text of a refused save is kept', async () => {
+    const { opened, answer } = await saving();
+    leave(opened);
+    opened.service.fail = true;
+    await comeBack(opened);
+    await tryDiscard(opened);
+    await answer(refusal);
+    opened.service.fail = false;
+    await comeBack(opened);
+    assert.equal(opened.page.byFocus('ws-name:1')!.value, 'crew');
+  });
+});

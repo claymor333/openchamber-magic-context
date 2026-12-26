@@ -438,7 +438,7 @@ export const createWorkspaceEditor = (page: Page, resource: Resource<Workspaces>
   const notice = (locale: Locale): HTMLElement => unsavedNotice(locale, 'refresh', () => {
     reset();
     page.render();
-  });
+  }, busy);
 
   return {
     /** The project list is read while its picker is open, and for the names of pending members. */

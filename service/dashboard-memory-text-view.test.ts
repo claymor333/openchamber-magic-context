@@ -261,3 +261,69 @@ describe('unsaved memory text while editing is off', () => {
     assert.doesNotMatch(view.text(), kept);
   });
 });
+
+describe('a typed memory text while its save runs', () => {
+  const held = async () => {
+    const view = await openEditing();
+    await open(view);
+    await view.click('memory-edit');
+    await view.type('memory-content', 'A better fact');
+    let release!: () => void;
+    view.writing.wait = new Promise<void>((resolve) => { release = resolve; });
+    await view.press('memory-save');
+    const answer = async (reply = refusal('changed')) => {
+      view.writing.reply = reply;
+      release();
+      await settle();
+    };
+    return { view, answer };
+  };
+  const reopen = async (view: Opened) => {
+    await view.click('project-back');
+    await view.click('project:git:abc1234');
+    await view.click('project-tab:memories');
+    await open(view);
+  };
+  const reread = async (view: Opened) => {
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+
+  test('is not given up by Discard changes when editing was turned off meanwhile', async () => {
+    const { view, answer } = await held();
+    view.stored.editing = false;
+    await reread(view);
+    assert.equal(view.byFocus('unsaved-discard')!.getAttribute('aria-disabled'), 'true');
+    await view.press('unsaved-discard');
+    assert.equal(view.dirty(), true);
+    await answer();
+    assert.equal(view.byFocus('unsaved-discard')!.getAttribute('aria-disabled'), null);
+    view.stored.editing = true;
+    await reread(view);
+    assert.equal(box(view)!.value, 'A better fact');
+  });
+
+  test('is not given up in the project that was closed and opened again, and is free after the answer', async () => {
+    const { view, answer } = await held();
+    await reopen(view);
+    assert.equal(box(view)!.value, 'A better fact');
+    assert.equal((box(view) as unknown as { readOnly: boolean }).readOnly, true);
+    await view.press('memory-edit-cancel');
+    assert.equal(view.dirty(), true);
+    assert.equal(box(view)!.value, 'A better fact');
+    await answer();
+    assert.equal(box(view)!.value, 'A better fact');
+    assert.equal((box(view) as unknown as { readOnly: boolean }).readOnly, false);
+    await view.press('memory-edit-cancel');
+    assert.equal(view.dirty(), false);
+  });
+
+  test('is read again by the project that was opened again, once the save is done', async () => {
+    const { view, answer } = await held();
+    await reopen(view);
+    view.stored.memories = view.stored.memories.map((memory) => memory.id === 2 ? { ...memory, content: 'A better fact' } : memory);
+    await answer({ status: 200, body: '{"done":true}' });
+    assert.equal(box(view), undefined);
+    assert.match(view.text(), /A better fact/);
+  });
+});

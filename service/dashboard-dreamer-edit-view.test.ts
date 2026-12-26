@@ -517,3 +517,65 @@ describe('unsaved Dreamer text where the editor cannot be shown', () => {
     }
   });
 });
+
+describe('typed Dreamer text while its save runs', () => {
+  const kept = /text that you typed and did not save/i;
+  const held = async (over: Over = {}) => {
+    const view = await open(over);
+    await view.press('dream-edit');
+    await view.type('dream-cron:curate', '0 5 * * *');
+    let release!: () => void;
+    view.writing.wait = new Promise<void>((resolve) => { release = resolve; });
+    await view.press('dream-save');
+    const answer = async () => {
+      view.writing.reply = { status: 409, body: '{"error":"changed"}' };
+      release();
+      await settle();
+    };
+    return { view, answer };
+  };
+  const reread = async (view: Awaited<ReturnType<typeof open>>) => {
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+  };
+
+  test('is not given up by Discard changes when editing was turned off meanwhile', async () => {
+    const over: Over = {};
+    const { view, answer } = await held(over);
+    over.editing = false;
+    await reread(view);
+    // The settings go with the project, and with editing off they are not read again.
+    await view.click('project-back');
+    await view.click(`project:${PROJECT}`);
+    await view.click('project-tab:dreamer');
+    await settle();
+    assert.equal(view.flag('dream-discard', 'aria-disabled'), 'true');
+    await view.press('dream-discard');
+    assert.equal(view.unsaved(), true);
+    assert.match(view.text(), kept);
+    await answer();
+    assert.equal(view.flag('dream-discard', 'aria-disabled'), null);
+    over.editing = true;
+    await reread(view);
+    assert.equal(view.byFocus('dream-cron:curate')!.value, '0 5 * * *');
+  });
+
+  test('is not given up in the project that was closed and opened again, and is free after the answer', async () => {
+    const { view, answer } = await held();
+    await view.click('project-back');
+    await view.click(`project:${PROJECT}`);
+    await view.click('project-tab:dreamer');
+    await settle();
+    const field = () => view.byFocus('dream-cron:curate') as unknown as { value: string; readOnly: boolean };
+    assert.equal(field().value, '0 5 * * *');
+    assert.equal(field().readOnly, true);
+    await view.press('dream-cancel');
+    assert.equal(view.unsaved(), true);
+    assert.equal(field().value, '0 5 * * *');
+    await answer();
+    assert.equal(field().value, '0 5 * * *');
+    assert.equal(field().readOnly, false);
+    await view.press('dream-cancel');
+    assert.equal(view.unsaved(), false);
+  });
+});

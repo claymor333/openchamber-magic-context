@@ -5,7 +5,7 @@ import type { MemoryRecord } from '../dashboard-records-shared.js';
 import { confirmDialog, secondClickButton } from './confirm.js';
 import { copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
-import { unsavedNotice, writeMessage, type WriteResult } from './editing.js';
+import { unsavedNotice, writeMessage, type WriteResult, runningWrites } from './editing.js';
 import type { Page } from './view.js';
 
 /** The most memories that the service changes at once. */
@@ -27,6 +27,7 @@ type Draft = { version: string; was: string; text: string };
 /** The memories of each project that have such a text. It outlives the tab, as the texts do. */
 const unsavedOf = new WeakMap<Page, Map<string, Set<number>>>();
 const draftKey = (id: number): string => `memory:${id}`;
+const runningOf = runningWrites<string | null>(null);
 
 const NOTES = {
   active: ['memoryStatusNoteActive', 'memorySessionsRebuild'],
@@ -115,29 +116,36 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
    */
   let failed: { id: number | null; at: From; result: WriteResult } | null = null;
   /** The write that runs, as its name and what it sends. */
-  let sending: string | null = null;
+  const running = runningOf(page, project);
+  /** What this tab does when a write ends that an earlier tab of the project sent. */
+  const reread = (): void => {
+    reload();
+    page.render();
+  };
 
   /** `id` and `version` are those of the panel that sends it; `then` runs when it is done. */
   const write = async (name: string, body: object, id: number | null, at: From, then: () => void): Promise<void> => {
     const request = JSON.stringify([name, body]);
-    if (sending !== null) {
+    if (running.write !== null) {
       // The same action once more is that action. A different one was confirmed and is dropped.
-      if (sending !== request) {
+      if (running.write !== request) {
         failed = { id, at, result: { kind: 'refused', code: 'service-busy' } };
         page.render();
       }
       return;
     }
-    sending = request;
+    running.write = request;
     failed = null;
     page.render();
     const result = await page.editing.write(name, body);
-    sending = null;
+    running.write = null;
     if (result.kind !== 'done') failed = { id, at, result };
     else then();
     // Also after a refusal: what is on screen is older than what made the service refuse.
     reload();
     page.render();
+    // The project was closed and opened again meanwhile.
+    if (running.reread !== reread) running.reread?.();
   };
 
   const named = ({ id, version }: MemoryRecord) => ({ id, version: version ?? '' });
@@ -263,11 +271,11 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     box.setAttribute('aria-label', suffix ? fill(t.memoryUnsaved, { id }) : t.memoryEditContent);
     box.value = draftOf(id)?.text ?? memory!.content;
     // What is typed while the save runs would be lost with its answer.
-    box.readOnly = sending !== null;
+    box.readOnly = running.write !== null;
     /** Nothing to save: the text is empty, or the stored one but for the space around it. */
     const off = (): boolean => {
       const typed = draftOf(id);
-      return sending !== null || !typed?.text.trim() || typed.text.trim() === typed.was.trim();
+      return running.write !== null || !typed?.text.trim() || typed.text.trim() === typed.was.trim();
     };
     const save = button('btn sm primary', t.memorySave, `memory-save${suffix}`, () => {
       const typed = draftOf(id);
@@ -290,14 +298,14 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
       save.setAttribute('aria-disabled', String(off()));
     });
     const cancel = button('btn sm', t.dialogCancel, `memory-edit-cancel${suffix}`, () => {
-      if (sending !== null) return;
+      if (running.write !== null) return;
       dropDraft(id);
       if (editingText === id) editingText = null;
       failed = null;
       if (memory) focus('memory-edit');
       else page.render();
     });
-    cancel.setAttribute('aria-disabled', String(sending !== null));
+    cancel.setAttribute('aria-disabled', String(running.write !== null));
     return { box, below: [append(node('div', 'mcp-edit'), save, cancel), node('p', 'mcp-edit-note', `${t.memorySaveNote} ${t.memorySessionsSmall}`)] };
   };
 
@@ -359,7 +367,7 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
         count.append(button('bulk-action-link', fill(t.memorySelectVisible, { count: ids.length }), 'memory-select-visible', () => selecting.toggleAll(ids)));
       }
       const action = (text: string, focusKey: string, run: () => Promise<void>, className = 'btn sm'): HTMLElement => {
-        const off = !settled || tooMany || sending !== null;
+        const off = !settled || tooMany || running.write !== null;
         const element = button(className, text, focusKey, () => { if (!off) void run(); });
         element.setAttribute('aria-disabled', String(off));
         return element;
@@ -381,19 +389,25 @@ export const createMemoryEditing = (page: Page, { project, reload, done, focus }
     /** Why a write was not made, for the panel of memory `id`, or for the list when `id` is null. */
     message: reason,
     /** What the panel has to be drawn again for. */
-    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, sending !== null, dropped],
+    state: () => [page.editing.allowed(), picked, pickedCategory, editingText, failed, running.write !== null, dropped],
+    /** The tab is left. */
+    leave: (): void => {
+      if (running.reread === reread) running.reread = null;
+    },
     /**
      * Text that was typed and not saved, for each memory with no card among the `visible` ones, so that
      * a filter or a closed category does not hide it. `open` is the memory of the panel.
      */
     unsaved: (visible: Set<number>, open: number | null, settled: boolean): HTMLElement[] => {
+      // The tab draws this each time, so it is the one on screen.
+      running.reread = reread;
       // With editing off there is no box for a text that was typed, so it is said here.
       if (!page.editing.allowed()) return !unsaved.size ? [] : [unsavedNotice(page.locale(), 'project-tab:memories', () => {
         for (const id of [...unsaved]) dropDraft(id);
         editingText = null;
         failed = null;
         page.render();
-      })];
+      }, running.write !== null)];
       // While a list is read, what was shown stays.
       if (settled) hidden = [...unsaved].filter((id) => !visible.has(id));
       const t = copy[page.locale()];

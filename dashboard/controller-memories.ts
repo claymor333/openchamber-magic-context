@@ -362,6 +362,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     },
     leave: () => {
       clearTimeout(timer);
+      editing.leave();
       mural.leave();
       stats.reset();
       forget();
