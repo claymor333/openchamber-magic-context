@@ -63,12 +63,16 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
   /** The task whose switch sent the last write: its card shows the answer. */
   let switched: string | null = null;
   let editor: Editor | null = null;
+  /** What stands in the editor's place while the editor cannot be shown and there is unsaved text. */
+  let kept: { element: HTMLElement; failed: HTMLElement; unsaved: HTMLElement; discard: HTMLElement } | null = null;
   /** The harness whose task models the editor shows. */
   let harness: Harness = 'opencode';
   /** The tasks for which the user chose a custom schedule in the list. */
   const custom = new Set<string>();
   /** The editor's place in the tab. */
   const host = node('div', 'dreamer-editor-host');
+  /** The place above the task cards for unsaved text whose fields cannot be filled. */
+  const keptHost = node('div', 'dreamer-editor-host');
 
   const t = (): Copy => copy[page.locale()];
   const key = (task: string, field: Field): string => `dreamer:${project.identity}:${task}:${field}`;
@@ -217,7 +221,9 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     open = false;
     message = '';
     editor = null;
+    kept = null;
     host.replaceChildren();
+    keptHost.replaceChildren();
   };
   const cancel = (): void => {
     if (writing) return;
@@ -394,8 +400,44 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
     else element.removeAttribute(name);
   };
 
+  const discard = (): void => {
+    forgetDrafts();
+    close();
+    page.render();
+    // The button goes with the text.
+    document.body.querySelector<HTMLElement>('[data-focus="project-tab:dreamer"]')?.focus({ preventScroll: true });
+  };
+
+  /**
+   * Unsaved text is said and given up here when its fields cannot be filled: editing is off, or the
+   * settings cannot be read.
+   */
+  const renderKept = (): boolean => {
+    if (!hasDrafts() || data() || (page.editing.allowed() && !settings.failure)) {
+      if (keptHost.children.length) keptHost.replaceChildren();
+      return false;
+    }
+    if (!kept) {
+      const failed = node('p', 'mcp-note dreamer-note');
+      const unsaved = node('p', 'mcp-note dreamer-note');
+      const button_ = button('btn sm', t().configDiscard, 'dream-discard', discard);
+      // In a box of its own the button keeps its width.
+      kept = { element: append(node('div', 'dreamer-editor'), failed, unsaved, append(node('div'), button_)), failed, unsaved, discard: button_ };
+    }
+    const words = t();
+    kept.failed.textContent = words.dreamerSettingsFailed;
+    kept.failed.hidden = !page.editing.allowed();
+    kept.unsaved.textContent = words.configUnsaved;
+    kept.discard.textContent = words.configDiscard;
+    if (keptHost.children[0] !== kept.element) keptHost.replaceChildren(kept.element);
+    if (host.children.length) host.replaceChildren();
+    editor = null;
+    return true;
+  };
+
   /** Fills the editor. Its fields stay, so that typing is not interrupted. */
   const renderEditor = (): void => {
+    if (renderKept()) return;
     // Kept text opens the editor, so that it stays open when a save clears the text.
     if (hasDrafts()) open = true;
     if (!data() || !(open || hasDrafts()) || !(page.editing.allowed() || hasDrafts())) {
@@ -450,6 +492,7 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
 
   return {
     element: host,
+    kept: keptHost,
     resources: (): Resource<Settings>[] => page.editing.allowed() ? [settings] : [],
     render: (): void => {
       renderEditor();

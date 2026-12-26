@@ -58,7 +58,7 @@ export const dreamerTab: ProjectTabFactory = (page, project) => {
   const history = node('div', 'category-header');
   const scroll = node('div', 'mcp-scroll');
   const idle = node('div');
-  element.append(top, editing.element, notice, history, scroll, idle);
+  element.append(editing.kept, top, editing.element, notice, history, scroll, idle);
 
   const retry = (): void => {
     // The Retry button goes while the changes are read, so the focus moves to the button of the run.

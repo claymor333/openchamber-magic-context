@@ -1,3 +1,4 @@
+import { copy } from '../dashboard/copy.js';
 import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 import { projectsView } from '../dashboard/controller-projects.js';
@@ -9,6 +10,7 @@ const card = { identity: PROJECT, name: 'alpha', path: '/work/alpha', harnesses:
 const DEFAULTS = { verify: '0 3 * * *', 'verify-broad': '0 4 * * 0', curate: '0 4 * * 0', 'maintain-docs': '', 'promote-primers': '0 3 * * *' };
 
 type Over = {
+  settingsFail?: boolean;
   editing?: boolean;
   schedules?: Record<string, string>;
   dreamer?: object;
@@ -34,7 +36,7 @@ const open = async (over: Over = {}) => {
       projects: [{ identity: PROJECT, name: 'alpha', configState: 'ready', hasProjectConfig: true, tasks: tasks() }] }
     : path === '/dashboard/dreamer/runs' ? { ...envelope, runs: [], truncated: false }
     : path === '/dashboard/editing' ? { ...envelope, editing: over.editing ?? true, copies: 0 }
-    : path === '/dashboard/settings' ? settingsOf()
+    : path === '/dashboard/settings' ? over.settingsFail ? null : settingsOf()
     : null, new Map(), over.picker ? { picker: () => over.picker! } : {});
   await view.click(`project:${PROJECT}`);
   view.asked();
@@ -432,5 +434,86 @@ describe('dreamer editing: the model of a task', () => {
     await view.press('dream-harness:pi');
     assert.equal(view.flag('dream-harness:opencode', 'aria-pressed'), 'true');
     await held.release();
+  });
+});
+
+describe('unsaved Dreamer text where the editor cannot be shown', () => {
+  const kept = /text that you typed and did not save/i;
+  type Opened = Awaited<ReturnType<typeof open>>;
+  /** The user opens another view, comes back to the list of projects and opens the Dreamer tab again. */
+  const comeBack = async (view: Opened, between: () => void = () => undefined) => {
+    view.view.leave!();
+    between();
+    view.view.render();
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    await view.click(`project:${PROJECT}`);
+    await view.click('project-tab:dreamer');
+    await settle();
+  };
+  const typed = async (over: Over = {}) => {
+    const view = await open(over);
+    (document as unknown as { body: FakeElement }).body.append(view.view.element as unknown as FakeElement);
+    await view.press('dream-edit');
+    await view.type('dream-model:verify', 'b/new');
+    return view;
+  };
+  const gone = async (view: Opened) => {
+    await view.press('dream-discard');
+    assert.equal(view.unsaved(), false);
+    assert.equal(view.byFocus('dream-discard'), undefined);
+    assert.doesNotMatch(view.text(), kept);
+    assert.equal(view.focused(), 'project-tab:dreamer');
+  };
+
+  test('is said, with Discard changes, when editing was turned off', async () => {
+    const over: Over = {};
+    const view = await typed(over);
+    over.editing = false;
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    await comeBack(view);
+    assert.equal(view.unsaved(), true);
+    assert.match(view.text(), kept);
+    assert.doesNotMatch(view.text(), /settings could not be read/);
+    await gone(view);
+  });
+
+  test('is said, with Discard changes, when the settings cannot be read', async () => {
+    const over: Over = {};
+    const view = await typed(over);
+    await comeBack(view, () => { over.settingsFail = true; });
+    assert.equal(view.unsaved(), true);
+    assert.equal(view.byFocus('dream-model:verify'), undefined);
+    assert.match(view.text(), /settings could not be read/);
+    assert.match(view.text(), kept);
+    // Above the task cards, so that it is seen without scrolling past them.
+    assert.ok(view.text().search(kept) < view.text().indexOf(copy.en.taskVerify));
+    await gone(view);
+  });
+
+  test('keeps the button and its focus through a redraw, and shows the text again once the settings are read', async () => {
+    const over: Over = {};
+    const view = await typed(over);
+    await comeBack(view, () => { over.settingsFail = true; });
+    const discard = view.byFocus('dream-discard')!;
+    discard.focus();
+    view.view.render();
+    assert.equal(view.byFocus('dream-discard'), discard);
+    assert.equal(view.focused(), 'dream-discard');
+    over.settingsFail = false;
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    assert.equal(view.byFocus('dream-model:verify')!.value, 'b/new');
+    assert.equal(view.byFocus('dream-discard'), undefined);
+    assert.doesNotMatch(view.text(), kept);
+  });
+
+  test('says nothing without unsaved text', async () => {
+    for (const over of [{ editing: false }, { settingsFail: true }] as Over[]) {
+      const view = await open(over);
+      assert.doesNotMatch(view.text(), kept);
+      assert.equal(view.byFocus('dream-discard'), undefined);
+    }
   });
 });
