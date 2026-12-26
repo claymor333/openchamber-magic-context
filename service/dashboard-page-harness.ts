@@ -54,7 +54,7 @@ export const openPage = async (view?: ViewFactory) => {
   mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
   installFakeDocument();
   const root = new FakeElement('div');
-  const listeners = new Map<string, () => void>();
+  const listeners = new Map<string, (event?: unknown) => void>();
   const answers = defaults();
   /** Routes that do not answer before `release`. */
   const held = new Set<string>();
@@ -75,7 +75,7 @@ export const openPage = async (view?: ViewFactory) => {
     documentElement: new FakeElement('html'),
     querySelector: () => root,
     hasFocus: () => fake.focused,
-    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
     removeEventListener: () => undefined,
   });
   Object.defineProperty(globalThis.document, 'visibilityState', { get: () => fake.visibilityState });
@@ -139,6 +139,8 @@ export const openPage = async (view?: ViewFactory) => {
     root,
     answers,
     held,
+    /** What the page listens for on the document. */
+    document: { listener: (type: string) => listeners.get(type) as unknown },
     failing,
     text: () => root.text,
     notice: () => root.find((element) => element.className.startsWith('mc-notice'))!.textContent,

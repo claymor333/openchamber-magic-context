@@ -2,7 +2,7 @@ import type { Locale } from '../command-view.js';
 import type { Directives } from '../dashboard-shared.js';
 import { copy } from './copy.js';
 import { age } from './age.js';
-import { append, button, fill, node, replaceKeepingFocus } from './dom.js';
+import { append, button, fill, keepingFocus, node } from './dom.js';
 import type { EditorLabels, EntryWrites } from './entry-writes.js';
 import { filterSelect } from './filter-select.js';
 
@@ -102,6 +102,8 @@ export const renderDirectives = (
   editing: DirectiveEditing | null = null,
 ): void => {
   const t = copy[locale];
+  // Read before the cards are built: an open field moves to its new card, and loses the focus there.
+  const draw = keepingFocus();
   const picker = filterSelect({
     label: t.filterStatus, focusKey: 'directive-filter', align: 'left', value: filter,
     options: [['all', t.filterAllStatus], ['active', t.filterActive], ['dismissed', t.filterDismissed]],
@@ -162,5 +164,5 @@ export const renderDirectives = (
     data.truncated ? node('p', 'note', t.truncated) : null,
     append(node('div', 'scroll-area'), ...editing ? orphans(data, editing, t) : [], list, candidates),
   ].filter((element): element is HTMLElement => element !== null);
-  replaceKeepingFocus(container, ...parts);
+  draw(container, ...parts);
 };

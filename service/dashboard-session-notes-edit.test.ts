@@ -46,6 +46,16 @@ const open = async ({ editing = true, unread = false } = {}) => {
 const paths = (asked: Array<{ path: string; query: Record<string, string> }>) => asked.map((ask) => `${ask.path.replace('/dashboard/', '')}${ask.query.smart ? '?smart' : ''}`);
 
 describe('note controls', () => {
+  test('keep the focus in an open field that the session moves to its new card', async () => {
+    const view = await open();
+    await view.click('edit:note:ses_one:5');
+    const field = view.byFocus('text:note:ses_one:5')!;
+    field.focus();
+    view.view.render();
+    assert.equal(view.byFocus('text:note:ses_one:5'), field);
+    assert.equal(document.activeElement, field);
+  });
+
   test('are not there while editing is off, and the setting is read with the notes', async () => {
     const view = await open({ editing: false, unread: true });
     assert.ok(paths(view.asked()).includes('editing'));

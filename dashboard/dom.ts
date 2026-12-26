@@ -24,21 +24,26 @@ export const button = (className: string, text: string, focusKey: string, onClic
  * Replaces the content and returns the focus to the same control when it was inside. A field also
  * keeps its selection and its scroll position, which a new element does not have.
  */
-export const replaceKeepingFocus = (container: HTMLElement, ...children: HTMLElement[]): void => {
+export const keepingFocus = (): ((container: HTMLElement, ...children: HTMLElement[]) => void) => {
   const held = document.activeElement as HTMLTextAreaElement | null;
   const focusKey = held?.getAttribute?.('data-focus');
   // Read before the redraw. A control that is not a text field has no selection.
   const { selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = held ?? {} as Partial<HTMLTextAreaElement>;
-  container.replaceChildren(...children);
-  const next = focusKey ? container.querySelector?.<HTMLTextAreaElement>(`[data-focus="${CSS.escape(focusKey)}"]`) : null;
-  if (!next) return;
-  next.focus({ preventScroll: true });
-  if (typeof selectionStart !== 'number' || typeof next.selectionStart !== 'number') return;
-  next.setSelectionRange(selectionStart, selectionEnd!, selectionDirection!);
-  // After the selection, which may scroll to the caret.
-  next.scrollTop = scrollTop!;
-  next.scrollLeft = scrollLeft!;
+  return (container, ...children) => {
+    container.replaceChildren(...children);
+    const next = focusKey ? container.querySelector?.<HTMLTextAreaElement>(`[data-focus="${CSS.escape(focusKey)}"]`) : null;
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    if (typeof selectionStart !== 'number' || typeof next.selectionStart !== 'number') return;
+    next.setSelectionRange(selectionStart, selectionEnd!, selectionDirection!);
+    // After the selection, which may scroll to the caret.
+    next.scrollTop = scrollTop!;
+    next.scrollLeft = scrollLeft!;
+  };
 };
+
+/** For children that are all new. A view that moves a field it kept calls `keepingFocus` before. */
+export const replaceKeepingFocus = (container: HTMLElement, ...children: HTMLElement[]): void => keepingFocus()(container, ...children);
 
 export const fill = (template: string, values: Record<string, string | number>): string =>
   template.replace(/\{([a-zA-Z]+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);

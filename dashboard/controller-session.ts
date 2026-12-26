@@ -3,7 +3,7 @@
 import { sessionDetailSchema } from '../dashboard-records-shared.js';
 import { parseDto } from '../dashboard-shared.js';
 import { copy } from './copy.js';
-import { append, button, node, replaceKeepingFocus } from './dom.js';
+import { append, button, keepingFocus, node, replaceKeepingFocus } from './dom.js';
 import { createResource } from './resource.js';
 import { compartmentList, compartmentsPart } from './session-compartments.js';
 import { factsPart, notesPart } from './session-facts-notes.js';
@@ -59,12 +59,14 @@ export const createSession = (page: Page, row: Session, onBack: () => void) => {
       return item;
     }));
     tabs.setAttribute('aria-label', t.sessionParts);
+    // Read before the part is built: an open note field moves to its new card, and loses the focus there.
+    const draw = keepingFocus();
     const summary = append(node('div', 'card mcp-summary'),
       append(node('div', 'mcp-row'), harnessBadge(detail?.harness ?? row.harness), node('span', 'card-title', detail?.projectName ?? row.projectName)),
       node('div', 'id-text selectable', row.id),
       // The dashboard builds this from the session's ID, title, and folder, so a found session has it.
       detail ? node('span', 'pill gray mcp-json', t.sessionJson) : null);
-    replaceKeepingFocus(element, ...[top, tabs, summary, active.strip?.() ?? null, append(node('div', 'list-gap mcp-part'), ...active.render())]
+    draw(element, ...[top, tabs, summary, active.strip?.() ?? null, append(node('div', 'list-gap mcp-part'), ...active.render())]
       .filter((child): child is HTMLElement => child !== null));
   };
 

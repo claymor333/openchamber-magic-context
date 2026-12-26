@@ -47,9 +47,9 @@ describe('dashboard tabs of a narrow page', () => {
 
   test('takes no focus on a tap that did not give the tab the focus', async () => {
     const page = await openProject();
-    const before = document.activeElement;
     await page.tapTab('projects');
-    assert.equal(document.activeElement, before);
+    // The project's Back button, which had the focus, is gone with the project.
+    assert.equal(document.activeElement, document.body);
   });
 
   test('reads a view once when its tab is tapped', async () => {

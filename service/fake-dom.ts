@@ -18,19 +18,25 @@ export class FakeElement {
     this.tagName = tagName;
   }
 
+  /** As in a browser: an element that moves leaves its old place, and loses the focus on the way. */
   append(...children: FakeElement[]): void {
-    for (const child of children) child.parent = this;
-    this.children.push(...children);
+    for (const child of children) {
+      child.remove();
+      child.parent = this;
+      this.children.push(child);
+    }
   }
 
   replaceChildren(...children: FakeElement[]): void {
-    for (const child of this.children) child.parent = null;
-    this.children = [];
+    for (const child of [...this.children]) child.remove();
     this.append(...children);
   }
 
   remove(): void {
-    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+    if (!this.parent) return;
+    const document = (globalThis as unknown as { document?: { activeElement: unknown; body: unknown } }).document;
+    if (document?.activeElement && this.contains(document.activeElement)) document.activeElement = document.body;
+    this.parent.children = this.parent.children.filter((child) => child !== this);
     this.parent = null;
   }
 
