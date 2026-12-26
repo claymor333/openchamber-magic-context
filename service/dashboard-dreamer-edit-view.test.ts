@@ -394,6 +394,16 @@ describe('dreamer editing: the model of a task', () => {
     assert.match(view.text(), /own settings/);
   });
 
+  for (const [how, answer] of [['a choice', 'b/picked'], ['a close without a choice', null]] as const) {
+    test(`puts the focus back on the picker button after ${how}`, async () => {
+      const view = await editor({ picker: async () => { Object.assign(document, { activeElement: document.body }); return answer; } });
+      (document.body as unknown as FakeElement).append(view.root());
+      await view.press('dream-pick:verify');
+      await settle();
+      assert.equal((document.activeElement as unknown as FakeElement).getAttribute('data-focus'), 'dream-pick:verify');
+    });
+  }
+
   test('takes a model from the picker, and drops one that comes after Cancel', async () => {
     let choose = (_model: string) => undefined as void;
     const view = await editor({ picker: () => new Promise<string>((resolve) => { choose = resolve; }) });

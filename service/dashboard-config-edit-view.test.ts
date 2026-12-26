@@ -1275,6 +1275,49 @@ describe('config editing: the model settings', () => {
     assert.deepEqual(await view.changes(), [set('historian opencode model', 'b/chosen'), set('dreamer pi model', 'c/typed')]);
   });
 
+  /** As OpenChamber's picker does: it takes the focus out of the frame and gives it back to nothing. */
+  const taken = (): void => { Object.assign(document, { activeElement: document.body }); };
+  const later = () => new Promise((resolve) => setTimeout(resolve, 200));
+  const pickAt = 'config-pick:historian.opencode.model';
+  /** The view on the page, where the focus is looked for after the picker. */
+  const onPage = async (over: Over) => {
+    const view = await models(over);
+    (document.body as unknown as FakeElement).append(view.root());
+    return view;
+  };
+
+  for (const [how, answer] of [['a choice', 'b/chosen'], ['a close without a choice', null]] as const) {
+    test(`puts the focus back on the picker button after ${how}`, async () => {
+      const view = await onPage({ picker: async () => { taken(); return answer; } });
+      await view.press(pickAt);
+      await settle();
+      assert.equal(view.focused(), pickAt);
+    });
+  }
+
+  test('puts the focus back on the picker button after a picker that failed', async () => {
+    const view = await onPage({ picker: async () => { taken(); throw new Error('closed'); } });
+    await view.press(pickAt);
+    await settle();
+    assert.equal(view.focused(), pickAt);
+  });
+
+  test('puts the focus back once more when the host takes it after the answer', async () => {
+    const view = await onPage({ picker: async () => { setTimeout(taken, 20); return null; } });
+    await view.press(pickAt);
+    await later();
+    assert.equal(view.focused(), pickAt);
+  });
+
+  test('leaves the focus on another control that the user went to after the picker', async () => {
+    const view = await onPage({ picker: async () => { taken(); return null; } });
+    await view.press(pickAt);
+    await settle();
+    view.byFocus('config-input:historian.opencode.model')!.focus();
+    await later();
+    assert.equal(view.focused(), 'config-input:historian.opencode.model');
+  });
+
   test('has no picker button where the host has none', async () => {
     const view = await models();
     assert.ok(view.input('historian.opencode.model'));

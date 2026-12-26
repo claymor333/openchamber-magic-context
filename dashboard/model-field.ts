@@ -21,6 +21,21 @@ export const modelName = (value: unknown): string => typeof value === 'string' ?
   : typeof value === 'object' && value !== null && 'model' in value && typeof value.model === 'string' ? value.model : '';
 
 /**
+ * OpenChamber's picker takes the focus out of the frame and does not give it back. This puts it on
+ * the button that opened the picker, which a drawing may have made anew. Once more after a moment,
+ * for a host that moves the focus after it answered. A control the user went to keeps it.
+ */
+const giveBack = (focusName: string): void => {
+  const take = (): void => {
+    const active = document.activeElement;
+    if (document.hasFocus() && active && active !== document.body) return;
+    document.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusName)}"]`)?.focus({ preventScroll: true });
+  };
+  take();
+  setTimeout(take, 150);
+};
+
+/**
  * The button that opens OpenChamber's own model picker, for an OpenCode model. Null where the host
  * has no picker; the user then types the name. `apply` runs only when the user chose a model.
  */
@@ -30,6 +45,6 @@ export const pickButton = (
   const pick = page.picker?.();
   if (!pick) return null;
   return button('btn sm model-pick', label, focusName, () => {
-    void pick(current()).then((model) => { if (model) apply(model); }, failed);
+    void pick(current()).then((model) => { if (model) apply(model); }, failed).finally(() => giveBack(focusName));
   });
 };
