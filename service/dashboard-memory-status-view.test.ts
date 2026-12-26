@@ -253,6 +253,19 @@ describe('the status of selected memories', () => {
     assert.deepEqual(view.reread(), reads);
   });
 
+  test('keeps a memory of a later page selected when it is refused', async () => {
+    const view = await openEditing({ size: 2, memories: [5, 4, 3, 2, 1].map((id) => memory(id)) });
+    await view.click('memory-more:CONSTRAINTS');
+    await view.click('memory-more:CONSTRAINTS');
+    await view.check('memory-select:1');
+    view.writing.reply = refusal('changed');
+    await view.click('memory-bulk-archive');
+    await view.confirm();
+    assert.match(view.text(), /1 selected/);
+    assert.equal(view.byClass('memory-card').length, 5, 'the pages that were read are there again');
+    assert.equal(view.byFocus('memory-more:CONSTRAINTS'), undefined);
+  });
+
   test('drops the selection when a filter changes, and a memory that left the list', async () => {
     const view = await openEditing();
     await pickTwo(view);

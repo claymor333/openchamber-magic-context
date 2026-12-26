@@ -16,7 +16,7 @@ export const memory = (id: number, over: object = {}) => ({
 export type FakeMemory = ReturnType<typeof memory>;
 
 /** What the service holds. A test changes it to say what a write did. */
-export const openEditing = async ({ editing = true, memories = [memory(3, { category: 'NAMING' }), memory(2), memory(1, { status: 'permanent' })] } = {}) => {
+export const openEditing = async ({ editing = true, size = Infinity, memories = [memory(3, { category: 'NAMING' }), memory(2), memory(1, { status: 'permanent' })] } = {}) => {
   const stored = { editing, memories: memories as FakeMemory[] };
   const listed = (query: Record<string, string>) => stored.memories.filter((found) => (!query.category || found.category === query.category)
     && (query.status !== 'live' || found.status !== 'archived'));
@@ -31,7 +31,11 @@ export const openEditing = async ({ editing = true, memories = [memory(3, { cate
         .map((category) => ({ category, count: listed({ ...query, category }).length }));
       return { ...envelope, stats: { total: 0, active: 0, permanent: 0, archived: 0, withEmbeddings: 0, categories } };
     }
-    if (path === '/dashboard/memories') return { ...envelope, memories: listed(query), offset: 0, hasMore: false, truncated: false };
+    if (path === '/dashboard/memories') {
+      const offset = Number(query.offset);
+      const found = listed(query);
+      return { ...envelope, memories: found.slice(offset, offset + size), offset, hasMore: offset + size < found.length, truncated: false };
+    }
     return null;
   });
   // The page asks OpenChamber to warn before it closes while a text is not saved.

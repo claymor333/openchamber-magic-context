@@ -104,6 +104,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     items: (body) => body.memories,
     next: (body, loaded) => body.hasMore ? String(loaded) : null,
     truncated: (body) => body.truncated,
+    keepPages: true,
   }, () => page.render());
 
   /** Reads the open categories that came to the screen and forgets those that left it. */

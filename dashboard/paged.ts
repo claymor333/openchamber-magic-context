@@ -26,6 +26,8 @@ type Source<Item, Body extends { state: ReadState }> = {
   prepend?: boolean;
   /** A read takes every page at once, up to this many. */
   pages?: number;
+  /** A read after a write takes as many pages as the list has, so that what was selected stays listed. */
+  keepPages?: boolean;
   /** After a page arrived and was drawn. */
   loaded?: () => void;
 };
@@ -39,6 +41,8 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
   let data: PagedData<Item, Body> | null = null;
   let readAt: Date | null = null;
   let failure: Failure | null = null;
+  /** How many pages the list on screen has. */
+  let held = 0;
 
   /** The page after `have`, or the first. A string says why there is none. */
   const read = async (next: string | null, have: PagedData<Item, Body> | null): Promise<PagedData<Item, Body> | Failure | 'unsent'> => {
@@ -63,13 +67,16 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
     };
   };
 
-  const run = async (more: boolean): Promise<void> => {
+  /** `again` is the read after a write. */
+  const run = async (more: boolean, again = false): Promise<void> => {
     if (loading || (more && !data?.next)) return;
     loading = true;
     const asked = generation;
     onChange();
+    const pages = Math.max(again && source.keepPages ? held : 0, source.pages ?? 1);
     let next = await read(more ? data!.next : null, more ? data : null);
-    for (let page = 1; asked === generation && !more && typeof next !== 'string' && next.next && page < (source.pages ?? 1); page += 1) {
+    let taken = 1;
+    for (; asked === generation && !more && typeof next !== 'string' && next.next && taken < pages; taken += 1) {
       const further = await read(next.next, next);
       if (typeof further === 'string') {
         // A part of the list is not the list. Keep the last complete one, if there is one.
@@ -85,6 +92,7 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
     if (typeof next === 'string') failure = next;
     else {
       data = next;
+      held = more ? held + 1 : taken;
       failure = null;
       if (!more) readAt = new Date();
     }
@@ -94,9 +102,9 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
 
   let running: Promise<void> | null = null;
   // `run` does nothing while a read is open, and then `running` stays that read.
-  const start = (more: boolean): Promise<void> => {
+  const start = (more: boolean, again = false): Promise<void> => {
     if (loading) return Promise.resolve();
-    return running = run(more);
+    return running = run(more, again);
   };
   const reset = (): void => {
     generation += 1;
@@ -104,6 +112,7 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
     data = null;
     readAt = null;
     failure = null;
+    held = 0;
   };
 
   return {
@@ -114,7 +123,7 @@ export const createPaged = <Item, Body extends { state: ReadState }>(
     get loading() { return loading; },
     reload: () => start(false),
     // A return to the view keeps a list in pages, so one that could not be read anew is forgotten.
-    reloadFresh: freshReader({ running: () => loading ? running : null, has: () => data !== null, reload: () => start(false), generation: () => generation, left: reset }),
+    reloadFresh: freshReader({ running: () => loading ? running : null, has: () => data !== null, reload: () => start(false, true), generation: () => generation, left: reset }),
     more: () => start(true),
     reset,
   };
