@@ -74,6 +74,27 @@ export type DataWrite<Input = any, Prepared = any> = {
 };
 
 /**
+ * The answers of the config writer, `writeConfig` of config-writer.ts.
+ */
+export type ConfigWriteCode = 'written' | 'unchanged' | 'invalid_request' | 'key_refused' | 'value_refused' | 'changed'
+  | 'unreadable' | 'too_large' | 'unparsable' | 'duplicate_key' | 'shape_mismatch' | 'link_refused' | 'legacy_config'
+  | 'backup_failed' | 'write_failed';
+
+/** One write of a config file. The config writer checks the file, keeps its backup, and replaces it. */
+export type ConfigWrite<Input = any> = {
+  /** A strict object, as for a database write. */
+  body: z.ZodMiniType<Input>;
+  /**
+   * Gives `backupDir` and its changes to `writeConfig` and returns that answer. To refuse before
+   * that, it throws WriteRefused. No clear and no other write runs while it does.
+   */
+  run: (input: Input, context: PrepareContext & { backupDir: string }) => Promise<{ code: ConfigWriteCode }>;
+};
+
+/** What can be registered in `dashboardWrites`. */
+export type Write = DataWrite | ConfigWrite;
+
+/**
  * Refuses to save over a text that the page did not get whole. A reader that cuts texts must refuse
  * the cut ones itself.
  */

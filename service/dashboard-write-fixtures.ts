@@ -117,13 +117,16 @@ const freePort = async (): Promise<number> => {
 
 export const TOKEN = 'synthetic-service-token';
 
+/** The user's config file of a store. The default would follow XDG_CONFIG_HOME to the real one. */
+export const userConfigOf = (store: { root: string }): string => path.join(store.root, 'user-config', 'cortexkit', 'magic-context.jsonc');
+
 /** The service with the given writes. Editing is on unless the test says otherwise. */
 export const startService = async (store: { file: string; data: string; root: string }, editing: Editing = {}) => {
   const port = await freePort();
   const server = createExtensionService({
     port,
     token: TOKEN,
-    config: { state: 'configured', paths: { ...defaultDataPaths(store.root, store.root), magicContextDatabase: store.file } },
+    config: { state: 'configured', paths: { ...defaultDataPaths(store.root, store.root), magicContextDatabase: store.file, magicContextUserConfig: userConfigOf(store) } },
     logProvider: null,
     editing: { readSettings: async () => ({ 'allow-editing': 'true' }), dataDirectory: store.data, ...editing },
   });

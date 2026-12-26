@@ -7512,6 +7512,9 @@ var dashboardRoute = (url, config, cache = directReads) => {
 import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 
+// service/dashboard-editing.ts
+import path11 from "node:path";
+
 // service/dashboard-write.ts
 var TESTED_SCHEMAS = [95];
 var FORK_VERSIONS = 1e4;
@@ -7776,7 +7779,25 @@ var STATUS = {
   "copy-failed": 500,
   "write-failed": 500,
   "service-busy": 429,
+  "file-not-editable": 409,
   "clear-failed": 500
+};
+var CONFIG_CODES = {
+  written: null,
+  unchanged: null,
+  invalid_request: "invalid-request",
+  key_refused: "not-allowed",
+  value_refused: "not-allowed",
+  changed: "changed",
+  unreadable: "file-not-editable",
+  too_large: "file-not-editable",
+  unparsable: "file-not-editable",
+  duplicate_key: "file-not-editable",
+  shape_mismatch: "file-not-editable",
+  link_refused: "file-not-editable",
+  legacy_config: "file-not-editable",
+  backup_failed: "copy-failed",
+  write_failed: "write-failed"
 };
 var refused = (code, status = STATUS[code]) => ({ status, body: { error: code } });
 var notFound = { status: 404, body: { error: "not-found" } };
@@ -7822,6 +7843,14 @@ var createEditing = (config, options = {}) => {
   const writes = options.writes ?? dashboardWrites;
   const recovery = options.dataDirectory ? createRecoveryStore(options.dataDirectory) : null;
   const known = (name) => name === CLEAR || Object.hasOwn(writes, name);
+  let last = Promise.resolve();
+  const inTurn = (task) => {
+    const next = last.then(task);
+    last = next.catch(() => {
+      return;
+    });
+    return next;
+  };
   const allowed = async () => {
     if (!options.readSettings)
       throw new Error("no host");
@@ -7841,11 +7870,26 @@ var createEditing = (config, options = {}) => {
     if (!options.dataDirectory)
       return refused("unavailable");
     try {
-      await clearCopies(options.dataDirectory);
+      await inTurn(() => clearCopies(options.dataDirectory));
     } catch {
       return refused("clear-failed");
     }
     return { status: 200, body: { done: true } };
+  };
+  const runConfig = async (write, input) => {
+    if (!options.dataDirectory)
+      return refused("copy-failed");
+    const backupDir = path11.join(options.dataDirectory, CONFIG_BACKUPS);
+    let code;
+    try {
+      code = CONFIG_CODES[(await inTurn(() => write.run(input, { paths: config.paths, now: Date.now(), backupDir }))).code];
+    } catch (error) {
+      if (error instanceof WriteRefused)
+        return refused(error.code);
+    }
+    if (code === undefined)
+      return { status: 500, body: { error: "result-unknown" } };
+    return code === null ? { status: 200, body: { done: true } } : refused(code);
   };
   const run = async (name, request) => {
     if (!known(name))
@@ -7866,15 +7910,17 @@ var createEditing = (config, options = {}) => {
     }
     if (!on)
       return refused("editing-off");
-    if (!sqliteSupported(options.sqliteVersion ?? await sqliteVersionHere()))
+    if (!("run" in write) && !sqliteSupported(options.sqliteVersion ?? await sqliteVersionHere()))
       return refused("sqlite-unsupported");
     const input = write.body.safeParse(parseJson(bytes));
     if (!input.success)
       return refused("invalid-request");
     if (config.state === "invalid")
       return refused("unavailable");
+    if ("run" in write)
+      return runConfig(write, input.data);
     try {
-      await runDataWrite({ name, write, input: input.data, paths: config.paths, recovery });
+      await inTurn(() => runDataWrite({ name, write, input: input.data, paths: config.paths, recovery }));
     } catch (error) {
       return refused(error instanceof WriteRefused ? error.code : "write-failed");
     }

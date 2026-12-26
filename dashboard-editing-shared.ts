@@ -7,6 +7,8 @@ export const WRITE_CODES = [
   'editing-off', 'setting-unreadable', 'invalid-request', 'too-large', 'unavailable', 'sqlite-unsupported',
   'database-missing', 'schema-unsupported', 'managed-project', 'changed', 'text-not-editable', 'name-taken',
   'not-allowed', 'busy', 'copy-failed', 'write-failed', 'service-busy',
+  // A config file that cannot take a change as it is.
+  'file-not-editable',
   // Only for clearing the kept copies: some of them may be gone.
   'clear-failed',
 ] as const;
