@@ -185,7 +185,7 @@ describe('editing a directive', () => {
     assert.doesNotMatch(view.text(), /memory 1|candidate 21/);
   });
 
-  test('reads no directives for a view that was left while a save ran', { todo: 'needs reloadFresh of dashboard/resource.ts to read only when data is present' }, async () => {
+  test('reads no directives for a view that was left while a save ran', async () => {
     const view = await open();
     let answer!: (reply: { status: number; body: string }) => void;
     view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
