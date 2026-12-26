@@ -112,8 +112,15 @@ const help = (key: string, t: Copy, openUrl: (url: string) => void): HTMLElement
   return append(root, toggle, box);
 };
 
-const details = (t: Copy): HTMLElement => append(node('details', 'config-help'),
-  node('summary', '', t.configExample),
+/** The line that opens a `details`. Its key keeps the keyboard focus on it when the page is drawn again. */
+const summary = (key: string, text: string): HTMLElement => {
+  const element = node('summary', '', text);
+  element.setAttribute('data-focus', key);
+  return element;
+};
+
+const details = (t: Copy, key: string): HTMLElement => append(node('details', 'config-help'),
+  summary(`config-example:${key}`, t.configExample),
   node('p', '', PROTECTED_TOOLS_DETAILS.text),
   append(node('ul'), ...PROTECTED_TOOLS_DETAILS.points.map((point) => node('li', '', point))));
 
@@ -133,7 +140,7 @@ const field = (
       node('span', 'config-field-key', row.key)),
     form?.control(row, labelOf(row.key)) ?? control(row, t),
     about ? node('p', 'config-field-desc', about) : null,
-    row.key === 'protected_tools' ? details(t) : null);
+    row.key === 'protected_tools' ? details(t, row.key) : null);
 };
 
 const HARNESS_TABS = [['opencode', 'OpenCode'], ['pi', 'Pi'], ['omp', 'OMP']] as const;
@@ -239,7 +246,7 @@ const sectionRows = (
   const models = new Set(singles.map(singleModel)).size;
   line.open = !!ui.overrides;
   line.addEventListener('toggle', () => { ui.overrides = line.open; });
-  append(line, append(node('summary', '', t.configOverrides),
+  append(line, append(summary(`config-overrides:${settings[0] ?? singles[0]}`, t.configOverrides),
     node('span', 'config-inherited', fill(t.configOverridesCount, { count: models }))), ...inside);
   form.line(line, singles, settings);
   return [...shown.slice(0, after), line, ...shown.slice(after)];

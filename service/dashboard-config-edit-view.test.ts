@@ -975,6 +975,20 @@ describe('config editing: the values for single models', () => {
     assert.equal(box(view).open, true);
   });
 
+  test('keep the keyboard focus on the line that opens them, and on the example line, when the page is drawn again', async () => {
+    const over: Over = { rows: [...USER_ROWS, row('protected_tools', 'value', '{}')] };
+    const view = await context(over);
+    for (const name of ['config-overrides', 'config-help']) {
+      const summary = () => view.byClass(name)[0]!.children[0]!;
+      const before = summary();
+      before.focus();
+      over.rows = [...over.rows!, row(`added_for_${name}`, 'value', '1')];
+      await view.again();
+      assert.notEqual(summary(), before, `${name}: drawn again`);
+      assert.ok(document.activeElement as unknown === summary(), name);
+    }
+  });
+
   test('keep a field for the default outside the line, also where no default is set, as the dashboard does', async () => {
     const permitted = [...PERMITTED, rule('keep_reasoning_tokens', 'number', { min: 0, max: 1_000_000, map: 'value_or_map' })];
     const view = await context({
