@@ -10,9 +10,9 @@ const en = {
   modelOwnForm: 'Written with its own settings in the file. Change it there.',
   modelUse: 'Use harness model',
   modelQualifier: 'Variant or thinking level',
-  modelTaskTitle: 'Set a model for one task', modelKept: '{name} is not changed: the file holds a hidden value or its own settings there. Change it in the file.',
+  modelKept: '{name} is not changed: the file holds a hidden value or its own settings there. Change it in the file.',
   modelTask: 'Task',
-  modelHarness: 'Harness',
+ 
   modelLabel: 'Model override',
 };
 
@@ -27,9 +27,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Está escrito en el archivo con sus propios ajustes. Cámbialo allí.',
     modelUse: 'Usar el modelo del arnés',
     modelQualifier: 'Variante o nivel de razonamiento',
-    modelTaskTitle: 'Definir un modelo para una tarea', modelKept: '{name} no se cambia: el archivo tiene ahí un valor oculto o sus propios ajustes. Cámbialo en el archivo.',
+    modelKept: '{name} no se cambia: el archivo tiene ahí un valor oculto o sus propios ajustes. Cámbialo en el archivo.',
     modelTask: 'Tarea',
-    modelHarness: 'Arnés',
+   
     modelLabel: 'Modelo propio',
   },
   fr: {
@@ -41,9 +41,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Écrit dans le fichier avec ses propres réglages. Modifiez-le là.',
     modelUse: 'Utiliser le modèle du harnais',
     modelQualifier: 'Variante ou niveau de réflexion',
-    modelTaskTitle: 'Définir un modèle pour une tâche', modelKept: '{name} n’est pas modifié : le fichier y contient une valeur masquée ou ses propres réglages. Modifiez-le dans le fichier.',
+    modelKept: '{name} n’est pas modifié : le fichier y contient une valeur masquée ou ses propres réglages. Modifiez-le dans le fichier.',
     modelTask: 'Tâche',
-    modelHarness: 'Harnais',
+   
     modelLabel: 'Modèle propre',
   },
   de: {
@@ -55,9 +55,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Steht mit eigenen Einstellungen in der Datei. Ändere es dort.',
     modelUse: 'Modell des Harness verwenden',
     modelQualifier: 'Variante oder Denkstufe',
-    modelTaskTitle: 'Modell für eine Aufgabe festlegen', modelKept: '{name} wird nicht geändert: Die Datei enthält dort einen verborgenen Wert oder eigene Einstellungen. Ändere es in der Datei.',
+    modelKept: '{name} wird nicht geändert: Die Datei enthält dort einen verborgenen Wert oder eigene Einstellungen. Ändere es in der Datei.',
     modelTask: 'Aufgabe',
-    modelHarness: 'Harness',
+   
     modelLabel: 'Eigenes Modell',
   },
   ja: {
@@ -69,9 +69,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'ファイルで個別の設定付きで書かれています。ファイルで変更してください。',
     modelUse: 'ハーネスのモデルを使う',
     modelQualifier: 'バリアントまたは思考レベル',
-    modelTaskTitle: 'タスクごとのモデルを指定', modelKept: '{name} は変更されません。ファイルのその場所には非表示の値または独自の設定があります。ファイルで変更してください。',
+    modelKept: '{name} は変更されません。ファイルのその場所には非表示の値または独自の設定があります。ファイルで変更してください。',
     modelTask: 'タスク',
-    modelHarness: 'ハーネス',
+   
     modelLabel: '個別モデル',
   },
   ko: {
@@ -83,9 +83,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: '파일에 자체 설정과 함께 적혀 있습니다. 파일에서 바꾸세요.',
     modelUse: '하네스 모델 사용',
     modelQualifier: '변형 또는 사고 수준',
-    modelTaskTitle: '작업 하나의 모델 지정', modelKept: '{name}은(는) 변경되지 않습니다. 파일의 해당 위치에 숨겨진 값 또는 자체 설정이 있습니다. 파일에서 변경하세요.',
+    modelKept: '{name}은(는) 변경되지 않습니다. 파일의 해당 위치에 숨겨진 값 또는 자체 설정이 있습니다. 파일에서 변경하세요.',
     modelTask: '작업',
-    modelHarness: '하네스',
+   
     modelLabel: '모델 재정의',
   },
   pl: {
@@ -97,9 +97,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Zapisany w pliku z własnymi ustawieniami. Zmień go tam.',
     modelUse: 'Użyj modelu harnessu',
     modelQualifier: 'Wariant lub poziom myślenia',
-    modelTaskTitle: 'Ustaw model dla jednego zadania', modelKept: '{name} nie zostanie zmienione: plik ma tam ukrytą wartość lub własne ustawienia. Zmień to w pliku.',
+    modelKept: '{name} nie zostanie zmienione: plik ma tam ukrytą wartość lub własne ustawienia. Zmień to w pliku.',
     modelTask: 'Zadanie',
-    modelHarness: 'Harness',
+   
     modelLabel: 'Własny model',
   },
   'pt-BR': {
@@ -111,9 +111,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Escrito no arquivo com ajustes próprios. Altere lá.',
     modelUse: 'Usar o modelo do harness',
     modelQualifier: 'Variante ou nível de raciocínio',
-    modelTaskTitle: 'Definir um modelo para uma tarefa', modelKept: '{name} não é alterado: o arquivo tem ali um valor oculto ou configurações próprias. Altere no arquivo.',
+    modelKept: '{name} não é alterado: o arquivo tem ali um valor oculto ou configurações próprias. Altere no arquivo.',
     modelTask: 'Tarefa',
-    modelHarness: 'Harness',
+   
     modelLabel: 'Modelo próprio',
   },
   tr: {
@@ -125,9 +125,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Dosyada kendi ayarlarıyla yazılmış. Orada değiştirin.',
     modelUse: 'Harness modelini kullan',
     modelQualifier: 'Varyant veya düşünme düzeyi',
-    modelTaskTitle: 'Bir görev için model belirle', modelKept: '{name} değiştirilmedi: dosyada orada gizli bir değer veya kendi ayarları var. Dosyada değiştirin.',
+    modelKept: '{name} değiştirilmedi: dosyada orada gizli bir değer veya kendi ayarları var. Dosyada değiştirin.',
     modelTask: 'Görev',
-    modelHarness: 'Harness',
+   
     modelLabel: 'Özel model',
   },
   uk: {
@@ -139,9 +139,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: 'Записано у файлі з власними налаштуваннями. Змініть там.',
     modelUse: 'Використати модель харнеса',
     modelQualifier: 'Варіант або рівень міркування',
-    modelTaskTitle: 'Задати модель для одного завдання', modelKept: '{name} не змінено: у файлі там прихований або власний набір параметрів. Змініть це у файлі.',
+    modelKept: '{name} не змінено: у файлі там прихований або власний набір параметрів. Змініть це у файлі.',
     modelTask: 'Завдання',
-    modelHarness: 'Харнес',
+   
     modelLabel: 'Власна модель',
   },
   'zh-CN': {
@@ -153,9 +153,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: '文件中以带单独设置的形式写入。请在文件中修改。',
     modelUse: '使用 harness 的模型',
     modelQualifier: '变体或思考级别',
-    modelTaskTitle: '为单个任务指定模型', modelKept: '{name} 未更改：文件中该处有隐藏值或单独的设置。请在文件中修改。',
+    modelKept: '{name} 未更改：文件中该处有隐藏值或单独的设置。请在文件中修改。',
     modelTask: '任务',
-    modelHarness: 'Harness',
+   
     modelLabel: '单独模型',
   },
   'zh-TW': {
@@ -167,9 +167,9 @@ export const modelsCopy: Record<Locale, typeof en> = {
     modelOwnForm: '檔案中以帶個別設定的形式寫入。請在檔案中修改。',
     modelUse: '使用 harness 的模型',
     modelQualifier: '變體或思考層級',
-    modelTaskTitle: '為單一任務指定模型', modelKept: '{name} 未變更：檔案中該處有隱藏值或個別設定。請在檔案中修改。',
+    modelKept: '{name} 未變更：檔案中該處有隱藏值或個別設定。請在檔案中修改。',
     modelTask: '任務',
-    modelHarness: 'Harness',
+   
     modelLabel: '個別模型',
   },
 };

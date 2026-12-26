@@ -7,7 +7,7 @@ import { parseDto, type ProjectCard } from '../dashboard-shared.js';
 import { needsRestart } from './config-fields.js';
 import { confirmDialog } from './confirm.js';
 import { copy, type Copy } from './copy.js';
-import { describeCron, TASKS } from './dreamer-rules.js';
+import { cronSaid, CUSTOM, FALLBACK_CRON, PRESETS, TASKS, THRESHOLDS } from './dreamer-rules.js';
 import { append, button, fill, node } from './dom.js';
 import { writeMessage, type WriteResult } from './editing.js';
 import { HARNESSES, modelName, pickButton, qualifierOf, thinkingLevels, validModel, validVariant, type Harness } from './model-field.js';
@@ -16,14 +16,6 @@ import type { Page } from './view.js';
 
 /** A second click on a switch within this time saves. */
 const ARMED_MS = 3_000;
-/** The dashboard's schedule for a task that has no default of its own. */
-const FALLBACK_CRON = '0 3 * * *';
-const CUSTOM = 'custom';
-const PRESETS: Array<[cron: string, label: keyof Copy]> = [
-  ['0 3 * * *', 'presetNightly'], ['0 4 * * 0', 'presetWeekly'], ['0 */6 * * *', 'presetSixHours'], ['0 * * * *', 'presetHourly'], ['', 'dreamerDisabled'],
-];
-/** The tasks with a promotion threshold, and the threshold that Magic Context uses without one. */
-const THRESHOLDS: Record<string, number> = { 'review-user-memories': 3, 'promote-primers': 2 };
 
 type ModelField = `model:${Harness}` | `qualifier:${Harness}`;
 type Field = 'schedule' | 'threshold' | ModelField;
@@ -418,11 +410,9 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
       const preset = !custom.has(task) && PRESETS.some(([cron]) => cron === value);
       controls.select.value = preset ? value : CUSTOM;
       if (controls.cron.value !== value) controls.cron.value = value;
-      const shaped = value.trim() === '' || value.trim().split(/\s+/).length === 5;
-      const taken = validText('schedule', value.trim());
-      controls.words.textContent = !shaped ? words.dreamerCronInvalid
-        : !taken ? fill(words.configRefusedValue, { name: `dreamer.tasks.${task}.schedule` }) : describeCron(value, page.locale());
-      controls.words.className = shaped && taken ? 'dreamer-cron-human' : 'dreamer-cron-human invalid';
+      const check = cronSaid(value, task, page.locale());
+      controls.words.textContent = check.text;
+      controls.words.className = check.ok ? 'dreamer-cron-human' : 'dreamer-cron-human invalid';
       // Text that is typed while a write runs would be lost.
       controls.select.disabled = writing;
       controls.cron.readOnly = writing;

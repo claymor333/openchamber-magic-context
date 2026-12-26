@@ -12,7 +12,7 @@ const STATE_TEXT: Record<Exclude<ConfigFileState, 'ready'>, keyof Copy> = {
 };
 
 /** What the user chose on this page. It stays when the file is drawn again. */
-export type ConfigPageState = { section: string; keys: boolean; harness?: string };
+export type ConfigPageState = { section: string; keys: boolean; harness?: string; task?: string; taskHarness?: string };
 
 const humanize = (name: string): string => {
   const words = name.replace(/[_-]+/g, ' ');
@@ -186,6 +186,21 @@ const agentCards = (
     ...scope === 'project' ? [node('p', 'note', t.configHistorianUserOnly)] : []];
 };
 
+/** A setting of one Dreamer task, which the table of the schedules holds. */
+const TASK_KEY = /^dreamer\.(?:(?:opencode|pi|omp)\.)?tasks\./;
+
+/** The rows of the schedules: the settings of the Dreamer itself, then the tasks in a table. */
+const scheduleRows = (
+  rows: ConfigRow[], t: Copy, openUrl: (url: string) => void, form: ConfigForm, ui: ConfigPageState,
+): HTMLElement[] => {
+  const table = form.tasks(ui);
+  const each = (list: ConfigRow[]) => list.map((row) => field(row, t, openUrl, form));
+  if (!table) return each(rows);
+  return [...each(rows.filter((row) => !TASK_KEY.test(row.key))), table.element,
+    // What the table has no place for, such as the parts of an entry with its own settings.
+    ...each(rows.filter((row) => TASK_KEY.test(row.key) && !table.used.has(row.key)))];
+};
+
 /** The settings of one file in the sections of the dashboard, with the index at the side. */
 export const renderConfigFile = (
   file: ConfigFileView,
@@ -240,8 +255,8 @@ export const renderConfigFile = (
     const name = t[`group_${section}`];
     const panel = append(node('section', 'config-section-panel'), node('h2', '', name),
       ...section === 'models' && form ? agentCards(rows, t, openUrl, form, ui, scope)
-        : rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]),
-      form?.extra(section) ?? null);
+        : section === 'schedule' && form ? scheduleRows(rows, t, openUrl, form, ui)
+          : rows.flatMap((row, index) => [field(row, t, openUrl, form), form?.add(row, rows[index + 1]) ?? null]));
     panel.setAttribute('aria-label', name);
     const item = button('config-section-item', '', `config-section-${section}`, () => show(section));
     append(item, node('span', 'config-section-number', String(at + 1).padStart(2, '0')), node('span', '', name));

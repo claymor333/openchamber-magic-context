@@ -1,6 +1,7 @@
 // The rules of the dashboard's Dreamer panel: task names, schedules, times, health, and the text of a
 // run. Ported from DreamerPanel.tsx, cron.ts, dream-run-detail.ts, and api.ts of the Magic Context
 // dashboard v0.21.7 (MIT License, see THIRD_PARTY_NOTICES.md).
+import { validText } from '../service/config-keys.js';
 import type { Locale } from '../command-view.js';
 import type { Dreamer, DreamRuns, DreamRunTaskRecord } from '../dashboard-records-shared.js';
 import { copy, type Copy } from './copy.js';
@@ -84,6 +85,24 @@ export const describeCron = (cron: string, locale: Locale): string => {
     return fill(t.cronMonthly, { day: locale === 'en' ? ordinal(Number(day)) : Number(day), time });
   }
   return value;
+};
+
+/** The schedules that both forms offer in a list; the empty one turns the task off. */
+export const PRESETS: Array<[cron: string, label: keyof Copy]> = [
+  ['0 3 * * *', 'presetNightly'], ['0 4 * * 0', 'presetWeekly'], ['0 */6 * * *', 'presetSixHours'], ['0 * * * *', 'presetHourly'], ['', 'dreamerDisabled'],
+];
+export const CUSTOM = 'custom';
+/** The dashboard's schedule for a task that has no default of its own. */
+export const FALLBACK_CRON = '0 3 * * *';
+/** The tasks with a promotion threshold, and the threshold that Magic Context uses without one. */
+export const THRESHOLDS: Record<string, number> = { 'review-user-memories': 3, 'promote-primers': 2 };
+
+/** What a form says below the cron text of a task, and whether Magic Context takes the text. */
+export const cronSaid = (value: string, task: string, locale: Locale): { text: string; ok: boolean } => {
+  const t = copy[locale];
+  if (value.trim() !== '' && value.trim().split(/\s+/).length !== 5) return { text: t.dreamerCronInvalid, ok: false };
+  return validText('schedule', value.trim()) ? { text: describeCron(value, locale), ok: true }
+    : { text: fill(t.configRefusedValue, { name: `dreamer.tasks.${task}.schedule` }), ok: false };
 };
 
 // ── Times ───────────────────────────────────────────────────

@@ -30,6 +30,33 @@ export const configEditStyles = `
 .mc-config .config-editing .config-switched > .config-inherited { padding-left: 40px; font-size: 10px; color: var(--text-secondary); }
 .mc-config .config-editing .config-edit { font-family: var(--mono-font); }
 .mc-config .config-editing .config-edit::placeholder { font-size: 11px; color: var(--text-secondary); }
+.mc-config .config-editing .config-task-table { width: 100%; margin-top: 12px; border-collapse: collapse; text-align: left; table-layout: fixed; }
+.mc-config .config-editing .config-task-table th { padding: 8px; border-bottom: 1px solid var(--border-light); font-size: 10px; font-weight: 500; text-align: left; color: var(--text-secondary); }
+.mc-config .config-editing .config-task-table th:first-child { width: 34%; }
+.mc-config .config-editing .config-task-table th:nth-child(2) { width: 22%; }
+.mc-config .config-editing .config-task-table th:last-child { width: 60px; }
+.mc-config .config-editing .config-task-table td { padding: 8px; border-bottom: 1px solid var(--border); font-size: 11px; vertical-align: top; overflow-wrap: anywhere; }
+.mc-config .config-editing .config-task-table tr[hidden] { display: none; }
+.mc-config .config-editing .config-task-table code { display: block; }
+.mc-config .config-editing .config-task-table .config-field-desc { display: block; margin-top: 4px; font-size: 10px; }
+.mc-config .config-editing .config-task-table .config-control { display: flex; flex-wrap: wrap; min-width: 0; }
+.mc-config .config-editing .config-task-table .config-edit { width: 100%; min-width: 0; }
+.mc-config .config-editing .config-schedule-btn { padding: 3px 0; border: 0; background: transparent; color: var(--text-primary); font: 600 12px var(--sans-font); text-align: left; cursor: pointer; }
+.mc-config .config-editing .config-schedule-btn::after { content: " ⌄"; color: var(--text-secondary); }
+.mc-config .config-editing .config-schedule-btn:hover { background: var(--bg-hover); }
+.mc-config .config-editing .config-schedule-btn[data-unsaved]::before { content: "• "; color: var(--accent); }
+.mc-config .config-editing .config-task-table .config-task-detail > td { padding: 12px 16px; background: var(--bg-panel); }
+.mc-config .config-editing .config-task-edit-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.mc-config .config-editing .config-task-param { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mc-config .config-editing .config-task-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-config .config-editing .config-inherited.invalid { color: var(--red); }
+@container config-section (max-width: 560px) {
+  .mc-config .config-editing .config-task-table thead { display: none; }
+  .mc-config .config-editing .config-task-table :is(tbody, tr, td) { display: block; }
+  .mc-config .config-editing .config-task-table td { border-bottom: 0; padding: 4px 0; }
+  .mc-config .config-editing .config-task-table .config-task-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .mc-config .config-editing .config-task-table .config-task-detail > td { padding: 12px; }
+}
 @container config-section (min-width: 640px) {
   .mc-config .config-editing .config-field { grid-template-columns: minmax(0, 1fr) minmax(320px, 1.3fr); }
 }

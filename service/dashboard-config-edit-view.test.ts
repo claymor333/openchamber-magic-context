@@ -259,6 +259,7 @@ describe('config editing: Save', () => {
     for (const block of [true, false]) {
       const view = await open({ dreamer: { block } });
       await view.go('schedule');
+      await view.press('config-task:verify');
       await view.type('config-input:dreamer.tasks.verify.schedule', '0 1 * * *');
       await view.press('config-save');
       assert.equal(view.text().includes('OpenCode must start again'), !block, String(block));
@@ -279,6 +280,7 @@ describe('config editing: Save', () => {
     const view = await open();
     await view.type('config-input:language', '');
     await view.go('schedule');
+    await view.press('config-task:verify');
     await view.type('config-input:dreamer.tasks.verify.schedule', '');
     assert.deepEqual(await view.changes(), [gone('language'), set('dreamer tasks verify schedule', '')]);
   });
@@ -459,6 +461,7 @@ describe('config editing: what the user is told and shown', () => {
     const view = await open({ dreamer: { block: false } });
     assert.doesNotMatch(view.text(), /turns the Dreamer on/);
     await view.go('schedule');
+    await view.press('config-task:verify');
     await view.type('config-input:dreamer.tasks.verify.schedule', '0 5 * * *');
     assert.match(view.text(), /turns the Dreamer on|turns the Dreamer on with/);
   });
@@ -469,6 +472,7 @@ describe('config editing: what the user is told and shown', () => {
     await view.click('config-input:dreamer.disable');
     assert.equal(view.flag('config-input:dreamer.disable', 'aria-checked'), 'false');
     assert.doesNotMatch(view.text(), /turns the Dreamer on/);
+    await view.press('config-task:verify');
     await view.type('config-input:dreamer.tasks.verify.schedule', '0 5 * * *');
     assert.doesNotMatch(view.text(), /turns the Dreamer on/);
   });
@@ -611,6 +615,110 @@ describe('config editing: the project form, and leaving', () => {
     view.asked();
     await held.release();
     assert.deepEqual(view.paths().filter((path) => path !== '/dashboard/editing'), []);
+  });
+});
+
+describe('config editing: the Dreamer schedule table of dashboard v0.21.7', () => {
+  const NAMES = ['map-memories', 'verify', 'verify-broad', 'curate', 'compress-cues', 'classify-memories', 'retrospective',
+    'maintain-docs', 'evaluate-smart-notes', 'review-user-memories', 'promote-primers', 'refresh-primers'];
+  const RULES = [
+    ...PERMITTED.filter((item) => item.key !== 'dreamer.tasks.verify.schedule'),
+    ...NAMES.map((name) => rule(`dreamer.tasks.${name}.schedule`, 'schedule')),
+    rule('dreamer.tasks.promote-primers.promotion_threshold', 'number', { min: 2, max: 20, integer: true, fallback: 2 }),
+  ];
+  const schedules = Object.fromEntries(NAMES.map((name) => [name, name === 'curate' ? '' : '0 3 * * *']));
+  const table = async (over: Over = {}) => {
+    const view = await open({ permitted: RULES, ...over,
+      dreamer: { schedules, defaults: { verify: '0 3 * * *', curate: '0 4 * * 0' }, ...over.dreamer } });
+    await view.go('schedule');
+    return view;
+  };
+  const value = (view: Awaited<ReturnType<typeof table>>, focus: string) => (view.byFocus(focus) as unknown as { value: string }).value;
+  const summary = (view: Awaited<ReturnType<typeof table>>, task: string) =>
+    view.root().find((element) => element.getAttribute('data-task') === task)!.find((element) => element.className === 'config-task-summary')!.textContent;
+
+  test('has a row for each task with its schedule, its model, and its switch', async () => {
+    const view = await table();
+    const heads = view.root().findAll((element) => element.tagName === 'th').map((element) => element.textContent);
+    assert.deepEqual(heads, ['Task', 'Schedule', 'Model override', 'On/off']);
+    assert.deepEqual(NAMES.map((name) => view.byFocus(`config-task:${name}`)!.getAttribute('aria-expanded')), NAMES.map(() => 'false'));
+    assert.equal(summary(view, 'verify'), 'Every day at 3:00 AM');
+    assert.equal(summary(view, 'curate'), 'Disabled');
+    assert.equal(view.flag('config-task-switch:verify', 'aria-checked'), 'true');
+    assert.equal(view.flag('config-task-switch:curate', 'aria-checked'), 'false');
+    // The schedule is changed in the detail only.
+    assert.equal(view.byFocus('config-input:dreamer.tasks.verify.schedule'), undefined);
+    // The settings of the Dreamer itself stay above the table.
+    assert.ok(view.byFocus('config-input:dreamer.disable'));
+  });
+
+  test('opens the detail of a task: a list of schedules, the cron text, and the thresholds', async () => {
+    const view = await table();
+    await view.press('config-task:promote-primers');
+    assert.equal(view.flag('config-task:promote-primers', 'aria-expanded'), 'true');
+    assert.equal(view.byFocus('config-preset:promote-primers')!.tagName, 'select');
+    assert.equal(value(view, 'config-preset:promote-primers'), '0 3 * * *');
+    assert.equal(value(view, 'config-input:dreamer.tasks.promote-primers.schedule'), '0 3 * * *');
+    assert.ok(view.byFocus('config-input:dreamer.tasks.promote-primers.promotion_threshold'));
+    await view.press('config-task:promote-primers');
+    assert.equal(view.byFocus('config-preset:promote-primers'), undefined);
+  });
+
+  test('a preset and a typed cron are changes of the schedule, and the row says them', async () => {
+    const view = await table();
+    await view.press('config-task:verify');
+    await view.type('config-preset:verify', '0 4 * * 0');
+    assert.equal(summary(view, 'verify'), 'Every Sunday at 4:00 AM');
+    await view.type('config-preset:verify', 'custom');
+    assert.equal(value(view, 'config-preset:verify'), 'custom');
+    await view.type('config-input:dreamer.tasks.verify.schedule', '1 2 3 4 5');
+    assert.equal(summary(view, 'verify'), 'Custom cron · edit');
+    await view.type('config-input:dreamer.tasks.verify.schedule', '61 * * * *');
+    assert.equal(summary(view, 'verify'), 'dreamer.tasks.verify.schedule: Magic Context does not accept this value.');
+    await view.type('config-input:dreamer.tasks.verify.schedule', '1 2');
+    assert.equal(summary(view, 'verify'), 'Invalid cron — need 5 fields');
+    assert.equal(view.flag('config-save', 'aria-disabled'), 'true');
+    await view.type('config-input:dreamer.tasks.verify.schedule', '30 2 * * *');
+    assert.deepEqual(await view.changes(), [set('dreamer tasks verify schedule', '30 2 * * *')]);
+  });
+
+  test('the switch turns a task off and on again, to its schedule or to the default', async () => {
+    const view = await table();
+    await view.press('config-task-switch:verify');
+    assert.equal(view.flag('config-task-switch:verify', 'aria-checked'), 'false');
+    assert.equal(view.focused(), 'config-task-switch:verify');
+    await view.press('config-task-switch:curate');
+    assert.deepEqual(await view.changes(), [set('dreamer tasks verify schedule', ''), set('dreamer tasks curate schedule', '0 4 * * 0')]);
+    const again = await table({ dreamer: { schedules: { ...schedules, verify: '7 7 * * *' } } });
+    await again.press('config-task-switch:verify');
+    await again.press('config-task-switch:verify');
+    assert.equal(again.flag('config-save', 'aria-disabled'), 'true');
+  });
+
+  test('keeps a detail open after a save, and marks the task with unsaved text', async () => {
+    const view = await table();
+    await view.press('config-task:verify');
+    await view.type('config-input:dreamer.tasks.verify.schedule', '0 5 * * *');
+    assert.equal(view.flag('config-task:verify', 'data-unsaved'), 'true');
+    assert.equal(view.flag('config-task:curate', 'data-unsaved'), null);
+    await view.press('config-save');
+    await view.again();
+    assert.equal(view.flag('config-task:verify', 'aria-expanded'), 'true');
+  });
+
+  test('has no switch and no field that work while a file has old Dreamer keys', async () => {
+    const view = await table({ dreamer: { oldKeys: true } });
+    await view.press('config-task:verify');
+    assert.equal(view.flag('config-task-switch:verify', 'aria-disabled'), 'true');
+    await view.press('config-task-switch:verify');
+    assert.equal((view.byFocus('config-preset:verify') as unknown as { disabled: boolean }).disabled, true);
+    assert.equal((view.input('dreamer.tasks.verify.schedule')!).readOnly, true);
+    assert.equal(await view.changes(), null);
+  });
+
+  test('is not there while editing is off', async () => {
+    const view = await table({ editing: false });
+    assert.equal(view.root().find((element) => element.tagName === 'table'), undefined);
   });
 });
 
@@ -808,21 +916,14 @@ describe('config editing: the model settings', () => {
     assert.match(view.text(), /own settings/);
   });
 
-  test('the form for one task adds nothing over an entry with its own settings or a hidden value, and says so', async () => {
-    for (const kept of [entry('dreamer pi tasks verify model', { model: 'a/one', thinking_level: 'high' }),
-      entry('dreamer pi tasks verify model', null, true)]) {
+  test('the override of a task shows nothing to type over an entry with its own settings or a hidden value, and says so', async () => {
+    for (const [kept, said] of [[entry('dreamer pi tasks verify model', { model: 'a/one', thinking_level: 'high' }), /a\/one.*own settings/],
+      [entry('dreamer pi tasks verify model', null, true), /hidden/]] as const) {
       const view = await models({ values: [...USER_VALUES, kept] });
       await view.go('schedule');
-      const harness = view.byFocus('config-task-harness')!;
-      const task = view.byFocus('config-task-task')!;
-      task.value = 'verify';
-      task.emit('change');
-      harness.value = 'pi';
-      harness.emit('change');
-      await view.type('config-task-model', 'b/task');
-      assert.equal(view.flag('config-task-confirm', 'aria-disabled'), 'true');
-      assert.match(view.text(), /is not changed/);
-      await view.press('config-task-confirm');
+      await view.press('config-task-harness-pi');
+      assert.equal(view.byFocus('config-input:dreamer.pi.tasks.verify.model'), undefined);
+      assert.match(view.text(), said);
       assert.equal(await view.changes(), null);
     }
   });
@@ -852,23 +953,17 @@ describe('config editing: the model settings', () => {
     assert.deepEqual(await view.changes(), [set('dreamer opencode model', 'b/mine')]);
   });
 
-  test('sets the model of one task for one harness, with its thinking level', async () => {
+  test('sets the model of one task for one harness in its row, with its thinking level in the detail', async () => {
     const view = await models();
     await view.go('schedule');
-    const harness = view.byFocus('config-task-harness')!;
-    const task = view.byFocus('config-task-task')!;
-    task.value = 'verify';
-    task.emit('change');
-    harness.value = 'pi';
-    harness.emit('change');
-    await view.type('config-task-model', 'b/task');
-    await view.type('config-task-qualifier', 'loud');
-    assert.equal(view.flag('config-task-confirm', 'aria-disabled'), 'true');
-    assert.match(view.text(), /off, low, high/);
-    await view.type('config-task-qualifier', 'high');
-    await view.press('config-task-confirm');
-    assert.equal(view.focused(), 'config-input:dreamer.pi.tasks.verify.model');
-    assert.equal(view.byFocus('config-task-model')!.value, '');
+    assert.equal(view.byFocus('config-input:dreamer.pi.tasks.verify.model'), undefined);
+    assert.equal(view.input('dreamer.opencode.tasks.verify.model')!.getAttribute('placeholder'), 'Use harness model');
+    await view.press('config-task-harness-pi');
+    await view.type('config-input:dreamer.pi.tasks.verify.model', 'b/task');
+    await view.press('config-task:verify');
+    const level = view.byFocus('config-input:dreamer.pi.tasks.verify.thinking_level')!;
+    assert.equal(level.tagName, 'select');
+    await view.type('config-input:dreamer.pi.tasks.verify.thinking_level', 'high');
     assert.deepEqual(await view.changes(), [
       set('dreamer pi tasks verify model', 'b/task'), set('dreamer pi tasks verify thinking_level', 'high'),
     ]);

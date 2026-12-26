@@ -43,6 +43,14 @@ describe('dashboard config rows with editing on', () => {
     assert.match(narrow, /width: 100%; justify-self: stretch;/);
   });
 
+  test('stack the task table on a narrow panel, so that nothing is cut', () => {
+    const narrow = container(configEditStyles, 'max-width: 560px');
+    assert.match(narrow, /\.config-task-table :is\(tbody, tr, td\) \{ display: block; \}/);
+    assert.match(narrow, /\.config-task-table thead \{ display: none; \}/);
+    assert.match(rule(configEditStyles, '.mc-config .config-editing .config-task-table'), /width: 100%;/);
+    assert.match(configEditStyles, /\.config-task-table tr\[hidden\] \{ display: none; \}/);
+  });
+
   test('change nothing of the page with editing off', () => {
     for (const found of configEditStyles.matchAll(/^\s*([^@{}\n][^{}\n]*)\{/gm)) {
       for (const selector of found[1]!.split(/,(?![^()]*\))/)) assert.match(selector.trim(), /^\.mc-config \.config-editing\b/, selector);

@@ -4,9 +4,9 @@
 import { settingsSchema, type PermittedSetting, type Settings } from '../dashboard-settings-shared.js';
 import { parseDto, type ConfigRow } from '../dashboard-shared.js';
 import { copy, type Copy } from './copy.js';
-import { TASKS } from './dreamer-rules.js';
-import { HARNESSES, modelName, pickButton, qualifierOf, validModel, validVariant, type Harness } from './model-field.js';
+import { modelName, pickButton, validModel, validVariant } from './model-field.js';
 import { needsRestart } from './config-fields.js';
+import { taskTable, type TaskTableState } from './config-tasks.js';
 import { LANGUAGE_CODES } from './languages.js';
 import { append, button, fill, node } from './dom.js';
 import { validText } from '../service/config-keys.js';
@@ -54,8 +54,8 @@ export type ConfigForm = {
   control: (row: ConfigRow, label: string) => HTMLElement | null;
   /** The form that adds the value of one model, below the last row of its setting. */
   add: (row: ConfigRow, next: ConfigRow | undefined) => HTMLElement | null;
-  /** What stands below the rows of a section. */
-  extra: (section: string) => HTMLElement | null;
+  /** The Dreamer schedules as a table, for the rows of the tasks. Null while the file cannot be changed. */
+  tasks: (ui: TaskTableState) => { element: HTMLElement; used: Set<string> } | null;
   section: (item: HTMLElement, rows: ConfigRow[]) => void;
   /** The status and the buttons for the card of the file, and what the user must know before a change. */
   bar: () => { actions: HTMLElement; notes: HTMLElement };
@@ -75,6 +75,9 @@ export const createConfigEditing = ({ page, changed, find }: {
   /** The paths that the user changed or added, by file. Their texts are in the drafts. */
   const touched = new Map<string, Map<string, string[]>>();
   const messages = new Map<string, string>();
+  /** By file: the tasks with a custom schedule chosen, and the schedules that a switch turned off. */
+  const customSchedules = new Map<string, Set<string>>();
+  const schedulesBefore = new Map<string, Map<string, string>>();
   /** The drafts of a default that the page added, until the user types in them. */
   const suggested = new Set<string>();
   /** What the drawn controls do when a text or the state of a write changes. */
@@ -394,7 +397,9 @@ export const createConfigEditing = ({ page, changed, find }: {
     if (field.rule.type === 'number') {
       element.setAttribute('inputmode', 'decimal');
     }
-    element.setAttribute('placeholder', inherited(field));
+    const words = t();
+    element.setAttribute('placeholder', scheduleTask(field.path) ? words.dreamerCronEmpty
+      : inherited(field) || (field.rule.type === 'model' && field.path[2] === 'tasks' ? words.modelUse : ''));
     element.value = shownValue(field);
     element.addEventListener('input', () => edit(field, element.value));
     const note = node('span', 'config-inherited');
@@ -531,74 +536,18 @@ export const createConfigEditing = ({ page, changed, find }: {
     return append(node('div', 'config-control config-edited config-wide'), items, add, addButton, pick, note);
   };
 
-  /** Sets the model of one task, which has no row until the file sets it. */
-  const taskAdder = (): HTMLElement => {
-    const words = t();
-    const textKey = (part: string) => `config-task:${fileName()}:${part}`;
-    const select = (name: 'task' | 'harness', label: string, options: ReadonlyArray<readonly [string, string]>) => {
-      const element = node('select', 'config-edit') as HTMLSelectElement;
-      element.setAttribute('data-focus', `config-task-${name}`);
-      element.setAttribute('aria-label', label);
-      element.append(...options.map(([value, text]) => {
-        const option = node('option', '', text) as HTMLOptionElement;
-        option.value = value;
-        return option;
-      }));
-      element.value = page.drafts.get(textKey(name)) ?? options[0]![0];
-      element.addEventListener('change', () => {
-        page.drafts.set(textKey(name), element.value);
-        refresh();
-      });
-      return element;
-    };
-    const task = select('task', words.modelTask, Object.entries(TASKS).map(([name, [label]]) => [name, words[label]] as const));
-    const harness = select('harness', words.modelHarness, HARNESSES);
-    const model = freeField('config-task-model', textKey('model'), 'provider/model');
-    const qualifier = freeField('config-task-qualifier', textKey('qualifier'), words.modelQualifier);
-    const chosen = () => harness.value as Harness;
-    const free = () => !writing && page.editing.allowed();
-    const levels = (): string[] | null => data()!.permitted.find((rule) => rule.key === `dreamer.${chosen()}.thinking_level`)?.values ?? null;
-    const qualifierFine = () => {
-      const text = qualifier.value.trim();
-      return text === '' || (chosen() === 'opencode' ? validVariant(text) : !!levels()?.includes(text));
-    };
-    /** The setting of the chosen task that the file keeps as it is. */
-    const taken = (): string | undefined => ['model', ...qualifier.value.trim() === '' ? [] : [qualifierOf(chosen())]]
-      .map((name) => ['dreamer', chosen(), 'tasks', task.value, name].join('.'))
-      .find((key) => { const field = fieldOf(key); return !!field && kept(field); });
-    const ready = () => validModel(model.value.trim()) && qualifierFine() && !taken();
-    const add = button('btn sm', words.configAdd, 'config-task-confirm', () => {
-      if (!free() || !ready()) return;
-      const base = ['dreamer', chosen(), 'tasks', task.value];
-      const set = (name: string, value: string) => {
-        const field = fieldOf([...base, name].join('.'));
-        if (field && !kept(field)) edit(field, value);
-      };
-      set('model', model.value.trim());
-      if (qualifier.value.trim() !== '') set(qualifierOf(chosen()), qualifier.value.trim());
-      for (const part of ['model', 'qualifier']) page.drafts.clear(textKey(part));
-      model.value = qualifier.value = '';
-      page.render();
-      find(`config-input:${base.join('.')}.model`)?.focus({ preventScroll: true });
-    });
-    const pick = picker('config-task-pick', () => model.value.trim(), (name) => {
-      model.value = name;
-      page.drafts.set(textKey('model'), name);
-      refresh();
-    });
-    const note = node('span', 'config-inherited');
-    updates.push(() => {
-      model.readOnly = qualifier.readOnly = !free();
-      task.disabled = harness.disabled = !free();
-      if (pick) pick.hidden = chosen() !== 'opencode';
-      disable(pick, !free());
-      disable(add, !free() || !ready());
-      const stays = model.value.trim() === '' ? undefined : taken();
-      note.textContent = stays ? fill(words.modelKept, { name: stays })
-        : model.value.trim() !== '' && !validModel(model.value.trim()) ? words.modelFormat
-        : qualifierFine() ? '' : chosen() === 'opencode' ? words.variantFormat : levels()?.join(', ') ?? '';
-    });
-    return append(node('div', 'config-add'), node('span', 'config-inherited', words.modelTaskTitle), task, harness, model, pick, qualifier, add, note);
+  /** A setting inside the task table: its control, or what the file has where the page keeps it. */
+  const taskCell = (key: string, label: string): HTMLElement | null => {
+    const field = fieldOf(key);
+    if (!field) return null;
+    if (own(field.path)?.hidden || above(field.path)?.hidden && !own(field.path)) {
+      return append(node('div', 'config-control'), node('span', 'config-inherited', t().configSetHidden));
+    }
+    if (ownForm(field)) {
+      return append(node('div', 'config-control'), node('code', 'config-value', modelName(own(field.path)!.value)),
+        node('span', 'config-inherited', t().modelOwnForm));
+    }
+    return form.control({ key, group: 'advanced', show: 'unset', value: null, about: null }, label);
   };
 
   const adder = (rule: PermittedSetting): HTMLElement => {
@@ -653,7 +602,7 @@ export const createConfigEditing = ({ page, changed, find }: {
       const has = (key: string) => list.some((row) => row.key === key || row.key.startsWith(`${key}.`));
       const more = (key: string) => list.push({ key, group: 'advanced', show: 'unset', value: null, about: null });
       for (const rule of data()!.permitted) {
-        const listed = rule.group === 'general' ? rule.map !== 'map' : !rule.key.includes('.tasks.');
+        const listed = rule.group !== 'general' || rule.map !== 'map';
         if (listed && !has(rule.key)) more(rule.key);
       }
       for (const path of added()) if (!list.some((row) => row.key === path.join('.'))) more(path.join('.'));
@@ -693,8 +642,24 @@ export const createConfigEditing = ({ page, changed, find }: {
       const whole = draft(base) !== undefined || (!!value && (!withDefault(field.rule) || value.hidden));
       return (next && belongs(next.key)) || whole ? null : adder(field.rule);
     },
-    extra: (section) => section === 'schedule' && open() && page.editing.allowed()
-      && data()!.permitted.some((rule) => rule.group === 'model') ? taskAdder() : null,
+    tasks: (ui) => open() ? taskTable({
+      locale: page.locale(),
+      cell: taskCell,
+      schedule: (task) => {
+        const field = fieldOf(`dreamer.tasks.${task}.schedule`);
+        return field ? shownValue(field) : null;
+      },
+      setSchedule: (task, value) => edit(fieldOf(`dreamer.tasks.${task}.schedule`)!, value),
+      defaultSchedule: (task) => data()!.dreamer.defaults[task] ?? '',
+      locked: (task) => writing || !page.editing.allowed() || locked(fieldOf(`dreamer.tasks.${task}.schedule`)!),
+      dirty: (keys) => {
+        const drafts = new Set(keys.flatMap((key) => { const field = fieldOf(key); return field ? [draftKey(field.path)] : []; }));
+        return changes().some((entry) => entry.from.some(({ key }) => drafts.has(key)));
+      },
+      update: (draw) => updates.push(draw),
+      custom: customSchedules.get(fileName()) ?? customSchedules.set(fileName(), new Set()).get(fileName())!,
+      before: schedulesBefore.get(fileName()) ?? schedulesBefore.set(fileName(), new Map()).get(fileName())!,
+    }, ui) : null,
     section: (item, rows) => {
       updates.push(() => {
         const keys = new Set(rows.flatMap((row) => { const field = fieldOf(row.key); return field ? [draftKey(field.path)] : []; }));
