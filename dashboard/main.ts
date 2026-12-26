@@ -155,6 +155,8 @@ const open = (id: string): void => {
   active.leave?.();
   // The current view chosen again still waits for its reads. What it no longer shows is not wanted anyway.
   if (next !== active) queue.leaveView();
+  // The field of a view that is left may never hear that its composition ended.
+  composing = null;
   active = next;
   content.replaceChildren(active.element);
   document.documentElement.setAttribute('data-view', active.id);

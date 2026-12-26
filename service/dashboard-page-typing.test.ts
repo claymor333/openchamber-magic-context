@@ -60,6 +60,16 @@ describe('a drawing while the user is in a text field', () => {
     assert.equal(focused(), field);
   });
 
+  test('forgets a composition that another view ended without saying so', async () => {
+    const { field, emit, draw } = await editing();
+    await emit('compositionstart');
+    await page.open('logs');
+    await page.open('directives');
+    field.focus();
+    await draw();
+    assert.match(page.text(), /changed elsewhere/);
+  });
+
   // A phone keyboard composes every word, so a search that waited would filter after the word only.
   test('does not wait in a search field, whose results follow what is typed', async () => {
     page = await openPage();
