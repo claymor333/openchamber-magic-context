@@ -230,10 +230,22 @@ describe('settings: Dreamer schedules (D1, D2)', () => {
   test('removes the legacy switch together with a change of dreamer.disable', async () => {
     const at = await setup('{ "dreamer": { "enabled": false } }', null);
     const data = await at.projectSettings();
-    assert.deepEqual([data.dreamer.disabled, data.dreamer.legacyOff], [true, true]);
+    assert.deepEqual([data.dreamer.disabled, data.dreamer.legacyOff], [true, 'user']);
+    assert.equal((await at.settings('scope=user')).dreamer.legacyOff, 'own');
     assert.deepEqual(await at.save('user', [change('dreamer.disable', false)]), { done: true });
     assert.equal((await read(at.userFile)).includes('enabled'), false);
     assert.equal((await at.settings('scope=user')).dreamer.disabled, false);
+  });
+
+  test('names the file whose old switch keeps the Dreamer of a project off', async () => {
+    const legacy = async (user: string, project: string) => {
+      const data = await (await setup(user, project)).projectSettings();
+      return [data.dreamer.disabled, data.dreamer.legacyOff];
+    };
+    assert.deepEqual(await legacy('{}', '{ "dreamer": { "enabled": false } }'), [true, 'own']);
+    assert.deepEqual(await legacy('{ "dreamer": { "enabled": false } }', '{ "dreamer": { "enabled": false } }'), [true, 'user']);
+    // The project's own switch wins over the user's, as Magic Context merges the files before it reads them.
+    assert.deepEqual(await legacy('{ "dreamer": { "enabled": false } }', '{ "dreamer": { "enabled": true } }'), [false, null]);
   });
 
   test('refuses an old version token and a second click with the same one, and changes no byte', async () => {

@@ -112,7 +112,9 @@ const collect = (node: Record<string, unknown>, names: string[], open: string | 
 /** The set values in the order of the settings. With `defaults`, unset settings are listed too. */
 const rowsOf = (config: Record<string, unknown>, defaults: boolean): { rows: ConfigRow[]; truncated: boolean } => {
   const found: Found[] = [];
-  collect(config, [], null, found);
+  // Magic Context reads the old `dreamer.enabled: false` as `dreamer.disable: true`.
+  const { dreamer } = config;
+  collect(isPlainObject(dreamer) && dreamer.enabled === false ? { ...config, dreamer: { ...dreamer, disable: true } } : config, [], null, found);
   const rows: ConfigRow[] = [];
   for (const [key, setting] of Object.entries(CONFIG_SETTINGS)) {
     const about = setting.about ?? null;

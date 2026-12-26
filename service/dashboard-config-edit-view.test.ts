@@ -52,7 +52,7 @@ const open = async (over: Over = {}) => {
       || !['language'].includes((item as { key: string }).key) && !(item as { key: string }).key.startsWith('historian.')),
     values: over.values ?? (query.scope === 'user' ? USER_VALUES : [entry('toast_duration_ms', 9_000)]),
     inherited: over.inherited ?? (query.scope === 'user' ? [] : USER_VALUES),
-    dreamer: { block: true, inheritedBlock: false, disabled: false, legacyOff: false, oldKeys: false,
+    dreamer: { block: true, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false,
       schedules: { verify: '0 3 * * *' }, inheritedSchedules: {}, defaults: { verify: '0 3 * * *' }, ...over.dreamer },
   });
   const view = await openView(configView, ({ path, query }: Ask) => path === '/dashboard/config'
@@ -386,6 +386,40 @@ describe('config editing: what the user is told and shown', () => {
     await view.go('schedule');
     await view.type('config-input:dreamer.tasks.verify.schedule', '0 5 * * *');
     assert.match(view.text(), /turns the Dreamer on|turns the Dreamer on with/);
+  });
+
+  test('nothing about turning the Dreamer on while the change turns it off', async () => {
+    const view = await open({ dreamer: { block: false } });
+    await view.go('schedule');
+    await view.click('config-input:dreamer.disable');
+    assert.equal(view.flag('config-input:dreamer.disable', 'aria-checked'), 'false');
+    assert.doesNotMatch(view.text(), /turns the Dreamer on/);
+    await view.type('config-input:dreamer.tasks.verify.schedule', '0 5 * * *');
+    assert.doesNotMatch(view.text(), /turns the Dreamer on/);
+  });
+
+  test('that the old switch keeps the Dreamer off, and one Save turns it on', async () => {
+    for (const values of [[], [entry('dreamer disable', false)]]) {
+      const view = await open({ values, dreamer: { disabled: true, legacyOff: 'own' } });
+      await view.go('schedule');
+      assert.equal(view.flag('config-input:dreamer.disable', 'aria-checked'), 'false');
+      await view.click('config-input:dreamer.disable');
+      assert.equal(view.flag('config-input:dreamer.disable', 'aria-checked'), 'true');
+      assert.deepEqual(await view.changes(), [set('dreamer disable', false)]);
+    }
+  });
+
+  test('that the old switch of the user file keeps the Dreamer of a project off, and names that file', async () => {
+    const view = await open({ dreamer: { disabled: true, legacyOff: 'user' } });
+    await view.click('config-projects');
+    await view.click('config-project-aaaa');
+    await settle();
+    await view.go('schedule');
+    assert.equal(view.flag('config-input:dreamer.disable', 'aria-checked'), 'false');
+    assert.equal(view.flag('config-input:dreamer.disable', 'aria-disabled'), 'true');
+    await view.click('config-input:dreamer.disable');
+    assert.equal(await view.changes(), null);
+    assert.match(view.text(), /The user settings file has the old setting dreamer\.enabled: false/);
   });
 
   test('that old Dreamer keys keep the tasks read-only', async () => {

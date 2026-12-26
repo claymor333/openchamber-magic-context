@@ -110,6 +110,8 @@ export const createConfigEditing = ({ page, changed, find }: {
     const task = scheduleTask(path);
     if (task) return data()?.dreamer.schedules[task] ?? '';
     const value = own(path)?.value;
+    // The old switch keeps the Dreamer off whatever `dreamer.disable` says.
+    if (rule.key === 'dreamer.disable' && data()?.dreamer.legacyOff) return 'true';
     if (rule.type === 'model_list') return JSON.stringify(stringList(value) ?? []);
     if (rule.type === 'boolean') return String(value ?? above(path)?.value ?? (map ? undefined : rule.fallback) ?? false);
     return value === undefined || value === null ? '' : String(value);
@@ -193,7 +195,9 @@ export const createConfigEditing = ({ page, changed, find }: {
 
   /** Whether the file can be changed at all: what was read allows it. */
   const open = (): boolean => !!data() && !data()!.blocked && (page.editing.allowed() || changes().length > 0);
-  const locked = (field: Field): boolean => !!data()!.dreamer.oldKeys && field.path[0] === 'dreamer' && field.path[1] === 'tasks';
+  const locked = (field: Field): boolean => !!data()!.dreamer.oldKeys && field.path[0] === 'dreamer' && field.path[1] === 'tasks'
+    // The user's old switch can be removed only from the user file.
+    || data()!.dreamer.legacyOff === 'user' && field.rule.key === 'dreamer.disable';
   const writable = (): boolean => !writing && page.editing.allowed() && !!data()?.token;
 
   const refresh = (): void => updates.forEach((update) => update());
@@ -628,6 +632,9 @@ export const createConfigEditing = ({ page, changed, find }: {
         const dreamer = list.some((entry) => entry.change.path[0] === 'dreamer');
         const missing = found ? noDefault() : [];
         const offered = [...paths().values()].some((path) => suggested.has(draftKey(path)));
+        // What the changes make of `dreamer.disable`, when they set it.
+        const off = list.find((entry) => entry.change.path.join('.') === 'dreamer.disable');
+        const turned = off && 'value' in off.change ? off.change.value : undefined;
         notes.replaceChildren(...[
           page.editing.allowed() ? null : words['write_editing-off'],
           settings.failure ? words.dreamerSettingsFailed : null,
@@ -635,7 +642,9 @@ export const createConfigEditing = ({ page, changed, find }: {
           found?.dreamer.oldKeys ? words.dreamerOldKeys : null,
           offered ? words.configDefaultAdded : null,
           ...missing.map((name) => fill(words.configNeedsDefault, { name })),
-          dreamer && !found!.dreamer.block ? words.dreamerTurnsOn : dreamer && found!.dreamer.disabled ? words.dreamerOffNote : null,
+          found?.dreamer.legacyOff === 'user' ? words.dreamerOffUser : null,
+          !dreamer || turned === true || found!.dreamer.legacyOff === 'user' ? null
+            : turned === undefined && found!.dreamer.disabled ? words.dreamerOffNote : !found!.dreamer.block ? words.dreamerTurnsOn : null,
           list.some((entry) => 'value' in entry.change && fieldOf(entry.change.path.join('.'))?.rule.group === 'model') ? words.modelNote : null,
         ].filter((text): text is string => text !== null).map(say));
         actions.hidden = !open();

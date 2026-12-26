@@ -5091,7 +5091,8 @@ var collect = (node, names, open, found) => {
 };
 var rowsOf = (config, defaults) => {
   const found = [];
-  collect(config, [], null, found);
+  const { dreamer } = config;
+  collect(isPlainObject2(dreamer) && dreamer.enabled === false ? { ...config, dreamer: { ...dreamer, disable: true } } : config, [], null, found);
   const rows = [];
   for (const [key, setting] of Object.entries(CONFIG_SETTINGS)) {
     const about = setting.about ?? null;
@@ -8988,7 +8989,7 @@ var nothing = (state, observedAt) => ({
   permitted: [],
   values: [],
   inherited: [],
-  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: false, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} }
+  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} }
 });
 var readSettings = async (paths, at, now = () => new Date) => {
   const observedAt = now().toISOString();
@@ -9004,7 +9005,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
   const blocked = token.code !== "ok" ? token.code : user.blocked ?? project?.blocked ?? (userToken.code !== "ok" ? userToken.code : null);
   const own = project?.config ?? {};
   const both = combinedConfig(user.config, own);
-  const legacyOff = [user.config, own].some((config) => dreamerOf(config)?.enabled === false);
+  const legacyOff = dreamerOf(both)?.enabled !== false ? null : directory && dreamerOf(user.config)?.enabled === false ? "user" : "own";
   return {
     schemaVersion: 1,
     observedAt,
@@ -9018,7 +9019,7 @@ var readSettings = async (paths, at, now = () => new Date) => {
     dreamer: {
       block: hasBlock(user.config, own),
       inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,
-      disabled: legacyOff || dreamerOf(both)?.disable === true,
+      disabled: legacyOff !== null || dreamerOf(both)?.disable === true,
       legacyOff,
       oldKeys: await oldForm(paths, user.config, project?.config ?? null),
       schedules: schedulesOf(tasksOf(both)),

@@ -23,7 +23,7 @@ const open = async (over: Over = {}) => {
   const settingsOf = () => ({
     ...envelope, id: '0123456789abcdef', token: over.blocked ? null : `token-${state.token++}`, blocked: over.blocked ?? null, permitted: [],
     values: over.values ?? [], inherited: over.inherited ?? [],
-    dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: false, oldKeys: false,
+    dreamer: { block: true, inheritedBlock: true, disabled: false, legacyOff: null, oldKeys: false,
       schedules: state.schedules, inheritedSchedules: DEFAULTS, defaults: DEFAULTS, ...over.dreamer },
   });
   const tasks = () => Object.entries(state.schedules).map(([task, schedule]) => ({ task, schedule, lastRunAt: null, nextDueAt: null, lastStatus: null, lastError: null, retryCount: 0 }));
@@ -269,6 +269,12 @@ describe('dreamer editing: the schedules', () => {
       assert.match(view.text(), /Reverted/);
       assert.equal(view.text().includes('OpenCode must start again'), restart, `${values[0]!.path.join('.')} ${inheritedBlock}`);
     }
+  });
+
+  test('names the user file when its old switch keeps the Dreamer off', async () => {
+    const view = await open({ dreamer: { disabled: true, legacyOff: 'user' } });
+    assert.match(view.text(), /The user settings file has the old setting dreamer\.enabled: false/);
+    assert.doesNotMatch(view.text(), /turned off in the settings/);
   });
 
   test('says in the Revert dialog when the Dreamer of the project turns off', async () => {

@@ -39,7 +39,8 @@ export const settingsSchema = z.object({
     block: z.boolean(),
     inheritedBlock: z.boolean(),
     disabled: z.boolean(),
-    legacyOff: z.boolean(),
+    /** The file that has `dreamer.enabled: false`, which keeps the Dreamer off: the edited one, or the user's. */
+    legacyOff: z.nullable(z.enum(['own', 'user'])),
     /** A setting of the old form is in a file: the tasks cannot be changed here. */
     oldKeys: z.boolean(),
     schedules,

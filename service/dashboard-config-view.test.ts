@@ -205,6 +205,16 @@ describe('config sections of dashboard v0.21.7', () => {
   });
 });
 
+describe('the old switch dreamer.enabled', () => {
+  const disabled = async (dreamer: object) => (await userRows({ dreamer })).rows.find((item) => item.key === 'dreamer.disable')?.value;
+
+  test('shows the Dreamer as off when it is false, also beside dreamer.disable: false', async () => {
+    assert.equal(await disabled({ enabled: false }), 'true');
+    assert.equal(await disabled({ enabled: false, disable: false }), 'true');
+    assert.equal(await disabled({ enabled: true }), null);
+  });
+});
+
 describe('config values as dashboard v0.21.7 shows them', () => {
   const rows = (...list: ReturnType<typeof row>[]) =>
     renderConfigFile({ state: 'ready', path: '/x/magic-context.jsonc', truncated: false, rows: list }, 'en') as unknown as FakeElement;

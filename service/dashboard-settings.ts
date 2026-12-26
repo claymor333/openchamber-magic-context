@@ -112,7 +112,7 @@ const permittedIn = (scope: ConfigScope): PermittedSetting[] => PERMITTED_KEYS
 
 const nothing = (state: 'missing' | 'error', observedAt: string): Settings => ({
   schemaVersion: 1, observedAt, state, id: null, token: null, blocked: null, permitted: [], values: [], inherited: [],
-  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: false, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} },
+  dreamer: { block: false, inheritedBlock: false, disabled: false, legacyOff: null, oldKeys: false, schedules: {}, inheritedSchedules: {}, defaults: {} },
 });
 
 export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => new Date()): Promise<Settings> => {
@@ -129,7 +129,9 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
   const blocked = token.code !== 'ok' ? token.code : user.blocked ?? project?.blocked ?? (userToken.code !== 'ok' ? userToken.code : null);
   const own = project?.config ?? {};
   const both = combined(user.config, own);
-  const legacyOff = [user.config, own].some((config) => dreamerOf(config)?.enabled === false);
+  // Magic Context reads the old switch from the merged files, where the project's own value wins.
+  const legacyOff = dreamerOf(both)?.enabled !== false ? null
+    : directory && dreamerOf(user.config)?.enabled === false ? 'user' as const : 'own' as const;
 
   return {
     schemaVersion: 1,
@@ -144,7 +146,7 @@ export const readSettings = async (paths: ConfigPaths, at: Scope, now = () => ne
     dreamer: {
       block: hasBlock(user.config, own),
       inheritedBlock: directory ? hasBlockWithout(user.config, own) : false,
-      disabled: legacyOff || dreamerOf(both)?.disable === true,
+      disabled: legacyOff !== null || dreamerOf(both)?.disable === true,
       legacyOff,
       oldKeys: await oldForm(paths, user.config, project?.config ?? null),
       schedules: schedulesOf(tasksOf(both)),
