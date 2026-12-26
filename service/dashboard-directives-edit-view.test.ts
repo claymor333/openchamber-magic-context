@@ -53,6 +53,8 @@ describe('directive controls', () => {
       'promote:21', 'delete:candidate:21',
     ]);
     assert.equal(view.byFocus('edit:directive:3')!.getAttribute('aria-disabled'), 'true', 'a hidden text cannot be edited');
+    // A phone has no hover, so the reason stands on the page, under that row only.
+    assert.equal(view.text().split(copy.en.textNotEditable).length, 2);
     await view.click('edit:directive:3');
     assert.equal(view.byTag('textarea').length, 0);
   });

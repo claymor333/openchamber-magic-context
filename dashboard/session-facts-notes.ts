@@ -85,7 +85,6 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
       if (entry.editable !== false && !writes.busy(key)) writes.edit(key, version, entry.content);
     });
     if (entry.editable === false || writes.busy(key)) control.setAttribute('aria-disabled', 'true');
-    if (entry.editable === false) control.setAttribute('title', copy[locale]['write_text-not-editable']);
     return control;
   };
 
@@ -112,6 +111,7 @@ export const notesPart: SessionPartFactory = ({ page, session, header, detail })
     }
     return append(textCard('card', entry.content, entry.cut, locale),
       page.editing.allowed() && version ? foot(meta, editButton(key, entry, version, locale), deleteButton(key, entry.id, version, locale)) : meta,
+      page.editing.allowed() && version && entry.editable === false ? node('p', 'mc-hint', copy[locale].textNotEditable) : null,
       writes.message(key));
   };
 
