@@ -399,6 +399,8 @@ export const createDreamerEditing = ({ page, project, changed, find }: {
 
   /** Fills the editor. Its fields stay, so that typing is not interrupted. */
   const renderEditor = (): void => {
+    // Kept text opens the editor, so that it stays open when a save clears the text.
+    if (hasDrafts()) open = true;
     if (!data() || !(open || hasDrafts()) || !(page.editing.allowed() || hasDrafts())) {
       if (host.children.length) host.replaceChildren();
       editor = null;

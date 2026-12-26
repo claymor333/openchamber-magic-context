@@ -233,6 +233,20 @@ describe('dreamer editing: the schedules', () => {
     assert.equal(view.byFocus('dream-cron:verify')!.value, '0 3 * * *');
   });
 
+  test('keeps the editor open and the focus on Save for text kept from before the user left', async () => {
+    const view = await edit();
+    await view.type('dream-cron:curate', '0 5 * * *');
+    await view.click('project-back');
+    await view.click(`project:${PROJECT}`);
+    await view.click('project-tab:dreamer');
+    await settle();
+    await view.press('dream-save');
+    await settle();
+    assert.match(view.text(), /Saved/);
+    assert.ok(view.byFocus('dream-cron:curate'), 'the editor is still open');
+    assert.equal(view.focused(), 'dream-save');
+  });
+
   test('reads nothing for a tab that was left when the answer of a write comes late', async () => {
     const view = await edit();
     await view.type('dream-cron:curate', '0 5 * * *');
