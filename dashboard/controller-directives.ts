@@ -23,6 +23,8 @@ export const directivesView: ViewFactory = (page) => {
   const leave = (): void => {
     writes.leave('directive:');
     writes.leave('candidate:');
+    // The stored texts leave with the view.
+    resource.reset();
   };
   return { id: 'directives', label: () => copy[page.locale()].tabDirectives, element, resources: () => [resource, page.editing.state], refreshMs: null, leave, render, styles: directivesStyles };
 };

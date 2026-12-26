@@ -178,6 +178,26 @@ describe('editing a directive', () => {
     assert.equal(view.byFocus('text:directive:1')!.value, 'memory 1');
   });
 
+  test('forgets the directives when the view is left', async () => {
+    const view = await open();
+    view.view.leave!();
+    view.view.render();
+    assert.doesNotMatch(view.text(), /memory 1|candidate 21/);
+  });
+
+  test('reads no directives for a view that was left while a save ran', { todo: 'needs reloadFresh of dashboard/resource.ts to read only when data is present' }, async () => {
+    const view = await open();
+    let answer!: (reply: { status: number; body: string }) => void;
+    view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+    await view.click('edit:directive:1');
+    await view.click('save:directive:1');
+    view.view.leave!();
+    view.asked();
+    answer({ status: 200, body: '{"done":true}' });
+    await settle();
+    assert.deepEqual(view.asked().filter((ask) => ask.path === '/dashboard/directives'), []);
+  });
+
   test('keeps an open text while the view is left and drawn again, and Cancel writes nothing', async () => {
     const view = await open();
     await view.click('edit:directive:1');
