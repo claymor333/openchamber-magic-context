@@ -14,6 +14,8 @@ The memory controls of the page, in `dashboard/memory-editing.ts`, copy layout a
 
 The ranges of the permitted settings in `service/config-keys.ts` come from the Magic Context plugin's schema, and its check of a Dreamer schedule follows the plugin's cron parser (`packages/plugin/src`). The plugin has the same MIT License and copyright notice.
 
+`service/dreamer-schedules.ts` holds the default Dreamer schedules of the plugin (`packages/plugin/src`) and its rules for a task without a schedule.
+
     MIT License
     
     Copyright (c) 2025 Ufuk Altinok
