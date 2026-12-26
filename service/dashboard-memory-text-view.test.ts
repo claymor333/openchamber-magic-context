@@ -79,12 +79,18 @@ describe('the text of a memory', () => {
     assert.equal(saveOff(view), true, 'empty');
     await view.type('memory-content', 'A better fact');
     assert.equal(saveOff(view), false);
-    stored(view, { content: 'A better fact' });
+    // An agent changes the memory meanwhile, and the list is read again.
+    stored(view, { retrievalCount: 9 });
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    await view.type('memory-content', 'A better fact');
+    stored(view, { content: 'A better fact', version: 'w3' });
     await view.click('memory-save');
     assert.deepEqual(view.sent(), [['memory-content', { id: 2, version: 'v2', content: 'A better fact' }]]);
     assert.equal(box(view), undefined);
     assert.equal(full(view), 'A better fact');
     assert.equal(view.dirty(), false);
+    assert.deepEqual(view.messages(), []);
   });
 
   test('shows the saved text also when no list holds the memory any more', async () => {

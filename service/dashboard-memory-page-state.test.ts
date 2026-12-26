@@ -71,8 +71,11 @@ describe('after the user left', () => {
       await open(view);
       await view.press('memory-edit');
       assert.equal(view.holds('Fact 2'), true);
+      // The element of the tab, which the next visit shows again when it is the same page.
+      const tab = view.byClass('mcp-memories')[0]!;
       await view.press(key);
       assert.equal(view.holds('Fact 2'), false);
+      assert.deepEqual(tab.findAll((element) => element.textContent.includes('Fact') || element.value.includes('Fact')), []);
       assert.equal(view.dirty(), false);
     });
 

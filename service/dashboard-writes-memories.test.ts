@@ -21,6 +21,9 @@ const refused = async (store: MemoryStore, status: number, code: string, run: ()
   assert.deepEqual({ store: await store.bytes(), data: await snapshot(store.data) }, before);
 };
 
+/** Magic Context's triggers refuse a write of a managed project too; this lets it past them, to the gate's own check. */
+const pastTriggers = (store: MemoryStore) => store.change((database) => database.exec('INSERT INTO context_privilege_state (id, enabled) VALUES (1, 1)'));
+
 describe('the memories that the page reads for editing', () => {
   test('each has a version, which no read changes and every shown field does, and says when a part is hidden', async () => {
     const store = await createMemoryStore();
@@ -182,6 +185,7 @@ describe('the status of memories', () => {
     store.manage('git:managed1');
     store.manage('git:def5678');
     store.workspace([PROJECT, 'git:def5678']);
+    pastTriggers(store);
     const service = await startMemoryService(store);
     const ownBody = { status: 'archived', entries: await service.seen(own) };
     const memberBody = { status: 'permanent', entries: await service.seen(member) };
@@ -304,6 +308,7 @@ describe('the text of a memory', () => {
     const id = store.memory();
     const managed = store.memory({ project_path: 'git:managed1' });
     store.manage('git:managed1');
+    pastTriggers(store);
     const service = await startMemoryService(store);
     const stale = { ...(await service.seen(id))[0]!, content: 'mine' };
     const theirs = { ...(await service.seen(managed))[0]!, content: 'mine' };
@@ -361,6 +366,16 @@ describe('the category of a memory', () => {
     await refused(store, 409, 'duplicate', () => service.write('memory-category', { ...entry, category: 'NAMING' }));
     await refused(store, 400, 'invalid-request', () => service.write('memory-category', { ...entry, category: 'OTHER' }));
   });
+
+  test('is refused for a managed project', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ project_path: 'git:managed1' });
+    store.manage('git:managed1');
+    pastTriggers(store);
+    const service = await startMemoryService(store);
+    const entry = (await service.seen(id))[0]!;
+    await refused(store, 409, 'managed-project', () => service.write('memory-category', { ...entry, category: 'NAMING' }));
+  });
 });
 
 describe('a deleted memory', () => {
@@ -408,6 +423,7 @@ describe('a deleted memory', () => {
     const id = store.memory();
     const managed = store.memory({ project_path: 'git:managed1' });
     store.manage('git:managed1');
+    pastTriggers(store);
     const service = await startMemoryService(store);
     const entry = (await service.seen(id))[0]!;
     const theirs = (await service.seen(managed))[0]!;
