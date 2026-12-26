@@ -27,6 +27,10 @@ const memorySchema = z.object({
   hasEmbedding: z.nullable(z.boolean()),
   // The member of the selected workspace that owns the memory. Null without a workspace filter.
   sourceName: text,
+  // What a write of this memory sends, so that a change after this read is seen.
+  version: z.optional(z.string()),
+  // A part of the stored text is hidden here, so the text cannot be saved over.
+  textHidden: z.optional(z.boolean()),
 });
 export type MemoryRecord = z.infer<typeof memorySchema>;
 

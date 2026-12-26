@@ -7,11 +7,13 @@ import { copy } from './copy.js';
 import { append, button, node, replaceKeepingFocus } from './dom.js';
 import { createPaged, type Paged } from './paged.js';
 import { memoryPanel } from './memory-detail.js';
+import { createMemoryEditing } from './memory-editing.js';
 import { createMural } from './memory-mural.js';
 import type { ProjectTabFactory } from './project-tab.js';
 import { createResource, type Resource } from './resource.js';
 import { emptyState } from './session-part.js';
 import { memoryStyles } from './styles-memories.js';
+import { editingStyles } from './styles-editing.js';
 import type { Page } from './view.js';
 import { renderCategory } from './view-memories.js';
 
@@ -61,12 +63,14 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   const filters = node('div', 'filter-bar');
   filters.append(searchInput, statusSelect, categorySelect);
   const results = node('div', 'list-gap');
+  /** The bar of the selection, over the list. */
+  const actions = node('div', 'mcp-bulk');
   /** Holds the panel of the opened memory. It is drawn apart from the list, so it keeps its scroll position. */
   const overlay = node('div');
   let opened: MemoryRecord | null = null;
   let drawn = '';
   const mural = createMural(page, project.identity);
-  element.append(mural.element, filters, results, overlay);
+  element.append(mural.element, filters, actions, results, overlay);
   const query = (): Record<string, string> => ({ project: project.identity, status, ...search ? { search } : {} });
   /** One list for each category on screen, each read on its own. */
   const lists = new Map<string, Paged<MemoryRecord, Memories>>();
@@ -125,10 +129,21 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     reloadFresh: () => closedLists.reload(),
     reset: () => {},
   };
+  const openLists = () => [...lists].filter(([category]) => !collapsed.has(category)).map(([, list]) => list);
   const resources = () => {
-    const open = [...lists].filter(([category]) => !collapsed.has(category)).map(([, list]) => list);
+    const open = openLists();
     return [stats, mural.resource, ...open, ...open.length < lists.size ? [closedLists] : []];
   };
+
+  const editing = createMemoryEditing(page, {
+    reload: () => {
+      void closedLists.reload();
+      void stats.reloadFresh();
+      void mural.resource.reloadFresh();
+      openLists().forEach((list) => void list.reloadFresh());
+    },
+    done: (id) => { if (opened?.id === id) close(); },
+  });
 
   const forget = (): void => {
     lists.forEach((list) => list.reset());
@@ -153,13 +168,13 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   const sheet = () => overlay.children[0]?.children[1] as HTMLElement | undefined;
   const renderPanel = (): void => {
     if (opened) opened = latest(opened);
-    const next = opened ? `${page.locale()} ${JSON.stringify(opened)}` : '';
+    const next = opened ? `${page.locale()} ${JSON.stringify([opened, editing.state()])}` : '';
     if (next === drawn) return;
     drawn = next;
     const scrolled = sheet()?.scrollTop;
     if (opened) document.addEventListener('keydown', escape);
     else document.removeEventListener('keydown', escape);
-    replaceKeepingFocus(overlay, ...opened ? [memoryPanel(opened, page.locale(), close)] : []);
+    replaceKeepingFocus(overlay, ...opened ? [memoryPanel(opened, page.locale(), close, editing.panel(opened), editing.message(opened.id))] : []);
     // A panel that is drawn again stays where the user scrolled it.
     const drawnAgain = sheet();
     if (drawnAgain && scrolled) drawnAgain.scrollTop = scrolled;
@@ -172,12 +187,14 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   const close = (): void => {
     const id = opened?.id;
     opened = null;
+    editing.closed();
     page.render();
     results.querySelector?.<HTMLElement>(`[data-focus="memory:${id}"]`)?.focus();
   };
   /** The search or the status changed, so the counts and every list are read again. */
   const filter = (): void => {
     opened = null;
+    editing.reset();
     stats.reset();
     forget();
     void stats.reload();
@@ -199,6 +216,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
   categorySelect.addEventListener('change', () => {
     chosen = categorySelect.value;
     opened = null;
+    editing.reset();
     forget();
     ensure();
     page.render();
@@ -248,6 +266,7 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
         category, count, list: lists.get(category), collapsed: collapsed.has(category),
         onToggle: () => set(() => { if (!collapsed.delete(category)) collapsed.add(category); }),
         onOpen: open,
+        selecting: editing.selecting(),
       }, locale))];
     }
     if (stats.data || stats.failure) return [emptyState('🧠', t.memoryCountsFailed)];
@@ -258,14 +277,21 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
     id: 'memories',
     label: () => copy[page.locale()].tabMemories,
     element,
-    styles: memoryStyles,
+    styles: memoryStyles + editingStyles,
     // The read time line takes the first one, so the one that was read longest ago goes first.
-    resources: () => resources().sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)),
+    // The setting comes last, after what the view shows.
+    resources: () => [...resources().sort((a, b) => (a.readAt?.getTime() ?? Number.MAX_VALUE) - (b.readAt?.getTime() ?? Number.MAX_VALUE)), page.editing.state],
     render: () => {
       mural.render();
       renderFilters();
       const held = (document.activeElement as HTMLElement | null)?.getAttribute?.('data-focus') ?? '';
       replaceKeepingFocus(results, ...content());
+      const loaded = [...lists.values()].flatMap((list) => list.data?.items ?? []);
+      const bar = editing.bar(openLists().flatMap((list) => list.data?.items ?? []), new Map(loaded.map((memory) => [memory.id, memory])),
+        !stats.loading && [...lists.values()].every((list) => !list.loading));
+      // The panel says why its own write was not made.
+      const message = opened ? null : editing.message(null);
+      replaceKeepingFocus(actions, ...bar ? [bar] : [], ...message ? [message] : []);
       // A Retry that worked is gone, so the heading of its category takes the focus.
       if (held.startsWith(RETRY) && !results.querySelector?.(`[data-focus="${CSS.escape(held)}"]`)) {
         results.querySelector?.<HTMLElement>(`[data-focus="${CSS.escape(`memory-category:${held.slice(RETRY.length)}`)}"]`)?.focus({ preventScroll: true });
@@ -284,6 +310,8 @@ export const memoriesTab: ProjectTabFactory = (page, project) => {
       statusSelect.value = status;
       categorySelect.value = '';
       results.replaceChildren();
+      actions.replaceChildren();
+      editing.reset();
       opened = null;
       drawn = '';
       document.removeEventListener('keydown', escape);

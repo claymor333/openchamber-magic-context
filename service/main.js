@@ -885,6 +885,28 @@ var $ZodCheckNumberFormat = /* @__PURE__ */ $constructor("$ZodCheckNumberFormat"
     }
   };
 });
+var $ZodCheckMaxLength = /* @__PURE__ */ $constructor("$ZodCheckMaxLength", (inst, def) => {
+  var _a;
+  $ZodCheck.init(inst, def);
+  (_a = inst._zod.def).when ?? (_a.when = _whenHasLength);
+  inst._zod.check = (payload) => {
+    const input = payload.value;
+    const units = input.length;
+    const length = typeof input === "string" && units > def.maximum ? codePointLength(input) : units;
+    if (length <= def.maximum)
+      return;
+    const origin = getLengthableOrigin(input);
+    payload.issues.push({
+      origin,
+      code: "too_big",
+      maximum: def.maximum,
+      inclusive: true,
+      input,
+      inst,
+      continue: !def.abort
+    });
+  };
+});
 var $ZodCheckMinLength = /* @__PURE__ */ $constructor("$ZodCheckMinLength", (inst, def) => {
   var _a;
   $ZodCheck.init(inst, def);
@@ -1592,6 +1614,14 @@ function _never(Class, params) {
     type: "never",
     ...normalizeParams(params)
   });
+}
+function _maxLength(maximum, params) {
+  const ch = new $ZodCheckMaxLength({
+    check: "max_length",
+    ...normalizeParams(params),
+    maximum
+  });
+  return ch;
 }
 function _minLength(minimum, params) {
   return new $ZodCheckMinLength({
@@ -5304,6 +5334,7 @@ import path6 from "node:path";
 // service/dashboard-memories.ts
 import { createHash as createHash4 } from "node:crypto";
 import path5 from "node:path";
+var memoryVersion = entryVersion("memory", ["id", "project_path", "category", "content", "status", "expires_at"]);
 var PAGE_SIZE = 200;
 var MAX_PROJECTS2 = 500;
 var MAX_ENTRY_BYTES2 = 7500000;
@@ -5497,7 +5528,7 @@ var memoryPage = async (database, query) => {
   const embeddings = hasColumns(tableColumns(database, "memory_embeddings"), "memory_id");
   const fields = [
     ...REQUIRED,
-    ...OPTIONAL.map((column) => columns.has(column) ? column : `NULL AS ${column}`),
+    ...[...OPTIONAL, "expires_at"].map((column) => columns.has(column) ? column : `NULL AS ${column}`),
     `${embeddings ? "EXISTS (SELECT 1 FROM memory_embeddings e WHERE e.memory_id = memories.id)" : "NULL"} AS has_embedding`
   ].join(", ");
   const offset = query.offset ?? 0;
@@ -5538,7 +5569,9 @@ var memoryPage = async (database, query) => {
       scope: safeText(row.scope),
       shareable: shareable === null ? null : shareable !== 0,
       hasEmbedding: embedded === null ? null : embedded !== 0,
-      sourceName: members.get(project) ?? null
+      sourceName: members.get(project) ?? null,
+      version: memoryVersion.of(row),
+      textHidden: redactSecretText(stringValue(row.content) ?? "") !== (stringValue(row.content) ?? "")
     };
   }).filter(budget.fits);
   return { memories, hasMore, truncated: budget.truncated, complete: embeddings && OPTIONAL.every((column) => columns.has(column)) };
@@ -8036,11 +8069,80 @@ var directiveWrites = {
   "candidate-delete": removeCandidate
 };
 
+// service/dashboard-writes-memories.ts
+var MOST = 200;
+var entry = strictObject({ id: int(), version: string2() });
+var entries = array(entry).check(_minLength(1), _maxLength(MOST), refine((found) => new Set(found.map(({ id }) => id)).size === found.length));
+var COLUMNS = ["id", "project_path", "category", "content", "status", "expires_at", "updated_at"];
+var TABLES = {
+  memories: COLUMNS,
+  memory_mutation_log: ["project_path", "mutation_type", "target_memory_id", "superseded_by_id", "category", "new_content", "queued_at"],
+  project_state: ["project_path", "project_memory_epoch", "project_user_profile_version", "updated_at"],
+  workspace_members: ["workspace_id", "project_path"]
+};
+var rowOf = (database, id) => database.get("SELECT * FROM memories WHERE id = ?", id);
+var rowsOf3 = (database, named) => named.map(({ id }) => rowOf(database, id)).filter((row) => row !== undefined);
+var sent2 = (database, named) => named.map(({ id, version }) => ({ row: rowOf(database, id), version: memoryVersion, sent: version }));
+var storedOf = (row) => String(row.project_path);
+var sharing = (database, rows) => {
+  const found = new Set;
+  for (const identity of new Set(rows.map((row) => identityOf(storedOf(row))))) {
+    const workspace = database.get("SELECT workspace_id FROM workspace_members WHERE project_path = ?", identity)?.workspace_id;
+    const members = typeof workspace === "number" ? database.all("SELECT project_path FROM workspace_members WHERE workspace_id = ?", workspace).map(storedOf) : [identity];
+    for (const member of members)
+      found.add(member);
+  }
+  return [...found];
+};
+var bumpEpochs = (database, identities, now) => {
+  for (const identity of identities) {
+    database.run(`INSERT INTO project_state (project_path, project_memory_epoch, project_user_profile_version, updated_at)
+      VALUES (?, 1, 0, ?) ON CONFLICT(project_path) DO UPDATE SET
+      project_memory_epoch = project_memory_epoch + 1, updated_at = excluded.updated_at`, identity, now);
+  }
+};
+var log = (database, type, row, content, now) => {
+  database.run(`INSERT INTO memory_mutation_log
+    (project_path, mutation_type, target_memory_id, superseded_by_id, category, new_content, queued_at)
+    VALUES (?, ?, ?, NULL, ?, ?, ?)`, identityOf(storedOf(row)), type, Number(row.id), String(row.category), content, now);
+};
+var statusBody = strictObject({ status: _enum(["active", "permanent", "archived"]), entries });
+var statusPlan = (database, { status, entries: named }, now) => {
+  const rows = rowsOf3(database, named);
+  const expired = (row) => row.expires_at !== null && Number(row.expires_at) <= now;
+  const cleared = rows.filter((row) => row.expires_at !== null && (status === "permanent" || status === "active" && expired(row)));
+  const changed = status === "archived" ? [] : rows.filter((row) => row.status !== status || expired(row));
+  const archived = status === "archived" ? rows.filter((row) => row.status !== "archived") : [];
+  return { rows, cleared, archived, epochs: sharing(database, changed) };
+};
+var status2 = {
+  body: statusBody,
+  tables: TABLES,
+  entries: (database, input) => sent2(database, input.entries),
+  touches: (database, input, { now }) => {
+    const { rows, epochs } = statusPlan(database, input, now);
+    return { projects: [...rows.map(storedOf), ...epochs] };
+  },
+  text: () => [],
+  recovery: (database, input, { now }) => [{ table: "memories", rows: statusPlan(database, input, now).cleared }],
+  apply: (database, input, { now }) => {
+    const { rows, cleared, archived, epochs } = statusPlan(database, input, now);
+    for (const row of rows)
+      database.run("UPDATE memories SET status = ?, updated_at = ? WHERE id = ?", input.status, now, Number(row.id));
+    for (const row of cleared)
+      database.run("UPDATE memories SET expires_at = NULL WHERE id = ?", Number(row.id));
+    bumpEpochs(database, epochs, now);
+    for (const row of archived)
+      log(database, "archive", row, null, now);
+  }
+};
+var memoryWrites = { "memory-status": status2 };
+
 // service/dashboard-writes-notes.ts
-var sent2 = { id: int(), version: string2() };
-var sentBody2 = strictObject(sent2);
-var editBody2 = strictObject({ ...sent2, content: string2().check(refine((text) => text.trim() !== "")) });
-var COLUMNS = ["id", "type", "status", "content", "session_id", "project_path", "surface_condition", "created_at", "updated_at"];
+var sent3 = { id: int(), version: string2() };
+var sentBody2 = strictObject(sent3);
+var editBody2 = strictObject({ ...sent3, content: string2().check(refine((text) => text.trim() !== "")) });
+var COLUMNS2 = ["id", "type", "status", "content", "session_id", "project_path", "surface_condition", "created_at", "updated_at"];
 var LISTED = {
   any: "((type = 'session' AND status = 'active') OR (type = 'smart' AND status != 'dismissed'))",
   session: "type = 'session' AND status = 'active'",
@@ -8053,7 +8155,7 @@ var projectsOf = (row) => ({
 });
 var write = (body, listed, text, apply) => ({
   body,
-  tables: { notes: COLUMNS },
+  tables: { notes: COLUMNS2 },
   entries: (database, input) => [{ row: note2(database, input.id, listed), version: noteVersion, sent: input.version }],
   touches: (database, input) => projectsOf(note2(database, input.id, listed)),
   text,
@@ -8074,7 +8176,7 @@ var noteWrites = {
 
 // service/dashboard-writes-workspaces.ts
 var notAllowed = () => new WriteRefused("not-allowed");
-var TABLES = {
+var TABLES2 = {
   workspaces: ["id", "name", "created_at", "updated_at", "share_categories"],
   workspace_members: ["workspace_id", "project_path", "display_name", "display_path", "added_at"],
   project_state: ["project_path", "project_memory_epoch", "project_user_profile_version", "updated_at"]
@@ -8112,7 +8214,7 @@ var readProjectList = async (paths) => {
 };
 var members2 = (database, id) => database.all(MEMBERS_SQL, id);
 var workspace = (database, id) => database.get("SELECT id, name, share_categories FROM workspaces WHERE id = ?", id);
-var entry = (database, id, sent) => {
+var entry2 = (database, id, sent) => {
   const row = workspace(database, id);
   return { row: row && versionRow(row, members2(database, id)), version: workspaceVersion, sent };
 };
@@ -8120,7 +8222,7 @@ var stored = (database, id) => [
   { table: "workspaces", rows: database.all("SELECT * FROM workspaces WHERE id = ?", id) },
   { table: "workspace_members", rows: database.all("SELECT * FROM workspace_members WHERE workspace_id = ? ORDER BY project_path", id) }
 ];
-var bumpEpochs = (database, projects, now) => {
+var bumpEpochs2 = (database, projects, now) => {
   for (const project of new Set(projects)) {
     if (!project)
       continue;
@@ -8145,7 +8247,7 @@ var trimmed = (name) => {
 };
 var create = {
   body: strictObject({ name: string2() }),
-  tables: TABLES,
+  tables: TABLES2,
   entries: () => [],
   touches: () => ({ projects: [] }),
   text: (_database, { name }) => [{ stored: null, next: name, limit: Infinity }],
@@ -8160,15 +8262,15 @@ var create = {
 var chosen = { id: int(), version: string2() };
 var remove2 = {
   body: strictObject(chosen),
-  tables: TABLES,
-  entries: (database, { id, version }) => [entry(database, id, version)],
+  tables: TABLES2,
+  entries: (database, { id, version }) => [entry2(database, id, version)],
   touches: (database, { id }) => ({ projects: paths(members2(database, id)) }),
   text: () => [],
   recovery: (database, { id }) => stored(database, id),
   apply: (database, { id }, { now }) => {
     const old = paths(members2(database, id));
     database.run("DELETE FROM workspaces WHERE id = ?", id);
-    bumpEpochs(database, old, now);
+    bumpEpochs2(database, old, now);
   }
 };
 var category = _enum(SHARE_CATEGORIES);
@@ -8235,9 +8337,9 @@ var plan = (database, input, projects) => {
 };
 var save = {
   body: saveBody,
-  tables: TABLES,
+  tables: TABLES2,
   prepare: async (input, context) => input.add?.length ? readProjectList(context.paths) : null,
-  entries: (database, { id, version }) => [entry(database, id, version)],
+  entries: (database, { id, version }) => [entry2(database, id, version)],
   touches: (database, { id, add = [] }) => ({ projects: [...paths(members2(database, id)), ...add.map(({ identity }) => identity)] }),
   text: (database, input, { prepared }) => {
     const { current, added, renamed, name } = plan(database, input, prepared);
@@ -8275,7 +8377,7 @@ var save = {
       database.run("UPDATE workspaces SET share_categories = ? WHERE id = ?", JSON.stringify(categories), id);
     touch(database, id, now);
     if (removed.size || added.size || renamed.length || shared)
-      bumpEpochs(database, [...paths(old), ...added.keys()], now);
+      bumpEpochs2(database, [...paths(old), ...added.keys()], now);
   }
 };
 var side = strictObject(chosen);
@@ -8306,9 +8408,9 @@ var movePlan = (database, input, projects) => {
 };
 var move = {
   body: moveBody,
-  tables: TABLES,
+  tables: TABLES2,
   prepare: async (_input, context) => readProjectList(context.paths),
-  entries: (database, { to, from }) => [to, ...from ? [from] : []].map(({ id, version }) => entry(database, id, version)),
+  entries: (database, { to, from }) => [to, ...from ? [from] : []].map(({ id, version }) => entry2(database, id, version)),
   touches: (database, { identity, to, from }) => ({
     projects: [...[to, ...from ? [from] : []].flatMap(({ id }) => paths(members2(database, id))), identity]
   }),
@@ -8325,7 +8427,7 @@ var move = {
     }
     insertMember(database, input.to.id, added, now);
     touch(database, input.to.id, now);
-    bumpEpochs(database, epochs, now);
+    bumpEpochs2(database, epochs, now);
   }
 };
 var workspaceWrites = {
@@ -8338,6 +8440,7 @@ var workspaceWrites = {
 // service/dashboard-writes.ts
 var dashboardWrites = {
   ...directiveWrites,
+  ...memoryWrites,
   ...noteWrites,
   ...workspaceWrites
 };

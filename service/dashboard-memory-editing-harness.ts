@@ -1,0 +1,85 @@
+// The Memories tab on the fake DOM with editing, for the tests of its writes.
+import { projectsView } from '../dashboard/controller-projects.js';
+import { card as project, sessions } from './dashboard-session-harness.js';
+import { envelope, openView, settle, type Ask } from './dashboard-view-harness.js';
+import type { FakeElement } from './fake-dom.js';
+
+export { envelope, settle };
+
+export const memory = (id: number, over: object = {}) => ({
+  id, project: 'git:abc1234', category: 'CONSTRAINTS', content: `Fact ${id}`, status: 'active', sourceType: 'historian',
+  seenCount: 3, retrievalCount: 1, firstSeenAt: null, createdAt: null, updatedAt: null, lastSeenAt: null,
+  mergedFrom: [], importance: 85, scope: 'project', shareable: false, hasEmbedding: true, sourceName: null,
+  version: `v${id}`, textHidden: false, ...over,
+});
+export type FakeMemory = ReturnType<typeof memory>;
+
+/** What the service holds. A test changes it to say what a write did. */
+export const openEditing = async ({ editing = true, memories = [memory(3, { category: 'NAMING' }), memory(2), memory(1, { status: 'permanent' })] } = {}) => {
+  const stored = { editing, memories: memories as FakeMemory[] };
+  const listed = (query: Record<string, string>) => stored.memories.filter((found) => (!query.category || found.category === query.category)
+    && (query.status !== 'live' || found.status !== 'archived'));
+  const view = await openView(projectsView, ({ path, query }: Ask) => {
+    if (path === '/dashboard/projects') return { ...envelope, cards: [project], truncated: false };
+    if (path === '/dashboard/sessions') return sessions;
+    if (path === '/dashboard/editing') return { ...envelope, editing: stored.editing, copies: 0 };
+    if (path === '/dashboard/memories/mural') return { ...envelope, mural: null };
+    if (path === '/dashboard/memories/stats') {
+      const categories = [...new Set(listed({ ...query, category: '' }).map((found) => found.category))]
+        .map((category) => ({ category, count: listed({ ...query, category }).length }));
+      return { ...envelope, stats: { total: 0, active: 0, permanent: 0, archived: 0, withEmbeddings: 0, categories } };
+    }
+    if (path === '/dashboard/memories') return { ...envelope, memories: listed(query), offset: 0, hasMore: false, truncated: false };
+    return null;
+  });
+  await view.click('project:git:abc1234');
+  await view.click('project-tab:memories');
+  view.asked();
+
+  const body = () => (globalThis.document as unknown as { body: FakeElement }).body;
+  const dialog = () => body().find((element) => element.className === 'mc-dialog');
+  /** The writes sent since the last call, as name and body. */
+  const sent = () => view.posted.splice(0).map(({ path, body: text }) => [path.replace('/dashboard/write/', ''), JSON.parse(text)]);
+  const press = async (key: string) => {
+    const element = dialog()?.find((found) => found.getAttribute('data-focus') === key);
+    if (!element) throw new Error(`No control ${key} in a dialog`);
+    element.emit('click');
+    await settle();
+  };
+  return {
+    ...view,
+    stored,
+    sent,
+    dialog,
+    /** The title and lines of the open dialog. */
+    asks: () => dialog()?.findAll((element) => element.tagName === 'h2' || element.tagName === 'p').map((element) => element.textContent),
+    confirm: () => press('confirm-yes'),
+    cancel: () => press('confirm-no'),
+    pick: async (key: string, value: string) => {
+      const element = view.byFocus(key);
+      if (!element) throw new Error(`No control ${key} on screen`);
+      element.value = value;
+      element.emit('change');
+      await settle();
+    },
+    check: async (key: string, checked = true) => {
+      const element = view.byFocus(key);
+      if (!element) throw new Error(`No control ${key} on screen`);
+      (element as unknown as { checked: boolean }).checked = checked;
+      element.emit('change');
+      await settle();
+    },
+    type: async (key: string, value: string) => {
+      const element = view.byFocus(key);
+      if (!element) throw new Error(`No control ${key} on screen`);
+      element.value = value;
+      element.emit('input');
+      await settle();
+    },
+    /** The texts of the messages about writes. */
+    messages: () => view.byClass('mcp-write-message').map((element) => element.textContent),
+    /** The paths read since the last call. */
+    reread: () => [...new Set(view.asked().map((ask) => ask.path))].filter((path) => path.startsWith('/dashboard/memories')).sort(),
+  };
+};
+export type Opened = Awaited<ReturnType<typeof openEditing>>;

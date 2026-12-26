@@ -1,0 +1,219 @@
+// The writes of memories against the rows that dashboard v0.21.7 makes (src-tauri/src/db.rs,
+// update_memory_status and bulk_update_memory_status), with the differences that the protection adds.
+import assert from 'node:assert/strict';
+import { after, afterEach, describe, test } from 'node:test';
+import { removeRoots } from './dashboard-fixtures.js';
+import { closeServices } from './dashboard-write-fixtures.js';
+import {
+  createMemoryStore, DAY, PROJECT, RAW_IDENTITY, RAW_PATH, startMemoryService, type MemoryStore,
+} from './dashboard-memory-write-fixtures.js';
+
+after(async () => { await removeRoots(); });
+afterEach(async () => { await closeServices(); });
+
+const done = { status: 200, body: { done: true } };
+
+/** The write is refused with this status and code, and neither the store nor the data folder changes a byte. */
+const refused = async (store: MemoryStore, status: number, code: string, run: () => Promise<{ status: number; body: object }>): Promise<void> => {
+  const { snapshot } = await import('./dashboard-write-fixtures.js');
+  const before = { store: await store.bytes(), data: await snapshot(store.data) };
+  assert.deepEqual(await run(), { status, body: { error: code } });
+  assert.deepEqual({ store: await store.bytes(), data: await snapshot(store.data) }, before);
+};
+
+describe('the memories that the page reads for editing', () => {
+  test('each has a version, which no read changes and every shown field does, and says when a part is hidden', async () => {
+    const store = await createMemoryStore();
+    const plain = store.memory();
+    const secret = store.memory({ content: 'token: ghp_abcdefghijklmnopqrstuvwxyz0123456789' });
+    const service = await startMemoryService(store);
+    const first = await service.listed();
+    assert.match(first.get(plain)!.version, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(first.get(plain)!.textHidden, false);
+    assert.equal(first.get(secret)!.textHidden, true);
+    store.change((database) => database.exec('UPDATE memories SET retrieval_count = 9, updated_at = 99999'));
+    assert.equal((await service.listed()).get(plain)!.version, first.get(plain)!.version);
+    for (const set of ["content = 'other'", "category = 'NAMING'", "status = 'archived'", 'expires_at = 5', "project_path = 'git:other'"]) {
+      const before = (await service.listed()).get(plain)!.version;
+      store.change((database) => database.exec(`UPDATE memories SET ${set} WHERE id = ${plain}`));
+      assert.notEqual((await service.listed()).get(plain)!.version, before, set);
+    }
+  });
+});
+
+describe('the status of memories', () => {
+  const setStatus = async (service: Awaited<ReturnType<typeof startMemoryService>>, status: string, ...ids: number[]) =>
+    service.write('memory-status', { status, entries: await service.seen(...ids) });
+  const state = (store: MemoryStore, id: number) => {
+    const row = store.row(id)!;
+    return [row.status, row.expires_at, Number(row.updated_at) > 1_000_000];
+  };
+
+  test('permanent removes every expiry date and rebuilds the block of the project', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ expires_at: Date.now() + DAY });
+    const service = await startMemoryService(store);
+    const before = store.row(id)!;
+    assert.deepEqual(await setStatus(service, 'permanent', id), done);
+    assert.deepEqual(state(store, id), ['permanent', null, true]);
+    assert.deepEqual(store.epochs(), { [PROJECT]: 1 });
+    assert.deepEqual(store.log(), []);
+    // Nothing else of the memory changes.
+    const after = store.row(id)!;
+    assert.deepEqual({ ...after, status: 0, expires_at: 0, updated_at: 0 }, { ...before, status: 0, expires_at: 0, updated_at: 0 });
+    assert.equal(store.rows('memory_embeddings').length, 1);
+    assert.equal(store.rows('memory_verifications').length, 1);
+  });
+
+  test('active removes a date that has passed and keeps one that has not', async () => {
+    const store = await createMemoryStore();
+    const later = Date.now() + DAY;
+    const passed = store.memory({ status: 'archived', expires_at: 5 });
+    const coming = store.memory({ status: 'archived', expires_at: later });
+    const service = await startMemoryService(store);
+    assert.deepEqual(await setStatus(service, 'active', passed), done);
+    assert.deepEqual(await setStatus(service, 'active', coming), done);
+    assert.deepEqual(state(store, passed), ['active', null, true]);
+    assert.deepEqual(state(store, coming), ['active', later, true]);
+    assert.deepEqual(store.epochs(), { [PROJECT]: 2 });
+  });
+
+  test('the epoch changes only on a real change', async () => {
+    const store = await createMemoryStore();
+    const same = store.memory();
+    const expired = store.memory({ expires_at: 5 });
+    const service = await startMemoryService(store);
+    assert.deepEqual(await setStatus(service, 'active', same), done);
+    assert.deepEqual(store.epochs(), {}, 'active to active');
+    assert.deepEqual(await setStatus(service, 'active', expired), done);
+    assert.deepEqual(store.epochs(), { [PROJECT]: 1 }, 'an expired memory comes back');
+    assert.equal(store.row(expired)!.expires_at, null);
+  });
+
+  test('archived keeps the date, writes one log entry, and writes none for an archived memory', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ expires_at: 5, category: 'NAMING' });
+    const service = await startMemoryService(store);
+    assert.deepEqual(await setStatus(service, 'archived', id), done);
+    assert.deepEqual(state(store, id), ['archived', 5, true]);
+    assert.deepEqual(store.log(), [[PROJECT, 'archive', id, null, 'NAMING', null]]);
+    assert.deepEqual(await setStatus(service, 'archived', id), done);
+    assert.equal(store.log().length, 1);
+    assert.deepEqual(store.epochs(), {});
+  });
+
+  test('rebuilds the block of every project of the workspace', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory({ status: 'archived' });
+    store.workspace([PROJECT, 'git:def5678']);
+    const service = await startMemoryService(store);
+    assert.deepEqual(await setStatus(service, 'active', id), done);
+    assert.deepEqual(store.epochs(), { [PROJECT]: 1, 'git:def5678': 1 });
+  });
+
+  test('keeps the stored path on the row and uses the identity for the log and the epoch', async () => {
+    const store = await createMemoryStore();
+    const archive = store.memory({ project_path: RAW_PATH });
+    const pin = store.memory({ project_path: RAW_PATH });
+    const service = await startMemoryService(store);
+    assert.deepEqual(await setStatus(service, 'archived', archive), done);
+    assert.deepEqual(await setStatus(service, 'permanent', pin), done);
+    assert.equal(store.row(pin)!.project_path, RAW_PATH);
+    assert.deepEqual(store.log().map((entry) => entry[0]), [RAW_IDENTITY]);
+    assert.deepEqual(store.epochs(), { [RAW_IDENTITY]: 1 });
+  });
+
+  test('of several memories follows the same rules for each, in one transaction', async () => {
+    const store = await createMemoryStore();
+    const active = store.memory();
+    const pinned = store.memory({ status: 'permanent', project_path: 'git:def5678' });
+    const gone = store.memory({ status: 'archived', expires_at: 5 });
+    const untouched = store.memory();
+    const service = await startMemoryService(store);
+    const before = store.row(untouched);
+    assert.deepEqual(await setStatus(service, 'archived', gone, pinned, active), done);
+    assert.deepEqual(store.log().map((entry) => [entry[0], entry[2]]), [['git:def5678', pinned], [PROJECT, active]]);
+    assert.deepEqual(store.epochs(), {});
+    assert.deepEqual(await setStatus(service, 'active', active, pinned, gone), done);
+    assert.deepEqual([active, pinned, gone].map((id) => [store.row(id)!.status, store.row(id)!.expires_at]),
+      [['active', null], ['active', null], ['active', null]]);
+    // Once for each project, however many of its memories changed.
+    assert.deepEqual(store.epochs(), { [PROJECT]: 1, 'git:def5678': 1 });
+    assert.deepEqual(store.row(untouched), before);
+  });
+
+  test('keeps a recovery copy of the rows that lose an expiry date, and of no others', async () => {
+    const store = await createMemoryStore();
+    const later = Date.now() + DAY;
+    const dated = store.memory({ expires_at: later });
+    const open = store.memory();
+    const service = await startMemoryService(store);
+    assert.deepEqual(await setStatus(service, 'archived', dated, open), done);
+    assert.deepEqual(await store.copies(), []);
+    const before = store.row(dated)!;
+    assert.deepEqual(await setStatus(service, 'permanent', dated, open), done);
+    assert.deepEqual((await store.copies()).map(({ action, kept }) => [action, kept]), [['memory-status', [{ table: 'memories', rows: [before] }]]]);
+  });
+
+  test('refuses a memory that changed after the read, and then changes none of the others', async () => {
+    const store = await createMemoryStore();
+    const first = store.memory();
+    const second = store.memory();
+    const service = await startMemoryService(store);
+    const entries = await service.seen(first, second);
+    store.change((database) => database.exec(`UPDATE memories SET content = 'by an agent' WHERE id = ${second}`));
+    await refused(store, 409, 'changed', () => service.write('memory-status', { status: 'archived', entries }));
+    await refused(store, 409, 'changed', () => service.write('memory-status', { status: 'archived', entries: [{ ...entries[0]!, id: 999 }] }));
+  });
+
+  test('refuses the second of two clicks', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store);
+    const body = { status: 'permanent', entries: await service.seen(id) };
+    assert.deepEqual(await service.write('memory-status', body), done);
+    await refused(store, 409, 'changed', () => service.write('memory-status', body));
+  });
+
+  test('refuses a project that Magic Context manages, also as a member of the workspace', async () => {
+    const store = await createMemoryStore();
+    const own = store.memory({ project_path: 'git:managed1' });
+    const member = store.memory();
+    store.manage('git:managed1');
+    store.manage('git:def5678');
+    store.workspace([PROJECT, 'git:def5678']);
+    const service = await startMemoryService(store);
+    const ownBody = { status: 'archived', entries: await service.seen(own) };
+    const memberBody = { status: 'permanent', entries: await service.seen(member) };
+    await refused(store, 409, 'managed-project', () => service.write('memory-status', ownBody));
+    await refused(store, 409, 'managed-project', () => service.write('memory-status', memberBody));
+  });
+
+  test('takes 200 memories and no more, each once, with a status of the dashboard', async () => {
+    const store = await createMemoryStore();
+    const ids = Array.from({ length: 201 }, () => store.memory());
+    const service = await startMemoryService(store);
+    // The page of the list holds the 200 newest.
+    const all = await service.seen(...ids.slice(1));
+    assert.equal(all.length, 200);
+    const entry = all[0]!;
+    for (const body of [
+      { status: 'archived', entries: [] },
+      { status: 'archived', entries: [...all, { id: ids[0], version: entry.version }] },
+      { status: 'archived', entries: [entry, entry] },
+      { status: 'deleted', entries: [entry] },
+      { status: 'archived', entries: [entry], extra: 1 },
+    ]) await refused(store, 400, 'invalid-request', () => service.write('memory-status', body));
+    assert.deepEqual(await service.write('memory-status', { status: 'archived', entries: all }), done);
+    assert.equal(store.rows('memories').filter((row) => row.status === 'archived').length, 200);
+    assert.equal(store.log().length, 200);
+  });
+
+  test('changes nothing while editing is off', async () => {
+    const store = await createMemoryStore();
+    const id = store.memory();
+    const service = await startMemoryService(store, { readSettings: async () => ({ 'allow-editing': 'false' }) });
+    const entries = await service.seen(id);
+    await refused(store, 403, 'editing-off', () => service.write('memory-status', { status: 'archived', entries }));
+  });
+});

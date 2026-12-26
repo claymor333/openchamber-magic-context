@@ -4,6 +4,7 @@ import type { MemoryRecord } from '../dashboard-records-shared.js';
 import type { Locale } from '../command-view.js';
 import { copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
+import type { PanelEditing } from './memory-editing.js';
 
 /** The names that the dashboard gives these categories on the panel. Others are written as stored. */
 const CATEGORY_NAMES = {
@@ -11,13 +12,15 @@ const CATEGORY_NAMES = {
   CONFIG_VALUES: 'categoryConfigValues', NAMING: 'categoryNaming',
 } as const;
 
-const table = (rows: Array<[string, string]>): HTMLElement => {
+const table = (rows: Array<[string, string | HTMLElement]>): HTMLElement => {
   const body = node('tbody');
-  body.append(...rows.map(([name, value]) => append(node('tr'), node('td', '', name), node('td', '', value))));
+  body.append(...rows.map(([name, value]) => append(node('tr'), node('td', '', name),
+    typeof value === 'string' ? node('td', '', value) : append(node('td'), value))));
   return append(node('table', 'kv-table'), body);
 };
 
-export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () => void): HTMLElement => {
+/** `edit` has the controls while editing is allowed, and `message` why the last write was not made. */
+export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () => void, edit?: PanelEditing, message?: HTMLElement | null): HTMLElement => {
   const t = copy[locale];
   const number = new Intl.NumberFormat(locale);
   const at = (value: string | null): string => value ? new Date(value).toLocaleString(locale) : '—';
@@ -39,7 +42,7 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
     append(node('div', 'mcp-panel-head'), node('h2', 'mcp-panel-title', title), button('btn sm', t.memoryClose, 'memory-close', onClose)),
     table([
       [t.memoryCategory, Object.hasOwn(CATEGORY_NAMES, memory.category) ? t[CATEGORY_NAMES[memory.category as keyof typeof CATEGORY_NAMES]] : memory.category],
-      [t.memoryStatus, memory.status],
+      [t.memoryStatus, edit?.status ?? memory.status],
       [t.memorySource, memory.sourceType ?? '—'],
       [t.memoryImportanceField, memory.importance === null ? '—' : `${memory.importance} ${t.memoryScored}`],
       [t.memoryScope, memory.scope === null ? '—' : `${memory.scope}${sharing}`],
@@ -62,7 +65,8 @@ export const memoryPanel = (memory: MemoryRecord, locale: Locale, onClose: () =>
     ...memory.mergedFrom.length ? [
       node('div', 'category-header', t.memoryMergeHistory),
       node('div', '', fill(t.memoryMergedFrom, { ids: memory.mergedFrom.map((id) => `#${id}`).join(', ') })),
-    ] : []);
+    ] : [],
+    ...edit?.actions.length || message ? [append(node('div', 'mcp-panel-actions'), message ?? null, ...edit?.actions ?? [])] : []);
   overlay.append(backdrop, panel);
   return overlay;
 };

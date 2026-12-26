@@ -11,6 +11,10 @@ import { representative } from './dashboard-projects.js';
 import { readSessions, type SessionRow } from './dashboard-sessions.js';
 import { finiteNumber, loadSqlite, stringValue, tableColumns, timestamp } from './diagnostics.js';
 import { redactSecretText } from './redaction.js';
+import { entryVersion } from './write-version.js';
+
+/** The stored fields that the page shows and that a write of a memory changes. */
+export const memoryVersion = entryVersion('memory', ['id', 'project_path', 'category', 'content', 'status', 'expires_at']);
 
 const PAGE_SIZE = 200;
 const MAX_PROJECTS = 500;
@@ -257,7 +261,8 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
     condition.values.push(query.category);
   }
   const embeddings = hasColumns(tableColumns(database, 'memory_embeddings'), 'memory_id');
-  const fields = [...REQUIRED, ...OPTIONAL.map((column) => columns.has(column) ? column : `NULL AS ${column}`),
+  // `expires_at` is not shown, but a write changes it, so the version covers it.
+  const fields = [...REQUIRED, ...[...OPTIONAL, 'expires_at'].map((column) => columns.has(column) ? column : `NULL AS ${column}`),
     `${embeddings ? 'EXISTS (SELECT 1 FROM memory_embeddings e WHERE e.memory_id = memories.id)' : 'NULL'} AS has_embedding`].join(', ');
   const offset = query.offset ?? 0;
   const search = query.search?.trim() ?? '';
@@ -306,6 +311,8 @@ const memoryPage = async (database: DatabaseSync, query: MemoryQuery): Promise<M
       shareable: shareable === null ? null : shareable !== 0,
       hasEmbedding: embedded === null ? null : embedded !== 0,
       sourceName: members.get(project) ?? null,
+      version: memoryVersion.of(row),
+      textHidden: redactSecretText(stringValue(row.content) ?? '') !== (stringValue(row.content) ?? ''),
     };
   }).filter(budget.fits);
   return { memories, hasMore, truncated: budget.truncated, complete: embeddings && OPTIONAL.every((column) => columns.has(column)) };

@@ -193,7 +193,7 @@ describe('dashboard memories', () => {
     view.asked();
     await Promise.all(view.view.resources().map((resource) => resource.reload()));
     await settle();
-    assert.deepEqual(reads(view).sort(), [' category=NAMING status=any offset=0', '/stats status=any']);
+    assert.deepEqual(reads(view).sort(), [' category=NAMING status=any offset=0', '/dashboard/editing ', '/stats status=any']);
     await view.click('project-tab:sessions');
     view.asked();
     await view.click('project-tab:memories');
@@ -220,7 +220,7 @@ describe('dashboard memories', () => {
     await view.click('project-tab:sessions');
     view.asked();
     await view.click('project-tab:memories');
-    assert.deepEqual(reads(view), ['/stats status=live'], 'closed categories stay closed, and are not read');
+    assert.deepEqual(reads(view), ['/stats status=live', '/dashboard/editing '], 'closed categories stay closed, and are not read');
     await view.click('memory-category:NAMING');
     assert.deepEqual(reads(view), [' category=NAMING status=live offset=0']);
     assert.deepEqual(ids(view), ['#3']);
@@ -427,8 +427,8 @@ describe('dashboard memories', () => {
     const classes = (selector: string) => selector.match(/\.[a-z][\w-]*/g) ?? [];
     const shared = new Set(selectors(sessionStyles).flatMap(classes));
     shared.delete('.mcp');
-    // Inside the panel, or on a heading that is a button: neither is in the Sessions tab.
-    const own = /^\.mcp (\.slide-panel |button\.category-header\.clickable|\.category-header\.clickable)/;
+    // Inside the tab's own box or the panel, or on a heading that is a button: none is in the Sessions tab.
+    const own = /^\.mcp (\.mcp-memories |\.slide-panel |button\.category-header\.clickable|\.category-header\.clickable)/;
     assert.deepEqual(selectors(memoryStyles).filter((selector) => !own.test(selector) && classes(selector).some((name) => shared.has(name))), []);
   });
 

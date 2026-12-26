@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, mock, test } from 'node:test';
+import { supportedLocales } from '../command-view.js';
+import { copy } from '../dashboard/copy.js';
+import { envelope, memory, openEditing, settle, type Opened } from './dashboard-memory-editing-harness.js';
+
+afterEach(() => mock.timers.reset());
+
+const reads = ['/dashboard/memories', '/dashboard/memories/mural', '/dashboard/memories/stats'];
+const refusal = (code: string, status = 409) => ({ status, body: JSON.stringify({ error: code }) });
+const open = async (view: Opened, id = 2) => view.click(`memory:${id}`);
+/** The control takes a second click. */
+const twice = async (view: Opened, key: string) => {
+  await view.click(key);
+  assert.equal(view.byFocus(key)!.textContent, 'Click again to confirm');
+  assert.deepEqual(view.posted, [], 'the first click changes nothing');
+  await view.click(key);
+};
+
+describe('the status of one memory', () => {
+  test('has no control while editing is off', async () => {
+    const view = await openEditing({ editing: false });
+    await open(view);
+    assert.deepEqual(view.byTag('select').map((select) => select.getAttribute('data-focus')), ['memory-status', 'memory-category']);
+    for (const key of ['memory-pick-status', 'memory-archive', 'memory-select:2', 'memory-select-category:CONSTRAINTS']) {
+      assert.equal(view.byFocus(key), undefined, key);
+    }
+    assert.deepEqual(view.byTag('input').filter((input) => input.getAttribute('type') === 'checkbox'), []);
+  });
+
+  test('is picked, then applied with a second click, and says what follows', async () => {
+    const view = await openEditing();
+    await open(view);
+    const select = view.byFocus('memory-pick-status')!;
+    assert.equal(select.value, 'active');
+    assert.deepEqual(select.children.map((option) => option.textContent), ['active', 'permanent', 'archived']);
+    assert.equal(view.byFocus('memory-apply-status'), undefined);
+    await view.pick('memory-pick-status', 'permanent');
+    assert.match(view.text(), /Permanent removes the expiry date, which cannot be restored here\. You can change the status back\./);
+    assert.match(view.text(), /rebuild their memory block on the next turn \(one prompt cache miss\)/);
+    await view.pick('memory-pick-status', 'archived');
+    assert.match(view.text(), /You can restore it later\. Running sessions get a small update on their next turn\./);
+    await view.pick('memory-pick-status', 'active');
+    assert.equal(view.byFocus('memory-apply-status'), undefined, 'the status that it has');
+    await view.pick('memory-pick-status', 'permanent');
+    view.stored.memories = view.stored.memories.map((found) => found.id === 2 ? { ...found, status: 'permanent', version: 'w2' } : found);
+    await twice(view, 'memory-apply-status');
+    assert.deepEqual(view.sent(), [['memory-status', { status: 'permanent', entries: [{ id: 2, version: 'v2' }] }]]);
+    // As in the dashboard, the panel closes and the page reads again.
+    assert.deepEqual(view.byClass('slide-panel'), []);
+    assert.deepEqual(view.reread(), reads);
+    assert.deepEqual(view.messages(), []);
+  });
+
+  test('can be set to archived from the foot of the panel, unless it is', async () => {
+    const view = await openEditing();
+    await open(view);
+    assert.match(view.text(), /Archive can be undone by restoring the memory\./);
+    await twice(view, 'memory-archive');
+    assert.deepEqual(view.sent(), [['memory-status', { status: 'archived', entries: [{ id: 2, version: 'v2' }] }]]);
+    const gone = await openEditing({ memories: [memory(2, { status: 'archived' })] });
+    await gone.pick('memory-status', 'any');
+    await open(gone);
+    assert.equal(gone.byFocus('memory-archive'), undefined);
+  });
+
+  test('says why a change was refused or that the result is unknown, and reads again', async () => {
+    const answers = [
+      [refusal('changed'), /The entry changed after it was read\. Nothing was changed\./],
+      [refusal('busy', 503), /The database is busy\. Nothing was changed\./],
+      [refusal('managed-project'), /Magic Context manages this project itself\./],
+      [{ status: 502, body: '' }, /No answer came, so the result is unknown\./],
+    ] as const;
+    for (const [reply, message] of answers) {
+      const view = await openEditing();
+      await open(view);
+      view.writing.reply = reply;
+      await view.pick('memory-pick-status', 'permanent');
+      await twice(view, 'memory-apply-status');
+      assert.match(view.messages().join(), message);
+      assert.equal(view.byFocus('memory-pick-status')!.value, 'permanent', 'the pick stays');
+      assert.deepEqual(view.reread(), reads);
+    }
+  });
+
+  test('sends one write however often it is clicked', async () => {
+    const view = await openEditing();
+    await open(view);
+    let answer: (reply: object) => void = () => undefined;
+    view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+    await twice(view, 'memory-archive');
+    await view.click('memory-archive');
+    await view.click('memory-archive');
+    assert.equal(view.sent().length, 1);
+    answer({ status: 200, body: '{"done":true}' });
+    await settle();
+  });
+
+  test('reads no memory again when the user left the tab before the answer', async () => {
+    const view = await openEditing();
+    await open(view);
+    let answer: (reply: object) => void = () => undefined;
+    view.writing.reply = new Promise((resolve) => { answer = resolve; }) as never;
+    await twice(view, 'memory-archive');
+    await view.click('project-tab:sessions');
+    view.asked();
+    answer({ status: 200, body: '{"done":true}' });
+    await settle();
+    assert.deepEqual(view.reread(), []);
+  });
+});
+
+describe('the status of selected memories', () => {
+  const pickTwo = async (view: Opened) => {
+    await view.check('memory-select:2');
+    await view.check('memory-select:1');
+  };
+  const bar = (view: Opened) => view.byClass('bulk-action-bar')[0];
+
+  test('shows the bar of the dashboard only with a selection, without its delete', async () => {
+    const view = await openEditing();
+    assert.equal(bar(view), undefined);
+    await view.check('memory-select:2');
+    assert.match(view.text(), /1 selected Select all 3 visible/);
+    assert.deepEqual(bar(view)!.findAll((element) => element.tagName === 'button').map((element) => element.textContent),
+      ['Select all 3 visible', 'Archive', 'Restore', 'Make permanent', 'Clear']);
+    assert.equal(view.byClass('slide-panel').length, 0, 'a checkbox does not open the memory');
+    await view.click('memory-select-visible');
+    assert.match(view.text(), /3 selected/);
+    await view.click('memory-bulk-clear');
+    assert.equal(bar(view), undefined);
+    await view.check('memory-select-category:CONSTRAINTS');
+    assert.match(view.text(), /2 selected/);
+  });
+
+  test('asks with the number, the undo, and the effect, and sends nothing on Cancel', async () => {
+    const view = await openEditing();
+    await pickTwo(view);
+    await view.click('memory-bulk-archive');
+    assert.deepEqual(view.asks(), ['Archive selected memories: 2',
+      'Archived memories are hidden from injection and can be restored later.',
+      'Running sessions get a small update on their next turn.']);
+    await view.cancel();
+    assert.deepEqual(view.sent(), []);
+    assert.match(view.text(), /2 selected/);
+
+    await view.click('memory-bulk-restore');
+    assert.deepEqual(view.asks(), ['Restore selected memories: 2',
+      'They become active. You can change the status back, but an expiry date that has passed is removed and cannot be restored here.',
+      'Permanent memories in this selection that become active and can expire again: 1.',
+      'Running sessions of this project and its workspace rebuild their memory block on the next turn (one prompt cache miss).']);
+    await view.cancel();
+
+    await view.click('memory-bulk-permanent');
+    assert.deepEqual(view.asks(), ['Make selected memories permanent: 2',
+      'Permanent memories never expire. Each expiry date is removed and cannot be restored here. You can change the status back.',
+      'Running sessions of this project and its workspace rebuild their memory block on the next turn (one prompt cache miss).']);
+    view.stored.memories = view.stored.memories.map((found) => found.id === 3 ? found : { ...found, status: 'permanent' });
+    await view.confirm();
+    assert.deepEqual(view.sent(), [['memory-status', { status: 'permanent', entries: [{ id: 2, version: 'v2' }, { id: 1, version: 'v1' }] }]]);
+    assert.equal(bar(view), undefined, 'the selection is done with');
+    assert.deepEqual(view.reread(), reads);
+  });
+
+  test('keeps the selection and says why when it is refused', async () => {
+    const view = await openEditing();
+    await pickTwo(view);
+    view.writing.reply = refusal('changed');
+    await view.click('memory-bulk-archive');
+    await view.confirm();
+    assert.match(view.messages().join(), /The entry changed after it was read\./);
+    assert.match(view.text(), /2 selected/);
+    assert.deepEqual(view.reread(), reads);
+  });
+
+  test('drops the selection when a filter changes, and a memory that left the list', async () => {
+    const view = await openEditing();
+    await pickTwo(view);
+    await view.pick('memory-status', 'any');
+    assert.equal(bar(view), undefined);
+    await pickTwo(view);
+    view.stored.memories = view.stored.memories.filter((found) => found.id !== 1);
+    // As the Refresh button does.
+    await Promise.all(view.view.resources().map((resource) => resource.reload()));
+    await settle();
+    assert.match(view.text(), /1 selected/);
+  });
+
+  test('takes 200 at once and says so for more', async () => {
+    const view = await openEditing({ memories: Array.from({ length: 201 }, (_, at) => memory(at + 1)) });
+    await view.check('memory-select-category:CONSTRAINTS');
+    assert.match(view.text(), /201 selected/);
+    assert.match(view.text(), /Select 200 memories at most\./);
+    for (const key of ['memory-bulk-archive', 'memory-bulk-restore', 'memory-bulk-permanent']) {
+      await view.click(key);
+      assert.equal(view.dialog(), undefined, key);
+    }
+  });
+
+  test('has its texts in every language', () => {
+    for (const locale of supportedLocales) {
+      for (const key of Object.keys(copy.en).filter((name) => name.startsWith('memory'))) {
+        assert.ok(copy[locale][key as keyof typeof copy.en], `${locale} ${key}`);
+      }
+    }
+    assert.ok(envelope);
+  });
+});

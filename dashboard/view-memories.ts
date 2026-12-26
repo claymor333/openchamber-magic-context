@@ -1,10 +1,11 @@
 // The category headers and memory cards of the Memories tab, as in the dashboard's MemoryBrowser.tsx.
-// Without its checkboxes and bulk actions, which change memories.
+// The checkboxes are there only while editing is allowed.
 import type { Memories, MemoryRecord } from '../dashboard-records-shared.js';
 import type { Locale } from '../command-view.js';
 import { age } from './age.js';
 import { copy } from './copy.js';
 import { append, button, fill, node } from './dom.js';
+import { checkbox, type Selecting } from './memory-editing.js';
 import type { Paged } from './paged.js';
 import { truncate } from './view-sessions.js';
 
@@ -23,7 +24,7 @@ const pill = (color: string, text: string, title = ''): HTMLElement => {
   return element;
 };
 
-const card = (memory: MemoryRecord, locale: Locale, onOpen: (memory: MemoryRecord) => void): HTMLElement => {
+const card = (memory: MemoryRecord, locale: Locale, onOpen: (memory: MemoryRecord) => void, selecting: Selecting | null): HTMLElement => {
   const t = copy[locale];
   const number = (value: number) => new Intl.NumberFormat(locale).format(value);
   const band = memory.importance === null ? null : memoryBand(memory.importance);
@@ -42,7 +43,13 @@ const card = (memory: MemoryRecord, locale: Locale, onOpen: (memory: MemoryRecor
     memory.retrievalCount === null ? null : node('span', '', fill(t.memoryRetrieved, { count: number(memory.retrievalCount) })),
     node('span', '', age(memory.updatedAt, locale)),
     embedded);
-  return append(button('card memory-card', '', `memory:${memory.id}`, () => onOpen(memory)), append(node('div', 'memory-card-body'), title, marks));
+  const body = append(node('div', 'memory-card-body'), title, marks);
+  const open = () => onOpen(memory);
+  if (!selecting) return append(button('card memory-card', '', `memory:${memory.id}`, open), body);
+  // A button cannot hold a checkbox, so here the card holds both.
+  return append(node('div', selecting.has(memory.id) ? 'card memory-card selected' : 'card memory-card'),
+    append(node('label', 'memory-card-checkbox'), checkbox([memory.id], selecting, fill(t.memorySelectOne, { id: memory.id }), `memory-select:${memory.id}`)),
+    append(button('mcp-memory-open', '', `memory:${memory.id}`, open), body));
 };
 
 export type CategoryBlock = {
@@ -53,6 +60,7 @@ export type CategoryBlock = {
   collapsed: boolean;
   onToggle: () => void;
   onOpen: (memory: MemoryRecord) => void;
+  selecting: Selecting | null;
 };
 
 /** "showing X of Y" and the button for the rest, while there is more of the category. */
@@ -69,7 +77,7 @@ const rest = (category: string, count: number, list: Paged<MemoryRecord, Memorie
     more);
 };
 
-export const renderCategory = ({ category, count, list, collapsed, onToggle, onOpen }: CategoryBlock, locale: Locale): HTMLElement[] => {
+export const renderCategory = ({ category, count, list, collapsed, onToggle, onOpen, selecting }: CategoryBlock, locale: Locale): HTMLElement[] => {
   const t = copy[locale];
   const head = button('category-header clickable', '', `memory-category:${category}`, onToggle);
   head.setAttribute('aria-expanded', String(!collapsed));
@@ -80,13 +88,17 @@ export const renderCategory = ({ category, count, list, collapsed, onToggle, onO
     node('span', 'category-count', `(${new Intl.NumberFormat(locale).format(count)})`),
     node('span', 'category-divider'),
     chevron);
-  if (collapsed) return [head];
+  // It stands for the loaded memories only.
+  const row = selecting ? append(node('div', 'mcp-category-row'),
+    checkbox(list?.data?.items.map((memory) => memory.id) ?? [], selecting, fill(t.memorySelectCategory, { category }), `memory-select-category:${category}`),
+    head) : head;
+  if (collapsed) return [row];
   if (list?.data) {
     const more = rest(category, count, list, locale);
     return [
-      head,
+      row,
       ...list.data.truncated ? [node('p', 'mcp-note', t.truncated)] : [],
-      ...list.data.items.map((memory) => card(memory, locale, onOpen)),
+      ...list.data.items.map((memory) => card(memory, locale, onOpen, selecting)),
       ...more ? [more] : [],
     ];
   }
@@ -94,7 +106,7 @@ export const renderCategory = ({ category, count, list, collapsed, onToggle, onO
     const retry = button('bulk-action-link', fill(list.loading ? t.memoryCategoryLoading : t.memoryCategoryRetry, { category }), `memory-retry:${category}`, () => void list.reload());
     // A disabled button would lose the focus. The list ignores a second request while one runs.
     retry.setAttribute('aria-disabled', String(list.loading));
-    return [head, retry];
+    return [row, retry];
   }
-  return [head, node('div', 'empty-state', fill(t.memoryCategoryLoading, { category }))];
+  return [row, node('div', 'empty-state', fill(t.memoryCategoryLoading, { category }))];
 };

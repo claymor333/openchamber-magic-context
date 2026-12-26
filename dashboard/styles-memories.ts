@@ -21,6 +21,26 @@ export const memoryStyles = `
 .mcp .memory-controls { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
 .mcp .mcp-dot { color: var(--text-muted); }
 .mcp :where(.mcp-memories) button.memory-card { cursor: pointer; }
+/* Editing: the selection, its bar, and the controls of the panel. */
+.mcp .mcp-memories .memory-card.selected { border-color: var(--accent); }
+.mcp .mcp-memories .memory-card-checkbox { flex: 0 0 auto; display: flex; justify-content: center; min-width: 18px; padding-top: 2px; cursor: pointer; }
+.mcp .mcp-memories .mcp-memory-open { flex: 1 1 auto; min-width: 0; padding: 0; border: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mcp .mcp-memories .tri-checkbox { width: 14px; height: 14px; margin: 0; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+.mcp .mcp-memories .mcp-category-row { display: flex; align-items: center; gap: 8px; }
+.mcp .mcp-memories .mcp-category-row > button.category-header { flex: 1; min-width: 0; }
+.mcp .mcp-memories .mcp-bulk:empty { display: none; }
+.mcp .mcp-memories .mcp-bulk { position: sticky; top: 0; z-index: 10; background: var(--bg-panel); }
+.mcp .mcp-memories .bulk-action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; margin-bottom: 8px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 12px; }
+.mcp .mcp-memories .bulk-action-left, .mcp .mcp-memories .bulk-action-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-secondary); }
+.mcp .mcp-memories .bulk-action-right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mcp .mcp-memories .bulk-action-bar .mcp-note { flex-basis: 100%; margin: 0; }
+.mcp .mcp-memories .mcp-bulk > .mcp-write-message { margin: 0 20px 8px; }
+.mcp .mcp-memories .btn[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.mcp .mcp-memories .mcp-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mcp .mcp-memories .mcp-edit-note { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--text-secondary); }
+.mcp .mcp-memories .mcp-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.mcp .mcp-memories .mcp-panel-actions > p { flex-basis: 100%; margin: 0; }
+@media (max-width: 600px) { .mcp .mcp-memories .bulk-action-bar { padding-left: 10px; padding-right: 10px; } }
 .mcp .slide-panel-overlay { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; }
 .mcp button.slide-panel-backdrop { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; }
 .mcp .slide-panel { position: relative; box-sizing: border-box; width: 420px; max-width: 90vw; background: var(--bg-panel); border-left: 1px solid var(--border); overflow-y: auto; padding: 20px; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35); font-size: 12px; }

@@ -119,6 +119,22 @@ The copies hold stored text as it is, so **they can contain a secret**, and conf
 
 While something is kept, the **Config** view says how many copies there are and offers **Delete recovery copies**. It asks first, then removes `recovery/` and `config-backups/`. It works while editing is off, and it changes no Magic Context data. It is `POST /dashboard/write/recovery-clear` with `{}`, which removes only those two folders. If something cannot be removed, the page says that not all copies are gone.
 
+## Memory writes
+
+The rules are those of dashboard v0.21.7. A memory is named by its number and the version that the page read, which covers its project, category, text, status, and expiry date.
+
+### Status
+
+The panel offers **active**, **permanent**, and **archived** with **Apply**, and **Archive** under the memory. Each asks for a second click. The list has checkboxes on the cards and category headings; a heading stands for the loaded memories of its category. While something is selected, a bar offers **Archive**, **Restore** (to active), and **Make permanent** for up to 200 memories at once, each with a dialog. The dashboard's bulk **Delete** is not there. A change of a filter clears the selection.
+
+- **Active** removes an expiry date that has passed and keeps one that has not. **Permanent** removes each expiry date. **Archived** keeps it.
+- A project's memory epoch, and that of each project in its workspace, goes up only when a memory becomes active or permanent and its status changed or it had expired. Running sessions then rebuild their memory block.
+- A memory that becomes archived gets an `archive` entry in the mutation log, once. Running sessions get it as a small update.
+- The rows that lose an expiry date are kept in a recovery copy.
+- Several memories change in one transaction: all of them or none.
+
+The row keeps its stored project path. The log and the epochs use the project's identity.
+
 ## For a new write
 
 1. In `service/dashboard-writes-<view>.ts`, make a `DataWrite` (see `service/dashboard-write.ts`):
@@ -144,7 +160,7 @@ The writes of the database are built in three lines, each in its own clone:
 |---|---|
 | Directives | `service/dashboard-writes-directives.ts`, `service/dashboard-directives.ts`, `dashboard-directives-shared.ts`, and in `dashboard/` the `*-directives.ts` files |
 | Notes | `service/dashboard-writes-notes.ts`, `service/dashboard-session-detail.ts`, and in `dashboard/` `session-facts-notes.ts`, `controller-session.ts`, `copy-sessions.ts`, `styles-sessions.ts` |
-| Memories | `service/dashboard-writes-memories.ts`, `service/dashboard-memories.ts`, and in `dashboard/` `controller-memories.ts`, `view-memories.ts`, `memory-detail.ts`, `copy-memories.ts`, `styles-memories.ts` |
+| Memories | `service/dashboard-writes-memories.ts`, `service/dashboard-memories.ts`, and in `dashboard/` `memory-editing.ts`, `controller-memories.ts`, `view-memories.ts`, `memory-detail.ts`, `copy-memories.ts`, `styles-memories.ts` |
 | Workspaces and project cards | `service/dashboard-writes-workspaces.ts`, `service/dashboard-workspaces.ts`, `service/dashboard-projects.ts`, `dashboard-projects-shared.ts`, and in `dashboard/` the `*-workspaces.ts` and `*-projects.ts` files |
 
 Shared by all of them:
