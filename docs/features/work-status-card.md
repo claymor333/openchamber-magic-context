@@ -71,7 +71,7 @@ The repository comes from the `/repository` route. The service finds the folder 
 
 - No shell, and the values of a repository are arguments, never part of a command line.
 - Git is found in the absolute entries of the `PATH` of the service and started by its full path, for each read, so a Git that you install or move is found without a restart. Empty and relative entries are left out, for Git and for the programs that Git starts. On Windows only `git.exe` counts.
-- No write to the repository, not even of the index (`--no-optional-locks`), and no network: every protocol is off, as is the fetch of missing objects.
+- No write to the repository, not even of the index (`--no-optional-locks`), and no network: every protocol is off, as is the fetch of missing objects. There is one exception: a filter of your own settings runs as it does for you, and Git LFS keeps a copy of a changed large file in `.git/lfs` (or in the folder that `lfs.storage` names) when Git reads that file.
 - Nothing that a repository configures can start a program: the file system monitor, hooks, external diff and textconv programs, pagers, prompts, and signature checks are off, submodules are not entered, and each filter in the repository's own configuration is switched off. Git LFS also starts the `lfs.extension.*` programs of the repository, so such a key there counts as a filter that cannot be switched off. A filter from your own settings, such as Git LFS, runs as it does for you. A filtered file of the repository's own filter can therefore show as changed. When a filter cannot be switched off, the changed files are not read.
 - Each command ends after 5 seconds and the whole read after about 8, with at most 4 MB of output.
 
