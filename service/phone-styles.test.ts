@@ -14,4 +14,8 @@ describe('phone layout', () => {
   test('gives Open details a height that a finger can press', async () => {
     assert.match(touch(await styles('status/index.html')), /^@media \(pointer: coarse\) \{ \.mc-open \{ min-height: 40px; padding: 0 12px; \} \}/);
   });
+
+  test('does not print the panel footer below 11px on a phone', async () => {
+    assert.match(touch(await styles('panel/index.html')), /^@media \(pointer: coarse\) \{ \.mc-footer \{ font-size: 11px; \} \}/);
+  });
 });
