@@ -275,6 +275,7 @@ const unpublished = async (git: Git, branch: string, upstreamGone: boolean): Pro
   };
   const resolves = async (ref: string): Promise<boolean> => !ref.startsWith('-') && !!(await line(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]));
   const parents = async (): Promise<string[]> => {
+    if (branch === 'HEAD') return [];
     const recorded = await line(['config', '--get', `branch.${branch}.gh-merge-base`]);
     const created = (await line(['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--']))
       .split('\n').reverse().map((subject) => /^branch: Created from (.+)$/.exec(subject.trim())?.[1]).find(Boolean) ?? '';
@@ -358,7 +359,8 @@ export const readRepository = async (folder: string, { command, commandTimeoutMs
   const gone = /\[gone\]$/.test(line);
   const unborn = /^## (No commits yet on|Initial commit on) /.test(line);
   const count = (word: 'ahead' | 'behind'): number => Number(new RegExp(`\\[[^\\]]*\\b${word} (\\d+)`).exec(line)?.[1] ?? 0);
-  if (!detached && !unborn) {
+  // A detached HEAD has no upstream, so its commits are counted against the main branch.
+  if (!unborn) {
     if (tracking && !gone) {
       result.ahead = count('ahead');
       result.behind = count('behind');

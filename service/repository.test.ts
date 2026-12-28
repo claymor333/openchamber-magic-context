@@ -105,11 +105,16 @@ describe('the repository of a session folder', () => {
     assert.deepEqual([result.project, result.branch, result.changes], ['invented', 'side', { files: 0, additions: 0, deletions: 0 }]);
   });
 
-  test('calls a detached HEAD "HEAD", as the host does, without ahead or behind', async () => {
+  test('calls a detached HEAD "HEAD" and counts its commits that no remote has, as the host does', async () => {
     const { folder } = await clone();
     git(folder, 'checkout', '-q', '--detach');
-    const result = await readRepository(folder);
-    assert.deepEqual([result.branch, result.ahead, result.behind, result.failed], ['HEAD', null, null, false]);
+    const at = await readRepository(folder);
+    assert.deepEqual([at.branch, at.ahead, at.behind, at.failed], ['HEAD', 0, 0, false]);
+    await commit(folder, 'mine.txt', 1);
+    await commit(folder, 'mine-too.txt', 1);
+    const past = createRepositoryReads({ directoryOf: () => folder });
+    const result = await past.read('ses_one');
+    assert.deepEqual([result.branch, result.ahead, result.behind, result.failed], ['HEAD', 2, 0, false]);
   });
 
   test('counts a branch without upstream against the branch that it was made from', async () => {
