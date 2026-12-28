@@ -55,15 +55,18 @@ export const readCheck = (interval: number, retry: () => void, redraw: () => voi
     /** A read that failed, or that left a shown value old. Only the first of a row asks for a retry. */
     failed(): void {
       failures += 1;
-      const time = left();
-      if (failures > 1 || time <= 0) {
+      if (failures > 1) {
         stop();
         due = true;
         return;
       }
       retryTimer = clock.setTimeout(retry, RETRY_DELAY_MS);
       clock.clearTimeout(deadline);
-      deadline = clock.setTimeout(() => { due = true; redraw(); }, time);
+      deadline = undefined;
+      const time = left();
+      // Values that are old already, or none at all, say so now. The retry runs all the same.
+      if (time <= 0) due = true;
+      else deadline = clock.setTimeout(() => { due = true; redraw(); }, time);
     },
     /** For another session or directory. */
     reset(): void {

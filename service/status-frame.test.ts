@@ -423,6 +423,34 @@ describe('old values in Work Status', () => {
     assert.ok(frame.text().includes(old), frame.text());
   });
 
+  test('reads once more 2 s after a first read that failed', async () => {
+    const frame = await openFrame(outcomes);
+    await frame.answer(0, 500, {});
+    await frame.advance(1_999);
+    assert.equal(frame.reads.length, 1);
+    await frame.advance(1);
+    assert.equal(frame.reads.length, 2);
+    await frame.answer(1, 200, good());
+    await frame.advance(60_000);
+    assert.equal(frame.reads.length, 2);
+    assert.ok(frame.text().includes('17.2%'), frame.text());
+  });
+
+  test('reads once more 2 s after the first read fails that follows a long time without drawing', async () => {
+    const frame = await openFrame(outcomes);
+    await frame.answer(0, 200, good());
+    frame.drawing.hide();
+    await frame.advance(60_000);
+    frame.drawing.show();
+    await frame.tick();
+    await frame.answer(1, 500, {});
+    assert.ok(frame.text().includes(old), frame.text());
+    await frame.advance(2_000);
+    assert.equal(frame.reads.length, 3);
+    await frame.answer(2, 200, good());
+    assert.ok(!frame.text().includes(old), frame.text());
+  });
+
   test('says it when a normal read does not answer', async () => {
     const frame = await openFrame(outcomes);
     await frame.answer(0, 200, good());

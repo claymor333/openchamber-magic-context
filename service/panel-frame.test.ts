@@ -490,6 +490,32 @@ describe('old values in the panel', () => {
     return { panel, source };
   };
 
+  test('reads once more 2 s after a first read that failed', async () => {
+    const { panel, source } = await open(500);
+    source.next = liveSnapshot();
+    await panel.advance(1_999);
+    assert.equal(panel.snapshots.length, 1);
+    await panel.advance(1);
+    assert.equal(panel.snapshots.length, 2);
+    assert.ok(card(panel).text.includes('17.2%'), card(panel).text);
+  });
+
+  test('reads once more 2 s after the first read fails that follows a long time without drawing', async () => {
+    const { panel, source } = await open(liveSnapshot());
+    panel.drawing.hide();
+    for (let second = 0; second < 60; second += 1) await panel.second();
+    assert.equal(panel.snapshots.length, 1);
+    source.next = 500;
+    panel.drawing.show();
+    await panel.advance(0);
+    assert.equal(panel.snapshots.length, 2);
+    assert.ok(card(panel).text.startsWith(old), card(panel).text);
+    source.next = liveSnapshot();
+    await panel.advance(2_000);
+    assert.equal(panel.snapshots.length, 3);
+    assert.ok(!card(panel).text.includes(old), card(panel).text);
+  });
+
   test('says it when a normal read does not answer', async () => {
     const { panel, source } = await open(liveSnapshot());
     source.next = new Promise(() => undefined);

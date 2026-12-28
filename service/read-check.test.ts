@@ -61,18 +61,22 @@ describe('the check of failed reads', () => {
     assert.equal(calls.redraw, 1);
   });
 
-  test('gives the notice at once when the values are already older than that', () => {
-    const { clock, check } = open();
+  test('gives the notice at once when the values are already older than that, and still reads once more', () => {
+    const { clock, calls, check } = open();
     check.good();
     clock.advance(120_000);
     check.failed();
     assert.equal(check.due, true);
+    clock.advance(RETRY_DELAY_MS);
+    assert.equal(calls.retry, 1);
   });
 
-  test('gives it at once for a first read, which has no values to keep', () => {
-    const { check } = open();
+  test('gives it at once for a first read, which has no values to keep, and still reads once more', () => {
+    const { clock, calls, check } = open();
     check.failed();
     assert.equal(check.due, true);
+    clock.advance(RETRY_DELAY_MS);
+    assert.equal(calls.retry, 1);
   });
 
   test('starts again for another session', () => {
