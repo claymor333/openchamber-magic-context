@@ -154,7 +154,9 @@ const shown = (stored: readonly Stored[]): CommandReply[] => {
   const kept = newestFirst.filter((reply, index) => {
     const newer = newestFirst.slice(0, index);
     // Each status dialog shows the same current values, and each confirmation says the same.
-    if (reply.kind === 'status' || reply.kind === 'confirm') return !newer.some((other) => other.kind === reply.kind);
+    if (reply.kind === 'status') return !newer.some((other) => other.kind === 'status');
+    // A later /ctx-recomp entry says what came of a rebuild that waited for a confirmation.
+    if (reply.kind === 'confirm') return !newer.some((other) => other.command === 'recomp');
     // A started notice gives its place to what the same command said later.
     if (reply.kind === 'notice') {
       if (newer.some((other) => other.command === reply.command && other.kind !== 'usage')) return false;

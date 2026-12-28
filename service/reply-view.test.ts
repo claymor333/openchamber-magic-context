@@ -70,6 +70,11 @@ describe('reply view', () => {
     const confirm = reply({ command: 'recomp', kind: 'confirm', text: '' });
     assert.ok(draw([newestReply(confirm, 'en').element]).includes(replyText('en').confirm));
     assert.ok(draw(replyList(replies({ replies: [confirm] }), null, 'en')).includes(replyText('en').confirm));
+    // The user can confirm in the terminal app, or close it and send the command again.
+    for (const locale of ['en', ...LOCALES] as const) {
+      assert.match(replyText(locale).confirm, /\/ctx-recomp/, locale);
+    }
+    assert.match(replyText('en').confirm, /Confirm it in the terminal app, or close that app and send \/ctx-recomp again\./);
   });
 
   test('marks a reply that goes on beyond what Work Status shows', () => {

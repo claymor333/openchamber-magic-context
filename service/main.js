@@ -10015,8 +10015,10 @@ var shown2 = (stored) => {
   const newestFirst = [...stored].sort((left, right) => right.order - left.order);
   const kept = newestFirst.filter((reply, index) => {
     const newer = newestFirst.slice(0, index);
-    if (reply.kind === "status" || reply.kind === "confirm")
-      return !newer.some((other) => other.kind === reply.kind);
+    if (reply.kind === "status")
+      return !newer.some((other) => other.kind === "status");
+    if (reply.kind === "confirm")
+      return !newer.some((other) => other.command === "recomp");
     if (reply.kind === "notice") {
       if (newer.some((other) => other.command === reply.command && other.kind !== "usage"))
         return false;

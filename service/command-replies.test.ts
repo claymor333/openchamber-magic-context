@@ -175,6 +175,17 @@ describe('command reply read', () => {
     assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind]), [['recomp', 'confirm']]);
   });
 
+  test('hides a confirmation when the session has a newer /ctx-recomp entry', async () => {
+    const { instances: [server], read } = await setup();
+    server!.state.queue = [action(1, 'show-recomp-dialog')];
+    assert.equal((await read()).replies.length, 1);
+    server!.state.queue.push(dialog(2, 'Recomp', 'Rebuilt 3 sections.'));
+    assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind]), [['recomp', 'result']]);
+    // A newer confirmation request shows again, above the older result.
+    server!.state.queue.push(action(3, 'show-recomp-dialog'));
+    assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind]), [['recomp', 'confirm'], ['recomp', 'result']]);
+  });
+
   test('hides credentials before it cuts a long reply', async () => {
     const { instances: [server], read } = await setup();
     const secret = 'Zq9fK2mXv7Lp4TrB8nWc3HsD6yGj1aQe';
