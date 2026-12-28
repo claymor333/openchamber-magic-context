@@ -26,7 +26,7 @@ const frame = (text: string): Buffer => {
 };
 
 /** The text messages of a client: masked frames, as a WebSocket client sends them. */
-const clientMessages = (socket: Duplex, take: (text: string) => void): void => {
+const clientMessages = (socket: Duplex, take: (text: string) => void, closing: () => void): void => {
   let buffer = Buffer.alloc(0);
   socket.on('data', (chunk: Buffer) => {
     buffer = Buffer.concat([buffer, chunk]);
@@ -39,6 +39,7 @@ const clientMessages = (socket: Duplex, take: (text: string) => void): void => {
       const body = Buffer.from(buffer.subarray(offset + 4, offset + 4 + length));
       for (let index = 0; index < body.length; index += 1) body[index] = body[index]! ^ mask[index % 4]!;
       if ((buffer[0]! & 15) === 1) take(body.toString('utf8'));
+      if ((buffer[0]! & 15) === 8) closing();
       buffer = buffer.subarray(offset + 4 + length);
     }
   });
@@ -48,13 +49,14 @@ export type FakeMagicContext = Awaited<ReturnType<typeof fakeMagicContext>>;
 
 /**
  * One server process. `queue` is its reply queue: every instance of a real process has the same one.
- * `mute` answers no health check, `stall` answers no hello, and `refuse` rejects the token.
+ * `mute` answers no health check, `silent` answers no upgrade, `stall` answers no frame at all, not even the
+ * close of the client, and `refuse` rejects the token. `open` counts the connections that are not ended.
  */
 export const fakeMagicContext = async (storageDir: string, directory: string, options: { pid?: number; instanceId?: string } = {}) => {
   const token = randomBytes(32).toString('hex');
   const pid = options.pid ?? 4_242;
   const instanceId = options.instanceId ?? randomBytes(8).toString('hex');
-  const state = { queue: [] as Entry[], mute: false, stall: false, refuse: false, ackInstance: instanceId, connections: 0, messages: [] as Array<Record<string, unknown>> };
+  const state = { queue: [] as Entry[], mute: false, silent: false, stall: false, refuse: false, ackInstance: instanceId, connections: 0, messages: [] as Array<Record<string, unknown>> };
   const sockets = new Set<Duplex>();
   const server = http.createServer((request, response) => {
     if (request.url !== '/health') { response.writeHead(404).end(); return; }
@@ -63,13 +65,16 @@ export const fakeMagicContext = async (storageDir: string, directory: string, op
     response.end(JSON.stringify({ ok: true, pid, instance_id: instanceId }));
   });
   server.on('upgrade', (request, socket) => {
+    sockets.add(socket);
+    socket.on('error', () => undefined);
+    socket.on('close', () => sockets.delete(socket));
+    // The upgrade hands over a half-open socket: end it when the client ends its side.
+    socket.on('end', () => socket.end());
+    if (state.silent) { socket.resume(); return; }
     if (request.url !== '/ws' || request.headers.authorization !== `Bearer ${token}`) { socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n'); return; }
     const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     state.connections += 1;
-    sockets.add(socket);
-    socket.on('error', () => undefined);
-    socket.on('close', () => sockets.delete(socket));
     clientMessages(socket, (text) => {
       const message = JSON.parse(text) as Record<string, unknown>;
       state.messages.push(message);
@@ -81,7 +86,7 @@ export const fakeMagicContext = async (storageDir: string, directory: string, op
         if (entry.sessionId !== undefined && entry.sessionId !== message.sessionId) continue;
         socket.write(frame(JSON.stringify({ type: 'notification', notification: entry })));
       }
-    });
+    }, () => { if (!state.stall) socket.end(Buffer.from([0x88, 0])); });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
@@ -91,6 +96,7 @@ export const fakeMagicContext = async (storageDir: string, directory: string, op
   await fs.writeFile(file, JSON.stringify({ port, pid, started_at: Date.now(), token, instance_id: instanceId }));
   return {
     state, port, file,
+    open: () => sockets.size,
     /** Ends the server. Its port file stays, as when a process is killed. */
     end: async () => {
       for (const socket of sockets) socket.destroy();

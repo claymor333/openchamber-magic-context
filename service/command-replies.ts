@@ -6,6 +6,7 @@ import type { CommandReplies, CommandReply, ReplyChannel, ReplyCommand } from '.
 import { openDatabase } from './database-wait.js';
 import { loadSqlite, tableColumns } from './diagnostics.js';
 import { STORES } from './dashboard-sessions.js';
+import { openSocket } from './reply-socket.js';
 import { discoverRpcProcesses, validateProjectDirectory } from './magic-context-rpc.js';
 import { redactSecretText } from './redaction.js';
 
@@ -41,8 +42,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 const readQueue = (endpoint: Endpoint, sessionId: string, timeoutMs: number): Promise<unknown[] | null> =>
   new Promise((resolve) => {
-    // The token goes in a header: Magic Context takes it in the address only for old terminal apps.
-    const socket = new WebSocket(`ws://127.0.0.1:${endpoint.port}/ws`, { headers: { authorization: `Bearer ${endpoint.token}` } } as unknown as string[]);
     const entries: unknown[] = [];
     let accepted = 0;
     let frames = 0;
@@ -52,38 +51,43 @@ const readQueue = (endpoint: Endpoint, sessionId: string, timeoutMs: number): Pr
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      socket.close();
+      socket.drop();
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
-    socket.onopen = () => {
-      socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, sessionId, protocol: 2 }));
-      socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, protocol: 2 }));
-    };
-    socket.onerror = () => finish(null);
-    socket.onclose = () => finish(null);
-    socket.onmessage = (event: MessageEvent) => {
-      if (settled || typeof event.data !== 'string') return;
-      chars += event.data.length;
-      frames += 1;
-      if (frames > MAX_FRAMES || chars > MAX_READ_CHARS) return finish(null);
-      if (event.data.length > MAX_FRAME_CHARS) return;
-      let frame: unknown;
-      try {
-        frame = JSON.parse(event.data);
-      } catch {
-        return finish(null);
-      }
-      if (!isRecord(frame) || frame.type === 'error') return finish(null);
-      if (frame.type === 'hello-ack') {
-        if (endpoint.instance_id !== undefined && frame.instanceId !== endpoint.instance_id) return finish(null);
-        accepted += 1;
-        // The queue of the session came before the answer to the second hello.
-        if (accepted === 2) finish(entries);
-        return;
-      }
-      if (frame.type === 'notification') entries.push(frame.notification);
-    };
+    const socket = openSocket({
+      port: endpoint.port,
+      token: endpoint.token,
+      // UTF-8 takes at most 3 bytes for each character that is counted.
+      maxBytes: 3 * MAX_READ_CHARS,
+      onEnd: () => finish(null),
+      onOpen: () => {
+        socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, sessionId, protocol: 2 }));
+        socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, protocol: 2 }));
+      },
+      onText: (data) => {
+        if (settled) return;
+        chars += data.length;
+        frames += 1;
+        if (frames > MAX_FRAMES || chars > MAX_READ_CHARS) return finish(null);
+        if (data.length > MAX_FRAME_CHARS) return;
+        let frame: unknown;
+        try {
+          frame = JSON.parse(data);
+        } catch {
+          return finish(null);
+        }
+        if (!isRecord(frame) || frame.type === 'error') return finish(null);
+        if (frame.type === 'hello-ack') {
+          if (endpoint.instance_id !== undefined && frame.instanceId !== endpoint.instance_id) return finish(null);
+          accepted += 1;
+          // The queue of the session came before the answer to the second hello.
+          if (accepted === 2) finish(entries);
+          return;
+        }
+        if (frame.type === 'notification') entries.push(frame.notification);
+      },
+    });
   });
 
 const DIALOG_COMMANDS: Record<string, ReplyCommand> = {

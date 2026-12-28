@@ -104,6 +104,48 @@ describe('command reply read', () => {
     ]);
   });
 
+  test('leaves no connection open after a read, a timeout, a refusal, or an exceeded limit', async () => {
+    const cases: Array<[string, (server: FakeMagicContext) => void]> = [
+      ['a read', (server) => { server.state.queue = [dialog(1, 'Flush', 'done')]; }],
+      ['no answer to the upgrade', (server) => { server.state.silent = true; }],
+      ['no answer to a hello or to the close', (server) => { server.state.stall = true; }],
+      ['a refused token', (server) => { server.state.refuse = true; }],
+      ['too many messages', (server) => { server.state.queue = Array.from({ length: 300 }, (_, index) => dialog(index + 1, 'Flush', 'x')); }],
+      ['too many characters', (server) => { server.state.queue = Array.from({ length: 80 }, (_, index) => dialog(index + 1, 'Flush', 'x'.repeat(60_000))); }],
+    ];
+    for (const [name, arrange] of cases) {
+      const { instances: [server], read } = await setup({ timeoutMs: 100 });
+      arrange(server!);
+      await read();
+      // The server learns of the end a moment later.
+      for (let turn = 0; turn < 100 && server!.open(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal(server!.open(), 0, name);
+    }
+  });
+
+  test('reads a long message that arrives in parts, with its characters whole', async () => {
+    const { instances: [server], read } = await setup();
+    // 60,000 characters in 180,000 bytes: the length takes 8 bytes, and the parts cut inside characters.
+    server!.state.queue = [dialog(1, 'Flush', 'あ'.repeat(60_000))];
+    const [reply] = (await read()).replies;
+    assert.equal(reply?.text, 'あ'.repeat(MAX_REPLY_CHARS));
+    assert.equal(reply?.truncated, true);
+  });
+
+  test('keeps the replies of the 20 sessions that were asked for last', async () => {
+    const { instances: [server], replies } = await setup();
+    const ids = Array.from({ length: 21 }, (_, index) => `ses_${index}`);
+    server!.state.queue = ids.map((id, index) => dialog(index + 1, 'Flush', `reply of ${id}`, id));
+    const read = async (id: string) => texts(await replies.read(id));
+    for (const id of ids.slice(0, 20)) assert.deepEqual(await read(id), [`reply of ${id}`]);
+    server!.state.queue = [];
+    // Asked for again, the first session is now the last one, and the second the one asked longest ago.
+    assert.deepEqual(await read('ses_0'), ['reply of ses_0']);
+    await read('ses_20');
+    assert.deepEqual(await read('ses_0'), ['reply of ses_0']);
+    assert.deepEqual(await read('ses_1'), []);
+  });
+
   test('takes the progress notice of a wrapup, which has the general title', async () => {
     const { instances: [server], read } = await setup();
     const text = 'Magic Wrapup started — compacting about 3 chunks of history. This can take a few minutes; the result posts here when done.';

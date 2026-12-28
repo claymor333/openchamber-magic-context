@@ -9880,10 +9880,132 @@ var dashboardRoute = (url, config, cache = directReads) => {
 
 // service/server.ts
 import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-import http from "node:http";
+import http2 from "node:http";
 
 // service/command-replies.ts
 import { createHash as createHash7 } from "node:crypto";
+
+// service/reply-socket.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import http from "node:http";
+var TEXT = 1;
+var CONTINUATION = 0;
+var CLOSE = 8;
+var clientFrame = (text) => {
+  const body = Buffer.from(text);
+  if (body.length > 65535)
+    throw new Error("message-too-long");
+  const mask = randomBytes3(4);
+  const head = body.length < 126 ? [128 | TEXT, 128 | body.length] : [128 | TEXT, 128 | 126, body.length >> 8, body.length & 255];
+  for (let index = 0;index < body.length; index += 1)
+    body[index] = body[index] ^ mask[index % 4];
+  return Buffer.concat([Buffer.from(head), mask, body]);
+};
+var openSocket = ({ port, token, maxBytes, onOpen, onText, onEnd }) => {
+  let socket = null;
+  let dropped = false;
+  let chunks = [];
+  let size = 0;
+  let needed = 2;
+  let message = [];
+  let messageSize = 0;
+  const request = http.request({
+    host: "127.0.0.1",
+    port,
+    path: "/ws",
+    agent: false,
+    headers: {
+      authorization: `Bearer ${token}`,
+      connection: "Upgrade",
+      upgrade: "websocket",
+      "sec-websocket-version": "13",
+      "sec-websocket-key": randomBytes3(16).toString("base64")
+    }
+  });
+  const drop = () => {
+    dropped = true;
+    if (socket)
+      socket.destroy();
+    else
+      request.destroy();
+  };
+  const end = () => {
+    if (dropped)
+      return;
+    drop();
+    onEnd();
+  };
+  const take = (chunk) => {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size < needed)
+      return;
+    let buffer = Buffer.concat(chunks);
+    needed = 2;
+    while (!dropped && buffer.length >= 2) {
+      const [first, second] = [buffer[0], buffer[1]];
+      let length = second & 127;
+      let offset = 2;
+      if (length === 126)
+        offset = 4;
+      else if (length === 127)
+        offset = 10;
+      if (buffer.length < offset) {
+        needed = offset;
+        break;
+      }
+      if (length === 126)
+        length = buffer.readUInt16BE(2);
+      else if (length === 127)
+        length = Number(buffer.readBigUInt64BE(2));
+      if (second & 128 || first & 112 || length + messageSize > maxBytes)
+        return end();
+      if (buffer.length < offset + length) {
+        needed = offset + length;
+        break;
+      }
+      const opcode = first & 15;
+      const body = buffer.subarray(offset, offset + length);
+      buffer = buffer.subarray(offset + length);
+      if (opcode === CLOSE)
+        return end();
+      if (opcode !== TEXT && opcode !== CONTINUATION)
+        continue;
+      message.push(body);
+      messageSize += length;
+      if (!(first & 128))
+        continue;
+      const text = Buffer.concat(message).toString("utf8");
+      message = [];
+      messageSize = 0;
+      onText(text);
+    }
+    chunks = [buffer];
+    size = buffer.length;
+  };
+  request.on("upgrade", (_response, upgraded, head) => {
+    socket = upgraded;
+    if (dropped) {
+      upgraded.destroy();
+      return;
+    }
+    upgraded.on("error", end);
+    upgraded.on("close", end);
+    upgraded.on("end", end);
+    upgraded.on("data", take);
+    onOpen();
+    if (head.length)
+      take(head);
+  });
+  request.on("response", end);
+  request.on("error", end);
+  request.end();
+  return { send: (text) => {
+    socket?.write(clientFrame(text));
+  }, drop };
+};
+
+// service/command-replies.ts
 var READ_INTERVAL_MS = 4500;
 var MAX_REPLY_CHARS = 8000;
 var TIMEOUT_MS = 1000;
@@ -9897,7 +10019,6 @@ var MAX_SEEN = 500;
 var MAX_SHOWN = 5;
 var isRecord4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var readQueue = (endpoint, sessionId, timeoutMs) => new Promise((resolve) => {
-  const socket = new WebSocket(`ws://127.0.0.1:${endpoint.port}/ws`, { headers: { authorization: `Bearer ${endpoint.token}` } });
   const entries = [];
   let accepted = 0;
   let frames = 0;
@@ -9908,44 +10029,48 @@ var readQueue = (endpoint, sessionId, timeoutMs) => new Promise((resolve) => {
       return;
     settled = true;
     clearTimeout(timer);
-    socket.close();
+    socket.drop();
     resolve(value);
   };
   const timer = setTimeout(() => finish(null), timeoutMs);
-  socket.onopen = () => {
-    socket.send(JSON.stringify({ type: "hello", token: endpoint.token, sessionId, protocol: 2 }));
-    socket.send(JSON.stringify({ type: "hello", token: endpoint.token, protocol: 2 }));
-  };
-  socket.onerror = () => finish(null);
-  socket.onclose = () => finish(null);
-  socket.onmessage = (event) => {
-    if (settled || typeof event.data !== "string")
-      return;
-    chars += event.data.length;
-    frames += 1;
-    if (frames > MAX_FRAMES || chars > MAX_READ_CHARS)
-      return finish(null);
-    if (event.data.length > MAX_FRAME_CHARS)
-      return;
-    let frame;
-    try {
-      frame = JSON.parse(event.data);
-    } catch {
-      return finish(null);
-    }
-    if (!isRecord4(frame) || frame.type === "error")
-      return finish(null);
-    if (frame.type === "hello-ack") {
-      if (endpoint.instance_id !== undefined && frame.instanceId !== endpoint.instance_id)
+  const socket = openSocket({
+    port: endpoint.port,
+    token: endpoint.token,
+    maxBytes: 3 * MAX_READ_CHARS,
+    onEnd: () => finish(null),
+    onOpen: () => {
+      socket.send(JSON.stringify({ type: "hello", token: endpoint.token, sessionId, protocol: 2 }));
+      socket.send(JSON.stringify({ type: "hello", token: endpoint.token, protocol: 2 }));
+    },
+    onText: (data) => {
+      if (settled)
+        return;
+      chars += data.length;
+      frames += 1;
+      if (frames > MAX_FRAMES || chars > MAX_READ_CHARS)
         return finish(null);
-      accepted += 1;
-      if (accepted === 2)
-        finish(entries);
-      return;
+      if (data.length > MAX_FRAME_CHARS)
+        return;
+      let frame;
+      try {
+        frame = JSON.parse(data);
+      } catch {
+        return finish(null);
+      }
+      if (!isRecord4(frame) || frame.type === "error")
+        return finish(null);
+      if (frame.type === "hello-ack") {
+        if (endpoint.instance_id !== undefined && frame.instanceId !== endpoint.instance_id)
+          return finish(null);
+        accepted += 1;
+        if (accepted === 2)
+          finish(entries);
+        return;
+      }
+      if (frame.type === "notification")
+        entries.push(frame.notification);
     }
-    if (frame.type === "notification")
-      entries.push(frame.notification);
-  };
+  });
 });
 var DIALOG_COMMANDS = {
   Flush: "flush",
@@ -10748,7 +10873,7 @@ var dashboardWrites = {
 };
 
 // service/recovery.ts
-import { randomBytes as randomBytes3 } from "node:crypto";
+import { randomBytes as randomBytes4 } from "node:crypto";
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync, writeFileSync, chmodSync } from "node:fs";
 import fs9 from "node:fs/promises";
 import path13 from "node:path";
@@ -10784,7 +10909,7 @@ var createRecoveryStore = (dataDirectory) => ({
     const folder = rowFolder(dataDirectory);
     const time = new Date().toISOString();
     saved += 1;
-    const file = path13.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes3(4).toString("hex")}.json`);
+    const file = path13.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes4(4).toString("hex")}.json`);
     const handle = openSync(file, "wx", 384);
     try {
       writeFileSync(handle, json({ action, time, kept }));
@@ -11019,7 +11144,7 @@ var createEditing = (config, options = {}) => {
 };
 
 // service/log-tail.ts
-import { createHash as createHash9, randomBytes as randomBytes4 } from "node:crypto";
+import { createHash as createHash9, randomBytes as randomBytes5 } from "node:crypto";
 import fs10 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES2 = 64 * 1024;
@@ -11361,7 +11486,7 @@ class MagicContextLogTailProvider {
       this.gapHistory.shift();
   }
   createCursor(sequence, now) {
-    const cursor = randomBytes4(18).toString("base64url");
+    const cursor = randomBytes5(18).toString("base64url");
     this.cursors.set(cursor, { sequence, gapVersion: this.gapVersion, createdAt: now });
     while (this.cursors.size > MAX_CURSORS) {
       const oldest = this.cursors.keys().next().value;
@@ -11459,7 +11584,7 @@ var createExtensionService = ({
     }
   });
   let activeRequests = 0;
-  return http.createServer((request, response) => {
+  return http2.createServer((request, response) => {
     if (!isAuthorized(request.headers.authorization, token)) {
       reply(response, 401, { error: "unauthorized" });
       return;
