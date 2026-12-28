@@ -653,6 +653,8 @@ const displayCommands = (container: HTMLElement): void => {
 let replyBlock: { key: string; element: HTMLElement; measure: () => void } | null = null;
 // The replies that the user opened, by their ID; a refresh leaves them open.
 const openReplies = new Set<string>();
+// The sessions where the user opened the older replies.
+const openOlder = new Set<string>();
 let shownItem = '';
 // The reply that "Open details" named, until it was brought into view.
 let pendingReply: string | null = null;
@@ -662,11 +664,16 @@ const repliesSection = (): HTMLElement[] => {
   const mine = replies?.sessionId === activeSessionId ? replies : null;
   // Only the current values of a /ctx-status entry come from the snapshot.
   const card = mine?.replies.some((reply) => reply.kind === 'status') ? contextCard(snapshot, requestFailed) : null;
+  // "Open details" can name a reply that is one of the older ones by now.
+  if (pendingReply && mine && mine.replies.findIndex((reply) => reply.id === pendingReply) > 0 && !openOlder.has(activeSessionId)) {
+    openOlder.add(activeSessionId);
+    replyBlock = null;
+  }
   const key = JSON.stringify([activeSessionId, locale, mine, mine && card ? currentValues(card, locale) : null]);
   if (replyBlock?.key === key) return [replyBlock.element];
   const section = node('section', 'mc-card');
   section.append(node('h2', 'mc-section-title', replyText(locale).title));
-  const list = mine ? replyList(mine, card, locale, openReplies) : null;
+  const list = mine ? replyList(mine, card, locale, openReplies, openOlder) : null;
   if (list) section.append(...list.elements);
   else section.append(node('div', 'mc-muted', '…'));
   replyBlock = { key, element: section, measure: list?.measure ?? (() => {}) };

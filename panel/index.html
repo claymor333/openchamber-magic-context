@@ -52,13 +52,18 @@
       .mc-reply-heading { margin-top: 4px; font-weight: 650; overflow-wrap: anywhere; }
       .mc-reply-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; min-width: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
       .mc-reply-older .mc-reply-preview { -webkit-line-clamp: 1; }
-      .mc-reply-preview[hidden], .mc-reply-body[hidden], .mc-reply-toggle[hidden] { display: none; }
+      .mc-reply-preview[hidden], .mc-reply-body[hidden], .mc-reply-toggle[hidden], .mc-older-list[hidden] { display: none; }
+      .mc-older-list { display: grid; gap: 5px; min-width: 0; }
+      .mc-older-toggle { display: flex; align-items: center; gap: 7px; justify-self: start; padding: 3px 8px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius)); cursor: pointer; }
+      .mc-older-toggle::before { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+      .mc-older-toggle[aria-expanded="true"]::before { transform: rotate(135deg); }
+      .mc-older-toggle:focus-visible { outline: 2px solid var(--primary, var(--oc-primary)); outline-offset: 1px; }
       .mc-reply-toggle { justify-self: start; padding: 3px 8px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius)); cursor: pointer; }
       .mc-reply-toggle:focus-visible { outline: 2px solid var(--primary, var(--oc-primary)); outline-offset: 1px; }
       .mc-content[aria-busy="true"] { opacity: .72; }
       @media (pointer: coarse) { .mc-footer { font-size: 11px; } }
       @media (pointer: coarse) { .mc-reply-seen { font-size: 12px; } }
-      @media (pointer: coarse) { .mc-reply-toggle { min-height: 40px; padding: 8px 12px; } }
+      @media (pointer: coarse) { .mc-reply-toggle, .mc-older-toggle { min-height: 40px; padding: 8px 12px; } }
     </style>
   </head>
   <body>

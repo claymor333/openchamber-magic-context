@@ -276,3 +276,85 @@ describe('Open details and the scroll position', () => {
     assert.deepEqual(scrolled(), []);
   });
 });
+
+describe('older replies in the panel', () => {
+  const five = (newest = '5') => replies([reply('newest reply', { id: newest }), reply('reply four', { id: '4' }), reply('reply three', { id: '3' }), reply('reply two', { id: '2' }), reply('reply one', { id: '1' })]);
+  type Panel = Awaited<ReturnType<typeof openPanel>>;
+  const part = (panel: Panel, name: string) => panel.root.find((element) => element.className === name);
+  /** The button and whether the older replies are shown, as the page and a screen reader have them. */
+  const older = (panel: Panel) => {
+    const button = part(panel, 'mc-older-toggle');
+    const list = part(panel, 'mc-older-list');
+    if (!button || !list) return null;
+    assert.equal(button.tagName, 'button');
+    assert.equal(list.hidden, button.getAttribute('aria-expanded') === 'false');
+    return { label: button.textContent, open: !list.hidden, replies: list.findAll((element) => element.getAttribute('data-reply') !== null).map((element) => element.getAttribute('data-reply')) };
+  };
+
+  test('shows the newest reply, and the older ones behind one button that shows their number', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, five());
+    assert.deepEqual(older(panel), { label: '4 older replies', open: false, replies: ['4', '3', '2', '1'] });
+    assert.equal(panel.root.findAll((element) => element.getAttribute('data-reply') === '5').length, 1);
+    part(panel, 'mc-older-toggle')!.emit('click');
+    assert.equal(older(panel)!.open, true);
+    part(panel, 'mc-older-toggle')!.emit('click');
+    assert.equal(older(panel)!.open, false);
+  });
+
+  test('has no button for one reply, and names one older reply in the singular', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, replies([reply('only', { id: '1' })]));
+    assert.equal(older(panel), null);
+    await panel.poll();
+    await panel.answer(1, 200, replies([reply('second', { id: '2' }), reply('only', { id: '1' })]));
+    assert.equal(older(panel)!.label, '1 older reply');
+  });
+
+  test('keeps the older replies open, and the focus on the button, after a refresh, only in that session', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, five());
+    part(panel, 'mc-older-toggle')!.emit('click');
+    part(panel, 'mc-older-toggle')!.focus();
+    await panel.poll();
+    await panel.answer(1, 200, replies([reply('newer', { id: '6' }), ...five().replies]));
+    assert.deepEqual(older(panel), { label: '5 older replies', open: true, replies: ['5', '4', '3', '2', '1'] });
+    assert.equal((document.activeElement as unknown as FakeElement), part(panel, 'mc-older-toggle'));
+    await panel.session('ses_two');
+    await panel.answer(2, 200, replies(five().replies, 'ready', 'ses_two'));
+    assert.equal(older(panel)!.open, false);
+  });
+
+  test('opens the older replies for an "Open details" item that names one of them', async () => {
+    for (const before of [true, false]) {
+      const panel = await openPanel();
+      if (before) await panel.answer(0, 200, five());
+      await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+      if (!before) await panel.answer(0, 200, five());
+      assert.equal(older(panel)!.open, true, `replies read first: ${before}`);
+      assert.deepEqual((document as unknown as { scrolled: Array<{ element: FakeElement }> }).scrolled.map(({ element }) => element.getAttribute('data-reply')), ['3']);
+      // The user can close them again, and a refresh leaves them closed.
+      part(panel, 'mc-older-toggle')!.emit('click');
+      await panel.poll();
+      await panel.answer(panel.reads.length - 1, 200, five('7'));
+      assert.equal(older(panel)!.open, false);
+    }
+  });
+
+  test('keeps them closed for an item that names the newest reply', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, five());
+    await panel.item({ kind: 'link', identifier: 'reply-5-100' });
+    assert.equal(older(panel)!.open, false);
+  });
+
+  test('cuts an older reply whose line wraps once the list is open and the page can measure it', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, replies([reply('newest', { id: '2' }), reply('one very long line', { id: '1' })]));
+    const [, wrapped] = folds(panel);
+    assert.equal(wrapped!.toggle.hidden, true);
+    Object.assign(wrapped!.preview, { scrollHeight: 40, clientHeight: 20 });
+    part(panel, 'mc-older-toggle')!.emit('click');
+    assert.equal(wrapped!.toggle.hidden, false);
+  });
+});

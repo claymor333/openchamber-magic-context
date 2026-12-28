@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { Locale } from '../command-view.js';
 import { contextCard } from '../context-card.js';
-import { currentValues, loadReplies, newestReply, replyLines, replyList, replyText } from '../reply-view.js';
+import { currentValues, olderText, loadReplies, newestReply, replyLines, replyList, replyText } from '../reply-view.js';
 import { parseDiagnosticsResponse, type CommandReplies, type CommandReply } from '../shared.js';
 import { liveSnapshot } from './card-fixtures.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
@@ -75,6 +75,19 @@ describe('reply view', () => {
       assert.match(replyText(locale).confirm, /\/ctx-recomp/, locale);
     }
     assert.match(replyText('en').confirm, /Confirm it in the terminal app, or close that app and send \/ctx-recomp again\./);
+  });
+
+  test('counts the older replies in the words and the plural forms of each language', () => {
+    for (const locale of ['en', ...LOCALES] as const) {
+      for (const count of [1, 2, 5, 21]) {
+        assert.match(olderText(locale, count), new RegExp(`(^|\\D)${count}(\\D|$)`), `${locale} ${count}`);
+        assert.ok(!olderText(locale, count).includes('{'), locale);
+      }
+      if (locale !== 'en') assert.notEqual(olderText(locale, 2), olderText('en', 2), locale);
+    }
+    assert.deepEqual([1, 4].map((count) => olderText('en', count)), ['1 older reply', '4 older replies']);
+    assert.deepEqual([1, 2, 5].map((count) => olderText('pl', count)), ['1 starsza odpowiedź', '2 starsze odpowiedzi', '5 starszych odpowiedzi']);
+    assert.deepEqual([1, 2, 5, 21].map((count) => olderText('uk', count)), ['1 попередня відповідь', '2 попередні відповіді', '5 попередніх відповідей', '21 попередня відповідь']);
   });
 
   test('marks a reply that goes on beyond what Work Status shows', () => {
