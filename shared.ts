@@ -297,7 +297,7 @@ export const sessionCostSchema = z.object({
   schemaVersion: z.literal(1),
   sessionId: z.string(),
   state: z.enum(['ready', 'unavailable']),
-  /** The session and its subagents. Null when one of their costs is unknown. */
+  /** The session and the sessions under it. Null when one of their costs is unknown. */
   total: z.nullable(z.number()),
   own: z.nullable(z.number()),
   subagents: z.nullable(z.number()),

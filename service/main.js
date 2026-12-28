@@ -10699,6 +10699,60 @@ var createRepositoryReads = ({ directoryOf, read = readRepository, now = Date.no
 
 // service/session-cost.ts
 var SESSION_TREE_LIMIT = 1000;
+var data = (column) => `CASE WHEN json_valid(${column}) THEN ${column} END`;
+var field = (path) => `json_extract(data, '$.openchamber.${path}')`;
+var text2 = (path) => `json_type(data, '$.openchamber.${path}') = 'text'`;
+var linkedSessions = (database, sessions) => {
+  const rows = database.prepare(`
+    SELECT id, ${field("parentID")} AS parent FROM (
+      SELECT id, ${data("metadata")} AS data FROM ${sessions}
+      WHERE (parent_id IS NULL OR parent_id = '') AND instr(metadata, '"parentID"') > 0
+    )
+    WHERE ${field("kind")} IN ('workflow-agent', 'operator-child') AND ${text2("parentID")}
+      AND NOT COALESCE(${field("kind")} = 'operator-child'
+        AND ${text2("remoteOwner.hub")} AND ${field("remoteOwner.hub")} != ''
+        AND ${text2("remoteOwner.hubLabel")}
+        AND ${text2("remoteOwner.sessionId")} AND ${field("remoteOwner.sessionId")} != '', 0)
+  `).all();
+  const children = new Map;
+  for (const { id, parent } of rows) {
+    const siblings = children.get(parent);
+    if (siblings)
+      siblings.push(id);
+    else
+      children.set(parent, [id]);
+  }
+  return children;
+};
+var sessionTree = (database, sessions, columns, sessionId) => {
+  const metadata = columns.has("metadata");
+  const select = `SELECT id, ${columns.has("cost") ? "cost" : "NULL"} AS cost,
+    ${columns.has("time_archived") ? "COALESCE(time_archived, 0) != 0" : "0"} AS archived,
+    ${metadata ? `COALESCE(json_type(${data("metadata")}, '$.hidden') = 'true', 0)` : "0"} AS hidden
+    FROM ${sessions}`;
+  const one = database.prepare(`${select} WHERE id = ?`);
+  const root = one.get(sessionId);
+  if (!root)
+    return;
+  const subagents = database.prepare(`${select} WHERE parent_id = ?`);
+  const linked = metadata ? linkedSessions(database, sessions) : new Map;
+  const tree = [root];
+  const counted = new Set([sessionId]);
+  for (let index = 0;index < tree.length && tree.length <= SESSION_TREE_LIMIT; index += 1) {
+    const parent = tree[index];
+    const children = [
+      ...subagents.all(parent.id),
+      ...(linked.get(parent.id) ?? []).map((id) => one.get(id))
+    ];
+    for (const child of children) {
+      if (child.hidden || child.archived && !parent.archived || counted.has(child.id))
+        continue;
+      counted.add(child.id);
+      tree.push(child);
+    }
+  }
+  return tree;
+};
 var readSessionCost = async (databasePath, sessionId) => {
   const result = { schemaVersion: 1, sessionId, state: "unavailable", total: null, own: null, subagents: null, subagentCount: 0 };
   const sqlite = await loadSqlite();
@@ -10707,24 +10761,17 @@ var readSessionCost = async (databasePath, sessionId) => {
   let database = null;
   try {
     database = openDatabase(sqlite, databasePath);
+    database.exec("BEGIN");
     let readable = false;
     for (const { sessions } of STORES) {
       const columns = tableColumns(database, sessions);
       if (!columns.has("id") || !columns.has("parent_id"))
         continue;
       readable = true;
-      const cost = columns.has("cost") ? "s.cost" : "NULL";
-      const rows = database.prepare(`
-        WITH RECURSIVE tree(id) AS (
-          SELECT id FROM ${sessions} WHERE id = ?
-          UNION SELECT s.id FROM ${sessions} s JOIN tree ON s.parent_id = tree.id
-          LIMIT ${SESSION_TREE_LIMIT + 1}
-        )
-        SELECT s.id AS id, ${cost} AS cost FROM tree JOIN ${sessions} s ON s.id = tree.id
-      `).all(sessionId);
-      const root = rows.find((row) => row.id === sessionId);
-      if (!root)
+      const rows = sessionTree(database, sessions, columns, sessionId);
+      if (!rows)
         continue;
+      const root = rows[0];
       result.state = "ready";
       if (rows.length > SESSION_TREE_LIMIT)
         return result;
