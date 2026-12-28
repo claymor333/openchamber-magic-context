@@ -11,6 +11,12 @@ describe('phone layout', () => {
     assert.match(await styles('panel/index.html'), /\.mc-card > \.mc-muted \{ overflow-wrap: anywhere; \}/);
   });
 
+  test('keeps the Work Status width when its content overflows for a moment', async () => {
+    // The height fit measures with every row shown. A scrollbar would narrow the text and change the height,
+    // and the frame would change size without end.
+    assert.match(await styles('status/index.html'), /html \{ scrollbar-width: none; \}/);
+  });
+
   test('gives Open details a height that a finger can press', async () => {
     assert.match(touch(await styles('status/index.html')), /^@media \(pointer: coarse\) \{ \.mc-open \{ min-height: 40px; padding: 0 12px; \} \}/);
   });

@@ -147,7 +147,8 @@ const copy: Record<Locale, Copy> = {
 export const commandText = (locale: Locale): Copy => copy[locale];
 
 export type CommandState = { sessionId: string | null; outcomes: CommandOutcomes | null; failed: boolean };
-export type CommandLine = { label: string; value: string; tone: 'normal' | 'error' | 'muted' };
+/** `request` marks a line that only says that a command was asked for. */
+export type CommandLine = { label: string; value: string; tone: 'normal' | 'error' | 'muted'; request?: true };
 type CommandRequest = (sessionId: string) => Promise<{ status: number; body: string }>;
 
 export const emptyCommandState = (sessionId: string | null): CommandState => ({ sessionId, outcomes: null, failed: false });
@@ -224,7 +225,7 @@ export const commandLines = (state: CommandState, locale: Locale): CommandLine[]
       [text.recompRequested, outcomes.requests?.recomp],
       [text.wrapupRequested, outcomes.requests?.wrapup],
       [text.embedRequested, outcomes.requests?.embed],
-    ] as const).flatMap(([label, at]) => at ? [line(label, [timeText(at, locale)])] : []),
+    ] as const).flatMap(([label, at]) => at ? [{ ...line(label, [timeText(at, locale)]), request: true as const }] : []),
   ];
 };
 

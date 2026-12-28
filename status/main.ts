@@ -55,9 +55,44 @@ const cardChildren = (): HTMLElement[] => {
   return [node('div', 'mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
 };
 
-// The style clamps the reply text, so only the page knows whether a narrow width cut it.
+// OpenChamber shows at most this much of a section and scrolls the rest.
+const MAX_HEIGHT = 480;
+let rows: Array<{ row: HTMLElement; request: boolean; empty: boolean }> = [];
+
+/**
+ * Fits the section into the height limit. It gives up, in this order and only as far as needed: the rows
+ * that say that a command was asked for, the rows without a run, two of the four reply lines, and the other
+ * rows from the bottom. The panel has all of them. The style clamps the reply text, so only the page knows
+ * whether it was cut.
+ */
 const fit = (): void => {
-  if (latest) latest.more.hidden = !latest.longer && !(latest.text.scrollHeight > latest.text.clientHeight + 1);
+  const markCut = (): void => {
+    if (latest) latest.more.hidden = !latest.longer && !(latest.text.scrollHeight > latest.text.clientHeight + 1);
+  };
+  const leave = (row: HTMLElement) => (): void => {
+    row.hidden = true;
+    commandBox.hidden = Array.from(commandBox.children).every((child) => (child as HTMLElement).hidden);
+  };
+  const clamp = (lines: number) => (): void => {
+    if (!latest) return;
+    latest.text.style.webkitLineClamp = String(lines);
+    markCut();
+  };
+  for (const { row } of rows) row.hidden = false;
+  commandBox.hidden = false;
+  if (latest) latest.text.style.webkitLineClamp = '';
+  markCut();
+  const bottomUp = [...rows].reverse();
+  const steps = [
+    ...bottomUp.filter((line) => line.request).map((line) => leave(line.row)),
+    ...bottomUp.filter((line) => line.empty).map((line) => leave(line.row)),
+    clamp(3), clamp(2),
+    ...bottomUp.filter((line) => !line.request && !line.empty).map((line) => leave(line.row)),
+  ];
+  for (const step of steps) {
+    if (root.getBoundingClientRect().height <= MAX_HEIGHT) break;
+    step();
+  }
   void host.setHeight(Math.ceil(root.getBoundingClientRect().height))?.catch(() => {});
 };
 
@@ -65,11 +100,12 @@ const render = (): void => {
   const notice = commandNotice(state, locale);
   // The card shows the queued drops.
   const lines = commandLines(state, locale).filter((line) => line.label !== commandText(locale).drops);
-  const children = lines.map((line) => {
+  rows = lines.map((line) => {
     const row = node('div', 'mc-row');
     row.append(node('span', 'mc-label', line.label), node('span', `mc-value mc-${line.tone}`, line.value));
-    return row;
+    return { row, request: line.request === true, empty: line.tone === 'muted' };
   });
+  const children = rows.map((line) => line.row);
   if (notice) children.unshift(node('div', 'mc-note', notice));
   cardBox.replaceChildren(...cardChildren());
   const reply = sessionId ? replies?.replies[0] : undefined;

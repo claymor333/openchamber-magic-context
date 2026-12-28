@@ -76,6 +76,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
     press: async () => { root.find((element) => element.className === 'mc-open')!.emit('click'); await settle(); },
     session: async (id: string) => { session({ id }); await settle(); },
     pagehide: async () => { window.get('pagehide')!(); await settle(); },
+    resize: async () => { window.get('resize')!(); await settle(); },
   };
 };
 
@@ -179,6 +180,58 @@ const reply = (text: string, value: Partial<CommandReply> = {}): CommandReply =>
   ({ id: '1', command: 'flush', kind: 'result', failed: false, text, truncated: false, seenAt: '2026-01-02T10:00:00.000Z', ...value });
 const replies = (list: CommandReply[], sessionId = 'ses_one', channel: CommandReplies['channel'] = 'ready'): CommandReplies =>
   ({ schemaVersion: 1, sessionId, channel, replies: list });
+
+describe('the height limit of the Work Status section', () => {
+  /** A frame whose height is `base`, 30 px for each shown row, and 20 px for each shown reply line. */
+  const tall = async (base: number) => {
+    const frame = await openFrame({ ...outcomes, requests: { recomp: '2026-01-02T10:00:00.000Z', wrapup: null, embed: null } });
+    const size = { base };
+    const all = (name: string): FakeElement[] => {
+      const found: FakeElement[] = [];
+      const walk = (element: FakeElement) => { if (element.className.split(' ').includes(name)) found.push(element); for (const child of element.children as FakeElement[]) walk(child); };
+      walk(frame.root);
+      return found;
+    };
+    const rows = () => all('mc-row').filter((row) => !row.hidden).map((row) => (row.children[0] as FakeElement).textContent);
+    const clamp = () => Number(all('mc-reply-text')[0]!.style.webkitLineClamp || 4);
+    Object.assign(frame.root, { getBoundingClientRect: () => ({ height: size.base + rows().length * 30 + clamp() * 20 }) });
+    await frame.answerReplies(0, 200, replies([reply('one\ntwo\nthree')]));
+    return { frame, rows, clamp, box: () => all('mc-commands')[0]!, size };
+  };
+
+  test('shows everything that fits', async () => {
+    const { rows, clamp } = await tall(250);
+    assert.deepEqual(rows(), ['Rebuild', 'History update', 'Dreamer', 'Embedded sections', 'Rebuild requested']);
+    assert.equal(clamp(), 4);
+  });
+
+  test('leaves out the request rows first, then rows without a run', async () => {
+    const { rows, clamp } = await tall(300);
+    assert.deepEqual(rows(), ['Rebuild', 'History update', 'Embedded sections']);
+    assert.equal(clamp(), 4);
+  });
+
+  test('then shortens the reply to two lines, and only then leaves out the other rows', async () => {
+    const kept = await tall(400);
+    assert.deepEqual(kept.rows(), ['Embedded sections']);
+    assert.equal(kept.clamp(), 2);
+    assert.equal(kept.box().hidden, false);
+    const gone = await tall(420);
+    assert.deepEqual(gone.rows(), []);
+    assert.equal(gone.clamp(), 2);
+    // An empty box would keep its dividing line.
+    assert.equal(gone.box().hidden, true);
+  });
+
+  test('gives the space back when the frame gets wider', async () => {
+    const { frame, rows, clamp, box, size } = await tall(420);
+    size.base = 250;
+    await frame.resize();
+    assert.equal(rows().length, 5);
+    assert.equal(clamp(), 4);
+    assert.equal(box().hidden, false);
+  });
+});
 
 describe('command replies in Work Status', () => {
   const classes = (frame: Awaited<ReturnType<typeof openFrame>>): string[] =>
