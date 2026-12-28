@@ -204,6 +204,19 @@ describe('Git reads that fail', () => {
     assert.deepEqual([result.project, result.branch, result.changes, result.ahead], ['invented', 'main', null, null]);
   });
 
+  // The count of commits ahead comes after the status; a failed read keeps the earlier count in the card.
+  for (const [step, name] of [['rev-list', 'the count'], ['rev-parse --verify', 'the search for the base']] as const) {
+    test(`fail when ${name} of the commits ahead runs out of time`, async () => {
+      const { folder } = await clone();
+      git(folder, 'checkout', '-q', '-b', 'feature');
+      await commit(folder, 'mine.txt', 1);
+      const command = await script(`case " $* " in *" ${step} "*) sleep 30;; esac\nexec git "$@"`);
+      const result = await readRepository(folder, { command, commandTimeoutMs: 1_000 });
+      assert.deepEqual([result.failed, result.timedOut, result.ahead, result.behind], [true, true, null, null]);
+      assert.deepEqual([result.branch, result.changes?.files], ['feature', 0]);
+    });
+  }
+
   test('stop a command that writes too much', async () => {
     const folder = await repository();
     for (let index = 0; index < 50; index += 1) await file(folder, `a-new-file-with-a-long-name-${index}.txt`, 1);

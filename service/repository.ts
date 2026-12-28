@@ -367,7 +367,9 @@ export const readRepository = async (folder: string, { command, commandTimeoutMs
       result.behind = result.ahead === null ? null : 0;
     }
   }
-  result.failed = !counted || counted.failed || head.failed && !detached;
+  // A count of commits that ran out of time is not a count: the earlier one stays in the card.
+  if (timedOut) result.ahead = result.behind = null;
+  result.failed = timedOut || !counted || counted.failed || head.failed && !detached;
   result.timedOut = timedOut;
   return result;
 };

@@ -10650,7 +10650,9 @@ var readRepository = async (folder, { command, commandTimeoutMs = COMMAND_TIMEOU
       result.behind = result.ahead === null ? null : 0;
     }
   }
-  result.failed = !counted || counted.failed || head.failed && !detached;
+  if (timedOut)
+    result.ahead = result.behind = null;
+  result.failed = timedOut || !counted || counted.failed || head.failed && !detached;
   result.timedOut = timedOut;
   return result;
 };
