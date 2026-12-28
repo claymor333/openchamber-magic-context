@@ -15,11 +15,12 @@
       .mc-card, .mc-commands, .mc-footer { display: grid; gap: 4px; min-width: 0; }
       .mc-card:empty, .mc-commands:empty, .mc-footer:empty { display: none; }
       .mc-card {
-        --mc-system: var(--oc-info, #3b82f6);
-        --mc-history: var(--oc-syntax-keyword, var(--oc-primary));
-        --mc-memories: var(--oc-success, #22c55e);
-        --mc-conversation: var(--oc-primary, #8b5cf6);
-        --mc-tools: var(--oc-warning, #f59e0b);
+        /* The theme's status colours are apart in every theme. Purple is a mix of two of them. */
+        --mc-system: color-mix(in oklch, var(--oc-info) 50%, var(--oc-error));
+        --mc-history: var(--oc-info);
+        --mc-memories: var(--oc-success);
+        --mc-conversation: var(--oc-warning);
+        --mc-tools: var(--oc-error);
         --mc-other: var(--surface-muted-foreground, var(--oc-muted));
       }
       .mc-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
@@ -48,7 +49,8 @@
       .mc-sub { font-size: 11px; color: var(--surface-muted-foreground, var(--oc-muted)); }
       .mc-right { margin-left: auto; min-width: 0; text-align: right; }
       .mc-old { color: var(--status-warning-text, var(--oc-warning-text, var(--oc-warning))); }
-      .mc-commands { border-top: 1px solid var(--interactive-border, var(--oc-border)); padding-top: 6px; }
+      /* The line divides the card from the command results, so it needs a card above it. */
+      .mc-card:not(:empty) + .mc-commands { border-top: 1px solid var(--interactive-border, var(--oc-border)); padding-top: 6px; }
       .mc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
       .mc-label { flex: 0 0 auto; color: var(--surface-muted-foreground, var(--oc-muted)); }
       .mc-value { min-width: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -60,6 +62,11 @@
         border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius));
       }
       @media (pointer: coarse) { .mc-open { min-height: 40px; padding: 0 12px; } }
+      @media (pointer: coarse) {
+        body { font-size: 14px; }
+        .mc-sub { font-size: 12px; }
+        .mc-icon { width: 16px; height: 16px; }
+      }
     </style>
   </head>
   <body>
