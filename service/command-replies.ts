@@ -62,8 +62,8 @@ const readQueue = (endpoint: Endpoint, sessionId: string, timeoutMs: number): Pr
       maxBytes: 3 * MAX_READ_CHARS,
       onEnd: () => finish(null),
       onOpen: () => {
-        socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, sessionId, protocol: 2 }));
-        socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, protocol: 2 }));
+        socket.send(JSON.stringify({ type: 'hello', token: endpoint.token, sessionId, protocol: 2 }),
+          JSON.stringify({ type: 'hello', token: endpoint.token, protocol: 2 }));
       },
       onText: (data) => {
         if (settled) return;

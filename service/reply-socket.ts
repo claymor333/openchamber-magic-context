@@ -19,7 +19,7 @@ const clientFrame = (text: string): Buffer => {
   return Buffer.concat([Buffer.from(head), mask, body]);
 };
 
-export type ReplySocket = { send: (text: string) => void; drop: () => void };
+export type ReplySocket = { send: (...texts: string[]) => void; drop: () => void };
 
 /**
  * Connects to `/ws` on the loopback port. `onEnd` says that nothing more comes: the connection failed or ended,
@@ -108,5 +108,6 @@ export const openSocket = ({ port, token, maxBytes, onOpen, onText, onEnd }: {
   request.on('error', end);
   request.end();
 
-  return { send: (text) => { socket?.write(clientFrame(text)); }, drop };
+  // One write for all of them, so that the server gets no gap between two messages that belong together.
+  return { send: (...texts) => { socket?.write(Buffer.concat(texts.map(clientFrame))); }, drop };
 };

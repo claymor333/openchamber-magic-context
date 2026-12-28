@@ -1,9 +1,10 @@
 // The service read of the /ctx-* replies, against a stand-in Magic Context. All data is invented.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, test } from 'node:test';
+import { afterEach, describe, mock, test } from 'node:test';
 import { createCommandReplies, MAX_REPLY_CHARS, READ_INTERVAL_MS, sessionDirectory } from './command-replies.js';
 import { projectHash } from './magic-context-rpc.js';
 import { action, dialog, fakeMagicContext, temporaryStorage, toast, type FakeMagicContext } from './reply-fixtures.js';
@@ -102,6 +103,22 @@ describe('command reply read', () => {
     assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind, reply.failed]), [
       [null, 'result', true], ['flush', 'result', true], ['dream', 'result', true], ['wrapup', 'usage', false], ['embed', 'usage', false],
     ]);
+  });
+
+  test('writes both hellos in one write, so that the second follows the first without a gap', async () => {
+    const { instances: [server], read } = await setup();
+    const writes: Buffer[] = [];
+    const original = net.Socket.prototype.write;
+    mock.method(net.Socket.prototype, 'write', function (this: net.Socket, ...args: unknown[]) {
+      // The frames of the client: binary writes to the server, after the request that asks for the socket.
+      if (this.remotePort === server!.port && Buffer.isBuffer(args[0])) writes.push(args[0]);
+      return Reflect.apply(original, this, args) as boolean;
+    });
+    await read();
+    mock.restoreAll();
+    const texts = writes.filter((chunk) => chunk[0] === 0x81);
+    assert.equal(texts.length, 1, `${texts.length} writes`);
+    assert.deepEqual(server!.state.messages.map((message) => message.sessionId ?? null), ['ses_one', null]);
   });
 
   test('leaves no connection open after a read, a timeout, a refusal, or an exceeded limit', async () => {

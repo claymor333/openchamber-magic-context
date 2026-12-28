@@ -10000,8 +10000,8 @@ var openSocket = ({ port, token, maxBytes, onOpen, onText, onEnd }) => {
   request.on("response", end);
   request.on("error", end);
   request.end();
-  return { send: (text) => {
-    socket?.write(clientFrame(text));
+  return { send: (...texts) => {
+    socket?.write(Buffer.concat(texts.map(clientFrame)));
   }, drop };
 };
 
@@ -10039,8 +10039,7 @@ var readQueue = (endpoint, sessionId, timeoutMs) => new Promise((resolve) => {
     maxBytes: 3 * MAX_READ_CHARS,
     onEnd: () => finish(null),
     onOpen: () => {
-      socket.send(JSON.stringify({ type: "hello", token: endpoint.token, sessionId, protocol: 2 }));
-      socket.send(JSON.stringify({ type: "hello", token: endpoint.token, protocol: 2 }));
+      socket.send(JSON.stringify({ type: "hello", token: endpoint.token, sessionId, protocol: 2 }), JSON.stringify({ type: "hello", token: endpoint.token, protocol: 2 }));
     },
     onText: (data) => {
       if (settled)
