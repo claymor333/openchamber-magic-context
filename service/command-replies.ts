@@ -124,8 +124,9 @@ const parseEntry = (entry: Record<string, unknown>): Parsed | null => {
     if (action === 'show-status-dialog') return { command: 'status', kind: 'status', failed: false, message: '', dialog: true };
     if (action === 'show-recomp-dialog') return { command: 'recomp', kind: 'confirm', failed: false, message: '', dialog: true };
     if (action !== 'show-result-dialog' || typeof title !== 'string' || typeof message !== 'string') return null;
+    // A result of the session is the answer to something the user did, also under a title that is not known yet.
     const command = Object.hasOwn(DIALOG_COMMANDS, title) ? DIALOG_COMMANDS[title]! : null;
-    return command ? { command, kind: 'result', failed: failedHeading(message), message, dialog: true } : null;
+    return { command, kind: 'result', failed: failedHeading(message), message, dialog: true };
   }
   if (type !== 'toast' || typeof message !== 'string') return null;
   const toast = { message, dialog: false };

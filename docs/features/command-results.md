@@ -21,7 +21,7 @@ The service connects to the channel of each running Magic Context process of the
 
 The Work Status section reads every 5 seconds while it is open and visible, and the panel every 5 seconds while its Sidebar tab is visible. Both use one service, which asks Magic Context at most once in 4.5 seconds for each session, and never starts a second read beside a slow one. A read ends after 1 second, after 256 messages, or after 4 million characters; a message of more than 65,536 characters is left out.
 
-Only the replies of the six commands are taken. The other notices that Magic Context sends on the same channel are ignored, and so is a reply of another session. A toast without a title is known only by its text, so a new or reworded text of Magic Context is not shown until the extension knows it.
+Only the replies of the six commands are taken. The other notices that Magic Context sends on the same channel are ignored, and so is a reply of another session. A result dialog of the session under a title that is not known is shown as "Magic Context". A toast without a title is known only by its text, so a new or reworded text of Magic Context is not shown until the extension knows it.
 
 ### What is kept
 

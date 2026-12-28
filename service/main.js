@@ -9968,7 +9968,7 @@ var parseEntry = (entry) => {
     if (action !== "show-result-dialog" || typeof title !== "string" || typeof message !== "string")
       return null;
     const command = Object.hasOwn(DIALOG_COMMANDS, title) ? DIALOG_COMMANDS[title] : null;
-    return command ? { command, kind: "result", failed: failedHeading(message), message, dialog: true } : null;
+    return { command, kind: "result", failed: failedHeading(message), message, dialog: true };
   }
   if (type !== "toast" || typeof message !== "string")
     return null;

@@ -72,7 +72,8 @@ describe('command reply read', () => {
       { id: 3, type: 'toast', payload: { message: 7 }, sessionId: 'ses_one' },
       { id: 4, type: 'toast', payload: null, sessionId: 'ses_one' },
       { id: -5, type: 'toast', payload: { message: 'Flush started', variant: 'info' }, sessionId: 'ses_one' },
-      { id: 6, type: 'action', payload: { action: 'show-result-dialog', title: 'Free models', message: 'no' }, sessionId: 'ses_one' },
+      // The free-tier notice of Magic Context names no session.
+      { id: 6, type: 'action', payload: { action: 'show-result-dialog', title: 'Free models', message: 'no' } },
       // Notices of Magic Context that are not the reply of a command.
       toast(7, 'Some history is missing after the fork.', 'warning'),
       toast(8, 'Magic Context could not open its storage. (MC-S01)', 'error'),
@@ -111,6 +112,16 @@ describe('command reply read', () => {
     assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind, reply.failed]), [
       ['wrapup', 'result', true], ['wrapup', 'result', true], ['dream', 'result', true], ['dream', 'result', true], ['dream', 'result', true],
     ]);
+  });
+
+  test('shows a result of the session under an unknown title with no command, and no unknown toast', async () => {
+    const { instances: [server], read } = await setup();
+    server!.state.queue = [
+      dialog(1, 'A title of a later version', 'The result text.'),
+      toast(2, 'A notice of a later version.', 'error'),
+      toast(3, 'Another notice.', 'info', 'ses_one', 'A title of a later version'),
+    ];
+    assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind, reply.text]), [[null, 'result', 'The result text.']]);
   });
 
   test('puts a result in the place of the started notice of its command', async () => {
