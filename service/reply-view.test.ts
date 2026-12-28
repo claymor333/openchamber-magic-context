@@ -43,13 +43,13 @@ describe('reply view', () => {
     ]);
     installFakeDocument();
     const text = '<img src=x onerror=alert(1)>';
-    assert.ok(draw(replyList(replies({ replies: [reply({ text })] }), null, 'en')).includes(text));
+    assert.ok(draw(replyList(replies({ replies: [reply({ text })] }), null, 'en').elements).includes(text));
   });
 
   test('does not repeat the command name that a reply opens with', () => {
     installFakeDocument();
     const dream = reply({ command: 'dream', text: '## /ctx-dream\n\nRan: verify.' });
-    for (const shown of [draw([newestReply(dream, 'en').element]), draw(replyList(replies({ replies: [dream] }), null, 'en'))]) {
+    for (const shown of [draw([newestReply(dream, 'en').element]), draw(replyList(replies({ replies: [dream] }), null, 'en').elements)]) {
       assert.equal(shown.split('/ctx-dream').length - 1, 1, shown);
       assert.ok(shown.includes('Ran: verify.'));
     }
@@ -64,12 +64,12 @@ describe('reply view', () => {
     const values = currentValues(card, 'en');
     assert.deepEqual(values, ['Context: 17.2% · 34K', 'Compacts at 65%', 'History: 38 sections · 0 queued', '12 memories · 4 notes']);
     const status = reply({ command: 'status', kind: 'status', text: '' });
-    const panel = draw(replyList(replies({ replies: [status] }), card, 'en'));
+    const panel = draw(replyList(replies({ replies: [status] }), card, 'en').elements);
     for (const line of values) assert.ok(panel.includes(line), line);
     assert.ok(draw([newestReply(status, 'en').element]).includes(replyText('en').cardShows));
     const confirm = reply({ command: 'recomp', kind: 'confirm', text: '' });
     assert.ok(draw([newestReply(confirm, 'en').element]).includes(replyText('en').confirm));
-    assert.ok(draw(replyList(replies({ replies: [confirm] }), null, 'en')).includes(replyText('en').confirm));
+    assert.ok(draw(replyList(replies({ replies: [confirm] }), null, 'en').elements).includes(replyText('en').confirm));
     // The user can confirm in the terminal app, or close it and send the command again.
     for (const locale of ['en', ...LOCALES] as const) {
       assert.match(replyText(locale).confirm, /\/ctx-recomp/, locale);
@@ -87,12 +87,12 @@ describe('reply view', () => {
 
   test('says why there is no reply text', () => {
     installFakeDocument();
-    const empty = (channel: CommandReplies['channel']) => draw(replyList(replies({ channel, replies: [] }), null, 'en'));
+    const empty = (channel: CommandReplies['channel']) => draw(replyList(replies({ channel, replies: [] }), null, 'en').elements);
     assert.equal(empty('none'), replyText('en').noChannel);
     assert.equal(empty('error'), replyText('en').readFailed);
     assert.equal(empty('ready'), replyText('en').empty);
     // A reply that was shown stays, under the explanation.
-    const lost = draw(replyList(replies({ channel: 'none' }), null, 'en'));
+    const lost = draw(replyList(replies({ channel: 'none' }), null, 'en').elements);
     assert.ok(lost.includes(replyText('en').noChannel) && lost.includes('Flushed.'));
   });
 

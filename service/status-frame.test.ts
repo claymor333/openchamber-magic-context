@@ -33,7 +33,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   // Reads of the card wait until a test answers them; the command results always fail.
   const reads: Read[] = [];
   const replyReads: Read[] = [];
-  const opens: Array<{ surface: string; resolve: () => void; reject: (error: Error) => void }> = [];
+  const opens: Array<{ surface: string; options?: { item?: { kind: string; identifier: string } }; resolve: () => void; reject: (error: Error) => void }> = [];
   let ready: (context: object) => void = () => undefined;
   let session: (next: { id: string } | null) => void = () => undefined;
   Object.assign(globalThis, {
@@ -41,7 +41,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
     statusHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof session) => { session = listener; },
-      openSurface: (surface: string) => new Promise<void>((resolve, reject) => { opens.push({ surface, resolve, reject }); }),
+      openSurface: (surface: string, options?: { item?: { kind: string; identifier: string } }) => new Promise<void>((resolve, reject) => { opens.push({ surface, options, resolve, reject }); }),
       onDirectory: () => () => undefined,
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/snapshot'
         ? new Promise((resolve) => { reads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
@@ -266,6 +266,21 @@ describe('command replies in Work Status', () => {
     assert.ok(!frame.text().includes('older reply'));
     assert.deepEqual(classes(frame), ['mc-card', 'mc-latest', 'mc-commands', 'mc-footer']);
     assert.ok(frame.text().indexOf('newest reply') < frame.text().indexOf('13 / 14'));
+  });
+
+  test('asks Open details for the whole reply when the shown one is cut', async () => {
+    const frame = await openFrame();
+    await frame.press();
+    assert.equal(frame.opens[0]!.options, undefined);
+    await frame.answerReplies(0, 200, replies([reply('one\ntwo\nthree\nfour\nfive', { id: '7' })]));
+    await frame.press();
+    const item = frame.opens[1]!.options?.item;
+    assert.equal(item?.kind, 'link');
+    assert.match(item!.identifier, /^reply-7-\d+$/);
+    await frame.poll();
+    await frame.answerReplies(1, 200, replies([reply('short', { id: '8' })]));
+    await frame.press();
+    assert.equal(frame.opens[2]!.options, undefined);
   });
 
   test('has no row for the queued drops, which the card shows', async () => {

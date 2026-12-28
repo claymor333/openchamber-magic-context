@@ -37,12 +37,15 @@ const openPanel = async () => {
   let ready: (context: object) => void = () => undefined;
   let session: (next: { id: string } | null) => void = () => undefined;
   let directory: (next: string) => void = () => undefined;
+  let item: (next: unknown) => void = () => undefined;
+  const resize: Array<() => void> = [];
   Object.assign(globalThis, {
-    window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: () => undefined },
+    window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => { if (type === 'resize') resize.push(listener); } },
     panelHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof session) => { session = listener; },
       onDirectory: (listener: typeof directory) => { directory = listener; return () => undefined; },
+      onItem: (listener: typeof item) => { item = listener; return () => undefined; },
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/replies'
         ? new Promise((resolve) => { reads.push({ query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : Promise.resolve(path === '/snapshot' ? { status: 200, body: JSON.stringify(liveSnapshot({ sessionId: query.sessionId })) } : { status: 500, body: '{}' }),
@@ -63,6 +66,8 @@ const openPanel = async () => {
     session: async (id: string) => { session({ id }); await settle(); },
     /** A new directory reads the snapshot again and draws the page again. */
     directory: async (next: string) => { directory(next); await settle(); },
+    item: async (next: unknown) => { item(next); await settle(); },
+    resize: () => { for (const listener of resize) listener(); },
   };
 };
 
@@ -161,5 +166,73 @@ describe('command replies in the panel', () => {
     await panel.poll();
     await panel.answer(1, 200, replies([reply('the same reply')]));
     assert.equal(panel.root.find((element) => element.className === 'mc-reply'), shown);
+  });
+});
+
+const lines = (name: string, count: number): string => Array.from({ length: count }, (_, index) => `${name} ${index + 1}`).join('\n');
+
+/** The parts of each reply in the panel, newest first. */
+const folds = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.root.findAll((element) => element.className.split(' ').includes('mc-reply')).map((block) => {
+  const part = (name: string) => block.find((element) => element.className === name)!;
+  return { block, preview: part('mc-reply-preview'), body: part('mc-reply-body'), toggle: part('mc-reply-toggle') };
+});
+const state = (panel: Awaited<ReturnType<typeof openPanel>>) => folds(panel).map(({ preview, body, toggle }) =>
+  toggle.hidden ? 'whole' : body.hidden && !preview.hidden && toggle.getAttribute('aria-expanded') === 'false' ? 'folded'
+    : !body.hidden && preview.hidden && toggle.getAttribute('aria-expanded') === 'true' ? 'open' : 'mixed');
+
+describe('long replies in the panel', () => {
+  const three = () => replies([reply(lines('new', 9), { id: '3' }), reply(lines('old', 2), { id: '2' }), reply('one line', { id: '1' })]);
+
+  test('folds the newest reply after six lines and an older one after one, with a button that shows all and hides it again', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, three());
+    assert.deepEqual(state(panel), ['folded', 'folded', 'whole']);
+    const [newest, older] = folds(panel);
+    assert.ok(!newest!.block.className.includes('mc-reply-older') && older!.block.className.includes('mc-reply-older'));
+    assert.equal(newest!.toggle.tagName, 'button');
+    assert.equal(newest!.toggle.textContent, replyText('en').showAll);
+    newest!.toggle.emit('click');
+    assert.deepEqual(state(panel), ['open', 'folded', 'whole']);
+    assert.equal(newest!.toggle.textContent, replyText('en').showLess);
+    assert.ok(newest!.body.text.includes('new 9'), newest!.body.text);
+    newest!.toggle.emit('click');
+    assert.deepEqual(state(panel), ['folded', 'folded', 'whole']);
+  });
+
+  test('folds a reply whose few lines wrap beyond the limit', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, replies([reply('one very long line')]));
+    assert.deepEqual(state(panel), ['whole']);
+    const [only] = folds(panel);
+    Object.assign(only!.preview, { scrollHeight: 200, clientHeight: 100 });
+    panel.resize();
+    assert.deepEqual(state(panel), ['folded']);
+  });
+
+  test('keeps a reply open, and the focus on its button, after a refresh', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, three());
+    folds(panel)[0]!.toggle.emit('click');
+    folds(panel)[0]!.toggle.focus();
+    await panel.directory('/invented/other');
+    await panel.poll();
+    await panel.answer(1, 200, replies([reply(lines('newer', 9), { id: '4' }), ...three().replies]));
+    assert.deepEqual(state(panel), ['folded', 'open', 'folded', 'whole']);
+    assert.equal((document.activeElement as unknown as FakeElement), folds(panel)[1]!.toggle);
+  });
+
+  test('shows the reply that Open details in Work Status names fully open, once for each press', async () => {
+    const panel = await openPanel();
+    await panel.tab('diagnostics');
+    await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+    await panel.poll();
+    await panel.answer(0, 200, three());
+    assert.deepEqual(state(panel), ['open', 'folded', 'whole']);
+    folds(panel)[0]!.toggle.emit('click');
+    // The host can give the same item again, as after a theme change.
+    await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+    assert.deepEqual(state(panel), ['folded', 'folded', 'whole']);
+    await panel.item({ kind: 'link', identifier: 'reply-3-101' });
+    assert.deepEqual(state(panel), ['open', 'folded', 'whole']);
   });
 });

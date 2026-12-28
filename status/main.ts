@@ -23,7 +23,7 @@ let readFailed = false;
 let cardInFlight = false;
 let replies: CommandReplies | null = null;
 let repliesInFlight = false;
-let latest: (ReturnType<typeof newestReply> & { longer: boolean }) | null = null;
+let latest: (ReturnType<typeof newestReply> & { id: string; longer: boolean }) | null = null;
 let inFlight = false;
 let ready = false;
 let openFailed = false;
@@ -110,7 +110,7 @@ const render = (): void => {
   cardBox.replaceChildren(...cardChildren());
   const reply = sessionId ? replies?.replies[0] : undefined;
   const view = reply ? newestReply(reply, locale) : null;
-  latest = view ? { ...view, longer: !view.more.hidden } : null;
+  latest = view && reply ? { ...view, id: reply.id, longer: !view.more.hidden } : null;
   latestBox.replaceChildren(...(view ? [view.element] : []));
   commandBox.replaceChildren(...children);
   open.textContent = commandText(locale).openDetails;
@@ -129,7 +129,10 @@ const openPanel = async (): Promise<void> => {
   const requested = sessionId;
   let failed = false;
   try {
-    await host.openSurface('plugin:magic-context-sidebar');
+    // The panel shows a reply that is cut here fully open. The time tells two presses apart.
+    if (latest && !latest.more.hidden) {
+      await host.openSurface('plugin:magic-context-sidebar', { item: { kind: 'link', identifier: `reply-${latest.id}-${Date.now()}` } });
+    } else await host.openSurface('plugin:magic-context-sidebar');
   } catch {
     failed = true;
   }

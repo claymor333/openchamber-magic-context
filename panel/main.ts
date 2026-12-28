@@ -650,7 +650,10 @@ const displayCommands = (container: HTMLElement): void => {
 
 // The reply block stays in the page while the rest is drawn again, so that a text that the user selects in
 // it stays. It is built again only when what it shows changes.
-let replyBlock: { key: string; element: HTMLElement } | null = null;
+let replyBlock: { key: string; element: HTMLElement; measure: () => void } | null = null;
+// The replies that the user opened, by their ID; a refresh leaves them open.
+const openReplies = new Set<string>();
+let shownItem = '';
 
 const repliesSection = (): HTMLElement[] => {
   if (!activeSessionId) return [];
@@ -661,9 +664,10 @@ const repliesSection = (): HTMLElement[] => {
   if (replyBlock?.key === key) return [replyBlock.element];
   const section = node('section', 'mc-card');
   section.append(node('h2', 'mc-section-title', replyText(locale).title));
-  if (mine) section.append(...replyList(mine, card, locale));
+  const list = mine ? replyList(mine, card, locale, openReplies) : null;
+  if (list) section.append(...list.elements);
   else section.append(node('div', 'mc-muted', '…'));
-  replyBlock = { key, element: section };
+  replyBlock = { key, element: section, measure: list?.measure ?? (() => {}) };
   return [section];
 };
 
@@ -741,6 +745,8 @@ const panelElements = (): Element[] => {
 const renderContent = (): void => {
   if (!contentRoot) return;
   contentRoot.setAttribute('aria-busy', String(snapshotInFlight || eventInFlight));
+  // A reply button that had the focus gets it back when its block is built again.
+  const focused = document.activeElement?.getAttribute?.('data-reply-toggle');
   const wanted = panelElements();
   if (requestFailed) wanted.unshift(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
   if (footer) {
@@ -748,6 +754,11 @@ const renderContent = (): void => {
     wanted.push(footer);
   }
   place(contentRoot, wanted);
+  replyBlock?.measure();
+  if (focused && document.hasFocus()) {
+    const toggle = contentRoot.querySelector<HTMLElement>(`[data-reply-toggle="${focused}"]`);
+    if (toggle && toggle !== document.activeElement) toggle.focus({ preventScroll: true });
+  }
   updateHeader();
 };
 
@@ -916,6 +927,19 @@ host.onReady((context) => {
   void refreshReplies();
 });
 
+// "Open details" in Work Status names the reply that it cut. The host can give the same item again.
+host.onItem((item) => {
+  const reply = item?.kind === 'link' ? /^reply-(\d+)-\d+$/.exec(item.identifier) : null;
+  if (!reply || item?.kind !== 'link' || item.identifier === shownItem) return;
+  shownItem = item.identifier;
+  openReplies.add(reply[1]!);
+  replyBlock = null;
+  activeTab = 'sidebar';
+  tabs?.update({ activeId: activeTab });
+  renderContent();
+  void refreshReplies();
+});
+
 host.onDirectory((directory) => {
   if (directory === activeDirectory) return;
   sessionGeneration++;
@@ -950,6 +974,9 @@ document.addEventListener('visibilitychange', () => {
   void refreshReplies();
   if (activeTab === 'diagnostics') void refreshEvents(true);
 });
+
+// A narrower panel wraps a reply over more lines.
+window.addEventListener('resize', () => { replyBlock?.measure(); });
 
 window.addEventListener('pagehide', () => {
   window.clearInterval(pollTimer);
