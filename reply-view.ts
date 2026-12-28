@@ -115,11 +115,21 @@ export const loadReplies = async (previous: CommandReplies | null, sessionId: st
   }
 };
 
-/** The lines of a reply. A Markdown heading loses its `#` marks and stays a heading. */
-export const replyLines = (text: string): Array<{ text: string; heading: boolean }> => text.split(/\r?\n/).map((line) => {
-  const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
-  return heading ? { text: heading[1]!, heading: true } : { text: line, heading: false };
-});
+/**
+ * The lines of a reply. A Markdown heading loses its `#` marks and stays a heading. A first heading that
+ * only names the command is left out, because the reply stands under that name already.
+ */
+export const replyLines = (text: string, command: CommandReply['command'] = null): Array<{ text: string; heading: boolean }> => {
+  const lines = text.split(/\r?\n/).map((line) => {
+    const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
+    return heading ? { text: heading[1]!, heading: true } : { text: line, heading: false };
+  });
+  if (command && lines[0]?.heading && lines[0].text.trim() === `/ctx-${command}`) {
+    lines.shift();
+    while (lines.length && !lines[0]!.text.trim()) lines.shift();
+  }
+  return lines;
+};
 
 /** What /ctx-status asks for, from the snapshot that the page already has. */
 export const currentValues = (card: CardModel | null, locale: Locale): string[] => {
@@ -157,7 +167,7 @@ export const SHOWN_LINES = 4;
 
 /** The newest reply for Work Status. `text` is the clamped part, and `more` says that it goes on. */
 export const newestReply = (reply: CommandReply, locale: Locale): { element: HTMLElement; text: HTMLElement; more: HTMLElement } => {
-  const lines = replyLines(reply.text).map((line) => line.text).filter((line) => line.trim());
+  const lines = replyLines(reply.text, reply.command).map((line) => line.text).filter((line) => line.trim());
   const text = node('mc-reply-text', ownText(reply, locale) ?? lines.join('\n'));
   const more = node('mc-reply-more', replyText(locale).more);
   more.hidden = !reply.truncated && lines.length <= SHOWN_LINES;
@@ -172,7 +182,7 @@ export const replyList = (replies: CommandReplies, card: CardModel | null, local
     ...(notice ? [node('mc-muted', notice)] : []),
     ...replies.replies.map((reply) => {
       const lines = reply.kind === 'status' ? currentValues(card, locale).map((line) => ({ text: line, heading: false }))
-        : reply.kind === 'confirm' ? [{ text: text.confirm, heading: false }] : replyLines(reply.text);
+        : reply.kind === 'confirm' ? [{ text: text.confirm, heading: false }] : replyLines(reply.text, reply.command);
       return node('mc-reply', '', header(reply, locale),
         node('mc-reply-body', '', ...lines.map((line) => node(line.heading ? 'mc-reply-heading' : 'mc-reply-line', line.text))),
         ...(reply.truncated ? [node('mc-muted', text.cut)] : []));

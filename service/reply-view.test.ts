@@ -43,6 +43,18 @@ describe('reply view', () => {
     assert.ok(draw(replyList(replies({ replies: [reply({ text })] }), null, 'en')).includes(text));
   });
 
+  test('does not repeat the command name that a reply opens with', () => {
+    installFakeDocument();
+    const dream = reply({ command: 'dream', text: '## /ctx-dream\n\nRan: verify.' });
+    for (const shown of [draw([newestReply(dream, 'en').element]), draw(replyList(replies({ replies: [dream] }), null, 'en'))]) {
+      assert.equal(shown.split('/ctx-dream').length - 1, 1, shown);
+      assert.ok(shown.includes('Ran: verify.'));
+    }
+    // Another heading says something of its own.
+    const rebuild = reply({ command: 'recomp', text: '## Magic Recomp — Complete\n\nRebuilt.' });
+    assert.ok(draw([newestReply(rebuild, 'en').element]).includes('Magic Recomp — Complete'));
+  });
+
   test('gives the current values for /ctx-status, and says when the rebuild did not start', () => {
     installFakeDocument();
     const card = contextCard(parseDiagnosticsResponse(JSON.stringify(liveSnapshot()))!, false);
