@@ -789,6 +789,10 @@ const refreshReplies = async (): Promise<void> => {
   }
   // Drawn only when it changed, so that a text that the user selects stays.
   if (JSON.stringify(next) === JSON.stringify(replies)) return;
+  // A reply that the user has open stays in sight when a newer one makes it an older one. Only at that
+  // moment: the user can close the older replies again.
+  const newest = replies?.sessionId === requested ? replies.replies[0]?.id : undefined;
+  if (newest && openReplies.has(newest) && next?.replies.some((reply, index) => index > 0 && reply.id === newest)) openOlder.add(requested);
   replies = next;
   renderContent();
 };

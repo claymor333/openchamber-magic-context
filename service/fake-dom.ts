@@ -73,7 +73,9 @@ export class FakeElement {
     (globalThis as unknown as { document: { scrolled: Array<{ element: FakeElement; options: unknown }> } }).document.scrolled.push({ element: this, options });
   }
 
+  /** As in a browser: an element that is hidden, or inside a hidden one, does not take the focus. */
   focus(): void {
+    for (let element: FakeElement | null = this; element; element = element.parent) if (element.hidden) return;
     Object.assign((globalThis as unknown as { document: object }).document, { activeElement: this });
   }
 

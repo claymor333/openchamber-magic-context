@@ -230,6 +230,8 @@ describe('long replies in the panel', () => {
     await panel.poll();
     await panel.answer(1, 200, replies([reply(lines('newer', 9), { id: '4' }), ...three().replies]));
     assert.deepEqual(state(panel), ['folded', 'open', 'folded', 'whole']);
+    // The reply that the user reads is now an older one: it stays in sight.
+    assert.equal(panel.root.find((element) => element.className === 'mc-older-list')!.hidden, false);
     assert.equal((document.activeElement as unknown as FakeElement), folds(panel)[1]!.toggle);
   });
 
@@ -357,6 +359,29 @@ describe('older replies in the panel', () => {
     const panel = await openPanel();
     await panel.answer(0, 200, five());
     await panel.item({ kind: 'link', identifier: 'reply-5-100' });
+    assert.equal(older(panel)!.open, false);
+  });
+
+  test('opens the older replies when the open newest reply becomes one of them, and only at that moment', async () => {
+    const long = (name: string, id: string) => reply(lines(name, 9), { id });
+    const list = (...ids: string[]) => replies(ids.map((id) => long(`reply ${id}`, id)));
+    const panel = await openPanel();
+    const read = async (next: CommandReplies) => { await panel.poll(); await panel.answer(panel.reads.length - 1, 200, next); };
+    await panel.answer(0, 200, list('2', '1'));
+    // A newest reply that is folded moves away quietly.
+    await read(list('3', '2', '1'));
+    assert.equal(older(panel)!.open, false);
+    folds(panel)[0]!.toggle.emit('click');
+    await read(list('4', '3', '2', '1'));
+    assert.equal(older(panel)!.open, true);
+    // The user closes them, and no later reply opens them for the same one.
+    part(panel, 'mc-older-toggle')!.emit('click');
+    await read(list('5', '4', '3', '2', '1'));
+    assert.equal(older(panel)!.open, false);
+    // Opened and folded again: the user is not reading it.
+    folds(panel)[0]!.toggle.emit('click');
+    folds(panel)[0]!.toggle.emit('click');
+    await read(list('6', '5', '4', '3', '2'));
     assert.equal(older(panel)!.open, false);
   });
 
