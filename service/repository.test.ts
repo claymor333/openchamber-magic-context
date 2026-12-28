@@ -429,6 +429,32 @@ describe('one Git read for all views', () => {
     assert.equal(reads.length, 2);
   });
 
+  // Each read takes `took`; the next one starts `wait` after its end.
+  for (const [name, failed, timedOut, cases] of [
+    ['a good read ten times its duration, from 10 to 60 seconds', false, false, [[100, 10_000], [3_000, 30_000], [8_000, 60_000]]],
+    ['a failed read ten times its duration, from 1.5 to 60 seconds', true, false, [[10, 1_500], [2_000, 20_000], [9_000, 60_000]]],
+    ['a read that ran out of time a minute', true, true, [[100, 60_000], [8_000, 60_000]]],
+  ] as const) {
+    test(`waits after ${name}`, async () => {
+      for (const [took, wait] of cases) {
+        const { shared, reads, turn, pass } = await answers();
+        const first = shared.read('ses_one');
+        await turn();
+        pass(took);
+        reads[0]!.end(failed, timedOut);
+        await first;
+        pass(wait - 1);
+        void shared.read('ses_one');
+        await turn();
+        assert.equal(reads.length, 1, `${took} ms: early`);
+        pass(1);
+        void shared.read('ses_one');
+        await turn();
+        assert.equal(reads.length, 2, `${took} ms`);
+      }
+    });
+  }
+
   test('has no repository for a session that OpenCode does not know', async () => {
     const { shared, reads } = await answers(null);
     assert.deepEqual(await shared.read('ses_one'), { schemaVersion: 1, sessionId: 'ses_one', repository: false, failed: false, ...nothing });

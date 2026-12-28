@@ -10,11 +10,16 @@ const COMMAND_TIMEOUT_MS = 5_000;
 /** All commands of one read together. */
 const READ_TIMEOUT_MS = 8_000;
 const OUTPUT_BYTES = 4 * 1_024 * 1_024;
-/** One Git read of a folder in this time, however many views ask. */
+/**
+ * One read of a folder serves all views. The next one waits ten times as long as it took, so that a slow
+ * repository is read less often: at least this long, and at most a minute.
+ */
 export const REPOSITORY_INTERVAL_MS = 10_000;
-/** A failed read is tried again by the retry of a view. A read that ran out of time would only do so again. */
+/** A failed read is tried again by the retry of a view, so its shortest wait is less. */
 const FAILED_INTERVAL_MS = 1_500;
-const TIMED_OUT_INTERVAL_MS = 60_000;
+/** Also the wait after a read that ran out of time, which would only do so again. */
+const MAX_INTERVAL_MS = 60_000;
+const DURATIONS_TO_WAIT = 10;
 const FOLDERS = 20;
 // The limits of the built-in card for files that Git does not track yet.
 const UNTRACKED_FOLDER_FILES = 1_000;
@@ -362,17 +367,22 @@ export const createRepositoryReads = ({ directoryOf, read = readRepository, now 
   read?: (folder: string) => Promise<RepositoryRead>;
   now?: () => number;
 }) => {
-  const folders = new Map<string, { startedAt: number; keepMs: number; value: Promise<RepositoryRead> }>();
+  const folders = new Map<string, { endedAt: number; keepMs: number; value: Promise<RepositoryRead> }>();
   return {
     async read(sessionId: string): Promise<Repository> {
       const folder = await directoryOf(sessionId);
       if (folder === null) return { schemaVersion: 1, sessionId, ...NOTHING, failed: false };
       let entry = folders.get(folder);
-      if (!entry || now() - entry.startedAt >= entry.keepMs) {
-        const started = { startedAt: now(), keepMs: Number.POSITIVE_INFINITY, value: read(folder) };
-        void started.value.then((result) => {
-          started.keepMs = result.timedOut ? TIMED_OUT_INTERVAL_MS : result.failed ? FAILED_INTERVAL_MS : REPOSITORY_INTERVAL_MS;
-        }, () => { started.keepMs = FAILED_INTERVAL_MS; });
+      if (!entry || now() - entry.endedAt >= entry.keepMs) {
+        const startedAt = now();
+        // Not ended yet: every view waits for this read.
+        const started = { endedAt: Number.POSITIVE_INFINITY, keepMs: 0, value: read(folder) };
+        const end = (failed: boolean, timedOut: boolean): void => {
+          started.endedAt = now();
+          const shortest = failed ? FAILED_INTERVAL_MS : REPOSITORY_INTERVAL_MS;
+          started.keepMs = timedOut ? MAX_INTERVAL_MS : Math.min(MAX_INTERVAL_MS, Math.max(shortest, (started.endedAt - startedAt) * DURATIONS_TO_WAIT));
+        };
+        void started.value.then((result) => { end(result.failed, result.timedOut); }, () => { end(true, false); });
         folders.delete(folder);
         folders.set(folder, started);
         for (const oldest of folders.keys()) {

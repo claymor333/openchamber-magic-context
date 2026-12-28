@@ -7,11 +7,14 @@ import { whenShown } from './when-shown.js';
 export type CardExtras = { cost: SessionCost | null; repository: Repository | null; old: boolean };
 
 type Request = (path: '/cost' | '/repository', sessionId: string) => Promise<{ status: number; body: string }>;
+/** The service ends a repository read after about 8 seconds, so a good answer can take that long. */
+const REPOSITORY_ANSWER_MS = 10_000;
 /** `kept`: a shown value is from an earlier read. */
 type Merged<Value> = { value: Value | null; failed: boolean; kept: boolean };
 
-const source = <Value extends { sessionId: string }>({ interval, load, merge, shows, changed }: {
+const source = <Value extends { sessionId: string }>({ interval, answerMs, load, merge, shows, changed }: {
   interval: number;
+  answerMs?: number;
   load: (sessionId: string) => Promise<Value | null>;
   merge: (previous: Value | null, next: Value) => Merged<Value>;
   shows: (value: Value | null) => boolean;
@@ -21,7 +24,7 @@ const source = <Value extends { sessionId: string }>({ interval, load, merge, sh
   let generation = 0;
   let state: Merged<Value> = { value: null, failed: false, kept: false };
   let inFlight = false;
-  const check = readCheck(interval, () => { retry(); }, changed);
+  const check = readCheck(interval, () => { retry(); }, changed, undefined, answerMs);
 
   const read = async (): Promise<void> => {
     if (inFlight || !sessionId || document.visibilityState !== 'visible') return;
@@ -89,7 +92,7 @@ export const createCardExtras = (interval: number, request: Request, changed: ()
     return result.status >= 200 && result.status < 300 ? parse(result.body) : null;
   };
   const cost = source({ interval, changed, load: load('/cost', parseSessionCost), merge: mergeCost, shows: (value) => value !== null && value.total !== null });
-  const repository = source({ interval, changed, load: load('/repository', parseRepository), merge: mergeRepository, shows: (value) => value?.repository === true });
+  const repository = source({ interval, answerMs: REPOSITORY_ANSWER_MS, changed, load: load('/repository', parseRepository), merge: mergeRepository, shows: (value) => value?.repository === true });
   let key = '';
   return {
     /** The session and the directory that are open. Another one forgets the values. */

@@ -159,6 +159,21 @@ describe('the reads of cost and repository', () => {
     assert.equal(page.values().old, true);
   });
 
+  test('give a repository read the time that the service may take for it', async () => {
+    const page = open();
+    page.extras.show('ses_one', '/invented');
+    await page.read();
+    await page.both();
+    await page.advance(10_000);
+    await page.read();
+    await page.of('/cost').at(-1)!.answer(cost());
+    // The service ends a read after about 8 seconds.
+    await page.advance(8_000);
+    assert.equal(page.values().old, false);
+    await page.advance(4_000);
+    assert.equal(page.values().old, true, 'a read that never answers is still a failed one');
+  });
+
   test('read nothing while the page is hidden', async () => {
     const page = open();
     page.extras.show('ses_one', '/invented');

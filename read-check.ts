@@ -19,7 +19,8 @@ const pageClock = (): Clock => ({
   clearTimeout: (id) => window.clearTimeout(id),
 });
 
-export const readCheck = (interval: number, retry: () => void, redraw: () => void, clock: Clock = pageClock()) => {
+/** `answerMs`: how long the read may take after the retry delay. */
+export const readCheck = (interval: number, retry: () => void, redraw: () => void, clock: Clock = pageClock(), answerMs = ANSWER_MS) => {
   let goodAt: number | null = null;
   let failures = 0;
   let due = false;
@@ -32,7 +33,7 @@ export const readCheck = (interval: number, retry: () => void, redraw: () => voi
     deadline = undefined;
   };
   /** The time that values may still look current: the interval, the retry delay, and the answer. */
-  const left = (): number => goodAt === null ? 0 : goodAt + interval + RETRY_DELAY_MS + ANSWER_MS - clock.now();
+  const left = (): number => goodAt === null ? 0 : goodAt + interval + RETRY_DELAY_MS + answerMs - clock.now();
   const arm = (delay: number): void => {
     clock.clearTimeout(deadline);
     deadline = clock.setTimeout(() => { due = true; overdue = true; redraw(); }, delay);
@@ -43,7 +44,7 @@ export const readCheck = (interval: number, retry: () => void, redraw: () => voi
     get overdue(): boolean { return overdue; },
     /** A read began. After a pause the values are old already, so the read gets the time to answer. */
     started(): void {
-      if (goodAt !== null && !due && deadline === undefined) arm(Math.max(ANSWER_MS, left()));
+      if (goodAt !== null && !due && deadline === undefined) arm(Math.max(answerMs, left()));
     },
     good(): void {
       stop();

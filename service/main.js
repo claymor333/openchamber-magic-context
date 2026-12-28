@@ -10309,7 +10309,8 @@ var READ_TIMEOUT_MS = 8000;
 var OUTPUT_BYTES = 4 * 1024 * 1024;
 var REPOSITORY_INTERVAL_MS = 1e4;
 var FAILED_INTERVAL_MS = 1500;
-var TIMED_OUT_INTERVAL_MS = 60000;
+var MAX_INTERVAL_MS = 60000;
+var DURATIONS_TO_WAIT = 10;
 var FOLDERS = 20;
 var UNTRACKED_FOLDER_FILES = 1000;
 var NEW_FILES = 200;
@@ -10652,12 +10653,18 @@ var createRepositoryReads = ({ directoryOf, read = readRepository, now = Date.no
       if (folder === null)
         return { schemaVersion: 1, sessionId, ...NOTHING, failed: false };
       let entry = folders.get(folder);
-      if (!entry || now() - entry.startedAt >= entry.keepMs) {
-        const started = { startedAt: now(), keepMs: Number.POSITIVE_INFINITY, value: read(folder) };
+      if (!entry || now() - entry.endedAt >= entry.keepMs) {
+        const startedAt = now();
+        const started = { endedAt: Number.POSITIVE_INFINITY, keepMs: 0, value: read(folder) };
+        const end = (failed, timedOut) => {
+          started.endedAt = now();
+          const shortest = failed ? FAILED_INTERVAL_MS : REPOSITORY_INTERVAL_MS;
+          started.keepMs = timedOut ? MAX_INTERVAL_MS : Math.min(MAX_INTERVAL_MS, Math.max(shortest, (started.endedAt - startedAt) * DURATIONS_TO_WAIT));
+        };
         started.value.then((result) => {
-          started.keepMs = result.timedOut ? TIMED_OUT_INTERVAL_MS : result.failed ? FAILED_INTERVAL_MS : REPOSITORY_INTERVAL_MS;
+          end(result.failed, result.timedOut);
         }, () => {
-          started.keepMs = FAILED_INTERVAL_MS;
+          end(true, false);
         });
         folders.delete(folder);
         folders.set(folder, started);
