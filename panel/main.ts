@@ -43,7 +43,7 @@ type CopyKey =
   | 'readFailure' | 'dataSourceNote' | 'remoteNote' | 'updatedAt' | 'level' | 'input' | 'total' | 'lastKnown'
   | 'emergency' | 'threshold' | 'materialized' | 'compaction' | 'cacheCause' | 'unknownCause' | 'cacheCategory'
   | 'streamCategory' | 'historianCategory' | 'dreamerCategory' | 'transformCategory' | 'progress' | 'running' | 'idle' | 'transformError'
-  | 'savedValue' | 'savedNote' | 'conversationSaved' | 'cacheTtl' | 'inContext';
+  | 'savedValue' | 'savedNote' | 'conversationSaved' | 'cacheTtl' | 'inContext' | 'activityState';
 
 type Copy = Record<CopyKey, string>;
 type PanelStatus = { label: string; tone: 'neutral' | 'success' | 'warning' | 'error' };
@@ -56,7 +56,7 @@ const messages = {
     currentSession: 'Current session', context: 'Context', usageUnavailable: 'Saved context usage is unavailable.',
     liveBreakdownUnavailable: 'Live components require a compatible local Magic Context RPC.', system: 'System',
     conversation: 'Conversation', memories: 'Memories', toolCalls: 'Tool calls', toolDefinitions: 'Tool definitions',
-    historian: 'Historian', compartments: 'Compartments', memorySection: 'Memory', inContext: 'Injected into context', storedMemories: 'Stored memories',
+    historian: 'Historian', compartments: 'Compartments', memorySection: 'Memory', inContext: 'Injected into context', activityState: 'Activity', storedMemories: 'Stored memories',
     statusSection: 'Status', queuedOperations: 'Queued operations', sessionNotes: 'Session notes', dreamer: 'Dreamer',
     liveStatusUnavailable: 'Live module status requires a compatible local Magic Context RPC.', stats: 'Stats',
     lastInputTokens: 'Last input tokens', cacheTimeline: 'Cache timeline', streamLog: 'Stream and plugin log',
@@ -82,7 +82,7 @@ const messages = {
     currentSession: 'Sesión actual', context: 'Contexto', usageUnavailable: 'El uso guardado del contexto no está disponible.',
     liveBreakdownUnavailable: 'Los componentes en vivo requieren una RPC local de Magic Context compatible.', system: 'Sistema',
     conversation: 'Conversación', memories: 'Memorias', toolCalls: 'Llamadas a herramientas', toolDefinitions: 'Definiciones de herramientas',
-    historian: 'Historial', compartments: 'Segmentos', memorySection: 'Memoria', inContext: 'Inyectadas en el contexto', storedMemories: 'Memorias guardadas',
+    historian: 'Historial', compartments: 'Segmentos', memorySection: 'Memoria', inContext: 'Inyectadas en el contexto', activityState: 'Actividad', storedMemories: 'Memorias guardadas',
     statusSection: 'Estado', queuedOperations: 'Operaciones en cola', sessionNotes: 'Notas de sesión', dreamer: 'Dreamer',
     liveStatusUnavailable: 'El estado de los módulos requiere una RPC local de Magic Context compatible.', stats: 'Estadísticas',
     lastInputTokens: 'Últimos tokens de entrada', cacheTimeline: 'Cronología de caché', streamLog: 'Registro del flujo y del plugin',
@@ -108,7 +108,7 @@ const messages = {
     currentSession: 'Session actuelle', context: 'Contexte', usageUnavailable: 'L’utilisation enregistrée du contexte est indisponible.',
     liveBreakdownUnavailable: 'Les composants en direct nécessitent une RPC locale Magic Context compatible.', system: 'Système',
     conversation: 'Conversation', memories: 'Mémoires', toolCalls: 'Appels d’outils', toolDefinitions: 'Définitions des outils',
-    historian: 'Historique', compartments: 'Compartiments', memorySection: 'Mémoire', inContext: 'Injectées dans le contexte', storedMemories: 'Mémoires stockées',
+    historian: 'Historique', compartments: 'Compartiments', memorySection: 'Mémoire', inContext: 'Injectées dans le contexte', activityState: 'Activité', storedMemories: 'Mémoires stockées',
     statusSection: 'État', queuedOperations: 'Opérations en attente', sessionNotes: 'Notes de session', dreamer: 'Dreamer',
     liveStatusUnavailable: 'L’état des modules nécessite une RPC locale Magic Context compatible.', stats: 'Statistiques',
     lastInputTokens: 'Derniers jetons d’entrée', cacheTimeline: 'Chronologie du cache', streamLog: 'Journal du flux et du plugin',
@@ -134,7 +134,7 @@ const messages = {
     currentSession: 'Aktuelle Sitzung', context: 'Kontext', usageUnavailable: 'Gespeicherte Kontextnutzung ist nicht verfügbar.',
     liveBreakdownUnavailable: 'Live-Komponenten erfordern eine kompatible lokale Magic-Context-RPC.', system: 'System',
     conversation: 'Unterhaltung', memories: 'Erinnerungen', toolCalls: 'Tool-Aufrufe', toolDefinitions: 'Tool-Definitionen',
-    historian: 'Historie', compartments: 'Kompartimente', memorySection: 'Speicher', inContext: 'In den Kontext eingefügt', storedMemories: 'Gespeicherte Erinnerungen',
+    historian: 'Historie', compartments: 'Kompartimente', memorySection: 'Speicher', inContext: 'In den Kontext eingefügt', activityState: 'Aktivität', storedMemories: 'Gespeicherte Erinnerungen',
     statusSection: 'Status', queuedOperations: 'Vorgänge in der Warteschlange', sessionNotes: 'Sitzungsnotizen', dreamer: 'Dreamer',
     liveStatusUnavailable: 'Der Live-Modulstatus erfordert eine kompatible lokale Magic-Context-RPC.', stats: 'Statistik',
     lastInputTokens: 'Letzte Eingabetokens', cacheTimeline: 'Cache-Zeitachse', streamLog: 'Stream- und Plugin-Protokoll',
@@ -160,7 +160,7 @@ const messages = {
     currentSession: '現在のセッション', context: 'コンテキスト', usageUnavailable: '保存されたコンテキスト使用量を利用できません。',
     liveBreakdownUnavailable: 'ライブ構成には互換性のあるローカル Magic Context RPC が必要です。', system: 'システム',
     conversation: '会話', memories: 'メモリ', toolCalls: 'ツール呼び出し', toolDefinitions: 'ツール定義',
-    historian: '履歴管理', compartments: 'コンパートメント', memorySection: 'メモリ', inContext: 'コンテキストに注入済み', storedMemories: '保存済みメモリ',
+    historian: '履歴管理', compartments: 'コンパートメント', memorySection: 'メモリ', inContext: 'コンテキストに注入済み', activityState: '動作状況', storedMemories: '保存済みメモリ',
     statusSection: '状態', queuedOperations: 'キュー内の操作', sessionNotes: 'セッションノート', dreamer: 'Dreamer',
     liveStatusUnavailable: 'モジュールのライブ状態には互換性のあるローカル Magic Context RPC が必要です。', stats: '統計',
     lastInputTokens: '直近の入力トークン', cacheTimeline: 'キャッシュのタイムライン', streamLog: 'ストリームとプラグインのログ',
@@ -186,7 +186,7 @@ const messages = {
     currentSession: '현재 세션', context: '컨텍스트', usageUnavailable: '저장된 컨텍스트 사용량을 사용할 수 없습니다.',
     liveBreakdownUnavailable: '실시간 구성 요소에는 호환되는 로컬 Magic Context RPC가 필요합니다.', system: '시스템',
     conversation: '대화', memories: '메모리', toolCalls: '도구 호출', toolDefinitions: '도구 정의',
-    historian: '히스토리언', compartments: '구획', memorySection: '메모리', inContext: '컨텍스트에 주입됨', storedMemories: '저장된 메모리',
+    historian: '히스토리언', compartments: '구획', memorySection: '메모리', inContext: '컨텍스트에 주입됨', activityState: '동작 상태', storedMemories: '저장된 메모리',
     statusSection: '상태', queuedOperations: '대기 중인 작업', sessionNotes: '세션 노트', dreamer: 'Dreamer',
     liveStatusUnavailable: '모듈 실시간 상태에는 호환되는 로컬 Magic Context RPC가 필요합니다.', stats: '통계',
     lastInputTokens: '최근 입력 토큰', cacheTimeline: '캐시 타임라인', streamLog: '스트림 및 플러그인 로그',
@@ -212,7 +212,7 @@ const messages = {
     currentSession: 'Bieżąca sesja', context: 'Kontekst', usageUnavailable: 'Zapisane użycie kontekstu jest niedostępne.',
     liveBreakdownUnavailable: 'Dane komponentów na żywo wymagają zgodnego lokalnego RPC Magic Context.', system: 'System',
     conversation: 'Rozmowa', memories: 'Wspomnienia', toolCalls: 'Wywołania narzędzi', toolDefinitions: 'Definicje narzędzi',
-    historian: 'Historian', compartments: 'Segmenty', memorySection: 'Pamięć', inContext: 'Wstrzyknięte do kontekstu', storedMemories: 'Zapisane wspomnienia',
+    historian: 'Historian', compartments: 'Segmenty', memorySection: 'Pamięć', inContext: 'Wstrzyknięte do kontekstu', activityState: 'Aktywność', storedMemories: 'Zapisane wspomnienia',
     statusSection: 'Stan', queuedOperations: 'Operacje w kolejce', sessionNotes: 'Notatki sesji', dreamer: 'Dreamer',
     liveStatusUnavailable: 'Bieżący stan modułów wymaga zgodnego lokalnego RPC Magic Context.', stats: 'Statystyki',
     lastInputTokens: 'Ostatnie tokeny wejściowe', cacheTimeline: 'Oś czasu pamięci podręcznej', streamLog: 'Dziennik strumienia i wtyczki',
@@ -238,7 +238,7 @@ const messages = {
     currentSession: 'Sessão atual', context: 'Contexto', usageUnavailable: 'O uso salvo do contexto não está disponível.',
     liveBreakdownUnavailable: 'Os componentes em tempo real exigem uma RPC local compatível do Magic Context.', system: 'Sistema',
     conversation: 'Conversa', memories: 'Memórias', toolCalls: 'Chamadas de ferramentas', toolDefinitions: 'Definições de ferramentas',
-    historian: 'Histórico', compartments: 'Compartimentos', memorySection: 'Memória', inContext: 'Injetadas no contexto', storedMemories: 'Memórias salvas',
+    historian: 'Histórico', compartments: 'Compartimentos', memorySection: 'Memória', inContext: 'Injetadas no contexto', activityState: 'Atividade', storedMemories: 'Memórias salvas',
     statusSection: 'Status', queuedOperations: 'Operações na fila', sessionNotes: 'Notas da sessão', dreamer: 'Dreamer',
     liveStatusUnavailable: 'O status dos módulos exige uma RPC local compatível do Magic Context.', stats: 'Estatísticas',
     lastInputTokens: 'Últimos tokens de entrada', cacheTimeline: 'Linha do tempo do cache', streamLog: 'Log do fluxo e do plugin',
@@ -264,7 +264,7 @@ const messages = {
     currentSession: 'Geçerli oturum', context: 'Bağlam', usageUnavailable: 'Kaydedilmiş bağlam kullanımı kullanılamıyor.',
     liveBreakdownUnavailable: 'Canlı bileşenler için uyumlu bir yerel Magic Context RPC gerekir.', system: 'Sistem',
     conversation: 'Konuşma', memories: 'Anılar', toolCalls: 'Araç çağrıları', toolDefinitions: 'Araç tanımları',
-    historian: 'Geçmiş', compartments: 'Bölümler', memorySection: 'Bellek', inContext: 'Bağlama eklenen', storedMemories: 'Kaydedilmiş anılar',
+    historian: 'Geçmiş', compartments: 'Bölümler', memorySection: 'Bellek', inContext: 'Bağlama eklenen', activityState: 'Etkinlik', storedMemories: 'Kaydedilmiş anılar',
     statusSection: 'Durum', queuedOperations: 'Kuyruktaki işlemler', sessionNotes: 'Oturum notları', dreamer: 'Dreamer',
     liveStatusUnavailable: 'Modül canlı durumu için uyumlu bir yerel Magic Context RPC gerekir.', stats: 'İstatistikler',
     lastInputTokens: 'Son giriş belirteçleri', cacheTimeline: 'Önbellek zaman çizelgesi', streamLog: 'Akış ve eklenti günlüğü',
@@ -290,7 +290,7 @@ const messages = {
     currentSession: 'Поточна сесія', context: 'Контекст', usageUnavailable: 'Збережене використання контексту недоступне.',
     liveBreakdownUnavailable: 'Для поточних компонентів потрібен сумісний локальний RPC Magic Context.', system: 'Система',
     conversation: 'Розмова', memories: 'Спогади', toolCalls: 'Виклики інструментів', toolDefinitions: 'Визначення інструментів',
-    historian: 'Історія', compartments: 'Сегменти', memorySection: 'Пам’ять', inContext: 'Додано до контексту', storedMemories: 'Збережені спогади',
+    historian: 'Історія', compartments: 'Сегменти', memorySection: 'Пам’ять', inContext: 'Додано до контексту', activityState: 'Активність', storedMemories: 'Збережені спогади',
     statusSection: 'Стан', queuedOperations: 'Операції в черзі', sessionNotes: 'Нотатки сеансу', dreamer: 'Dreamer',
     liveStatusUnavailable: 'Для поточного стану модулів потрібен сумісний локальний RPC Magic Context.', stats: 'Статистика',
     lastInputTokens: 'Останні вхідні токени', cacheTimeline: 'Хронологія кешу', streamLog: 'Журнал потоку й плагіна',
@@ -316,7 +316,7 @@ const messages = {
     currentSession: '当前会话', context: '上下文', usageUnavailable: '无法读取已保存的上下文用量。',
     liveBreakdownUnavailable: '实时组件需要兼容的本地 Magic Context RPC。', system: '系统',
     conversation: '对话', memories: '记忆', toolCalls: '工具调用', toolDefinitions: '工具定义',
-    historian: '历史记录', compartments: '分段', memorySection: '记忆', inContext: '已注入上下文', storedMemories: '已存储记忆',
+    historian: '历史记录', compartments: '分段', memorySection: '记忆', inContext: '已注入上下文', activityState: '运行状态', storedMemories: '已存储记忆',
     statusSection: '状态', queuedOperations: '排队操作', sessionNotes: '会话笔记', dreamer: 'Dreamer',
     liveStatusUnavailable: '模块实时状态需要兼容的本地 Magic Context RPC。', stats: '统计',
     lastInputTokens: '最近输入令牌', cacheTimeline: '缓存时间线', streamLog: '流与插件日志',
@@ -342,7 +342,7 @@ const messages = {
     currentSession: '目前工作階段', context: '脈絡', usageUnavailable: '無法讀取已儲存的脈絡用量。',
     liveBreakdownUnavailable: '即時組成需要相容的本機 Magic Context RPC。', system: '系統',
     conversation: '對話', memories: '記憶', toolCalls: '工具呼叫', toolDefinitions: '工具定義',
-    historian: '歷史記錄', compartments: '分段', memorySection: '記憶', inContext: '已注入脈絡', storedMemories: '已儲存記憶',
+    historian: '歷史記錄', compartments: '分段', memorySection: '記憶', inContext: '已注入脈絡', activityState: '執行狀態', storedMemories: '已儲存記憶',
     statusSection: '狀態', queuedOperations: '排隊中的作業', sessionNotes: '工作階段筆記', dreamer: 'Dreamer',
     liveStatusUnavailable: '模組即時狀態需要相容的本機 Magic Context RPC。', stats: '統計',
     lastInputTokens: '最近輸入權杖', cacheTimeline: '快取時間軸', streamLog: '串流與外掛記錄',
@@ -591,7 +591,7 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
   }
 
   const dreamer = appendSection(container, t('dreamer'));
-  appendRow(dreamer, t('dreamer'), live?.activity.dreamerRunning === null || !live
+  appendRow(dreamer, t('activityState'), live?.activity.dreamerRunning === null || !live
     ? t('unavailable')
     : live.activity.dreamerRunning ? t('running') : t('idle'));
   const liveDreamerRun = live?.activity.lastDreamerRunAt;

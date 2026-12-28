@@ -661,7 +661,7 @@ describe('the rows under the card', () => {
   const rows = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.root.findAll((element) => element.className === 'mc-row-label').map((element) => element.textContent);
   const doubled = ['Compartments', 'Historian', 'Stored memories', 'Queued operations', 'Session notes', 'Threshold'];
   // A card shows a token count in fewer digits than its row, and shows no limit, no idle Dreamer, and no memory blocks.
-  const kept = ['Context', 'Last input tokens', 'Cache read', 'Cache write', 'System', 'Conversation', 'Memories', 'Tool calls', 'Tool definitions', 'Dreamer', 'Updated', 'Cache TTL'];
+  const kept = ['Context', 'Last input tokens', 'Cache read', 'Cache write', 'System', 'Conversation', 'Memories', 'Tool calls', 'Tool definitions', 'Activity', 'Updated', 'Cache TTL'];
 
   test('leaves out the rows that the card shows with the same value, and keeps the others', async () => {
     const panel = await openPanel();
@@ -687,12 +687,23 @@ describe('the rows under the card', () => {
 
 describe('names in the panel', () => {
   type Panel = Awaited<ReturnType<typeof openPanel>>;
+  // Every name with its value: the lines and the legend of the card, and the rows of the sections.
+  const named = (panel: Panel) => [['mc-item', 'mc-name', 'mc-figure'], ['mc-key', 'mc-key-name', 'mc-key-value'], ['mc-row', 'mc-row-label', 'mc-row-value']]
+    .flatMap(([box, name, value]) => panel.root.findAll((element) => element.className.split(' ').includes(box!)).flatMap((element) => {
+      const found = [name, value].map((className) => element.find((child) => child.className.split(' ').includes(className!))?.text);
+      return found[0] === undefined ? [] : [{ box: box!, name: found[0], value: found[1]! }];
+    }));
   const section = (panel: Panel, title: string) => panel.root.find((element) => element.children[0]?.className === 'mc-section-title' && element.children[0]!.textContent === title)!;
   const rowsOf = (panel: Panel, title: string) => section(panel, title).findAll((element) => element.className === 'mc-row').map((row) => [row.children[0]!.textContent, row.children[1]!.textContent]);
 
   test('says that the memories of the Memory section are those in the context', async () => {
     const panel = await openPanel();
     assert.deepEqual(rowsOf(panel, 'Memory'), [['Injected into context', '6']]);
+  });
+
+  test('names the state of the Dreamer apart from the time of its last run on the card', async () => {
+    const panel = await openPanel();
+    assert.deepEqual(rowsOf(panel, 'Dreamer')[0], ['Activity', 'Idle']);
   });
 });
 
