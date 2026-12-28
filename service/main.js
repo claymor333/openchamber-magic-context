@@ -4075,6 +4075,20 @@ var sessionCostSchema = object({
   subagents: nullable(number2()),
   subagentCount: number2()
 });
+var repositoryChangesSchema = object({ files: number2(), additions: nullable(number2()), deletions: nullable(number2()) });
+var repositoryOperationSchema = _enum(["rebase", "merge", "cherry-pick", "revert", "bisect"]);
+var repositorySchema = object({
+  schemaVersion: literal(1),
+  sessionId: string2(),
+  repository: boolean2(),
+  failed: boolean2(),
+  project: nullable(string2()),
+  branch: nullable(string2()),
+  ahead: nullable(number2()),
+  behind: nullable(number2()),
+  operation: nullable(repositoryOperationSchema),
+  changes: nullable(repositoryChangesSchema)
+});
 var parsed = (schema) => (body) => {
   try {
     const result = schema.safeParse(JSON.parse(body));
@@ -4084,6 +4098,7 @@ var parsed = (schema) => (body) => {
   }
 };
 var parseSessionCost = parsed(sessionCostSchema);
+var parseRepository = parsed(repositorySchema);
 
 // command-view.ts
 var supportedLocales = ["en", "es", "fr", "de", "ja", "ko", "pl", "pt-BR", "tr", "uk", "zh-CN", "zh-TW"];
@@ -10284,6 +10299,364 @@ ${parsed.message}`).digest("hex").slice(0, 16)}`;
   };
 };
 
+// service/repository.ts
+import { spawn } from "node:child_process";
+import { constants as constants5 } from "node:fs";
+import { open as open2, realpath, stat as stat4 } from "node:fs/promises";
+import path12 from "node:path";
+var COMMAND_TIMEOUT_MS = 5000;
+var READ_TIMEOUT_MS = 8000;
+var OUTPUT_BYTES = 4 * 1024 * 1024;
+var REPOSITORY_INTERVAL_MS = 1e4;
+var FAILED_INTERVAL_MS = 1500;
+var TIMED_OUT_INTERVAL_MS = 60000;
+var FOLDERS = 20;
+var UNTRACKED_FOLDER_FILES = 1000;
+var NEW_FILES = 200;
+var NEW_FILE_BYTES = 1024 * 1024;
+var FILTERS = 50;
+var INHERITED = ["PATH", "HOME", "USER", "LOGNAME", "XDG_CONFIG_HOME", "TMPDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR"];
+var environment = () => ({
+  ...Object.fromEntries(INHERITED.flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+  LANG: "C",
+  LC_ALL: "C",
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
+  GIT_PAGER: "cat",
+  PAGER: "cat",
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_ALLOW_PROTOCOL: ""
+});
+var SETTINGS = [
+  "core.fsmonitor=false",
+  "core.hooksPath=/dev/null",
+  "core.pager=cat",
+  "core.askPass=",
+  "log.showSignature=false",
+  "protocol.allow=never",
+  "submodule.recurse=false",
+  "status.submoduleSummary=false"
+];
+var run = (command, folder, args, timeoutMs, limit) => new Promise((resolve) => {
+  const failure = { code: null, text: "", stderr: "", failed: true };
+  if (timeoutMs <= 0) {
+    resolve({ ...failure, timedOut: true });
+    return;
+  }
+  const group = process.platform !== "win32";
+  const child = spawn(command, args, { cwd: folder, env: environment(), shell: false, stdio: ["ignore", "pipe", "pipe"], detached: group, windowsHide: true });
+  const chunks = [];
+  let bytes = 0;
+  let stderr = "";
+  let done = false;
+  const end = (output) => {
+    if (done)
+      return;
+    done = true;
+    clearTimeout(timer);
+    resolve(output);
+  };
+  const kill = () => {
+    try {
+      if (group && child.pid)
+        process.kill(-child.pid, "SIGKILL");
+      else
+        child.kill("SIGKILL");
+    } catch {}
+  };
+  const timer = setTimeout(() => {
+    kill();
+    end({ ...failure, timedOut: true });
+  }, timeoutMs);
+  child.stdout.on("data", (chunk) => {
+    bytes += chunk.length;
+    if (bytes > limit) {
+      kill();
+      end({ ...failure, timedOut: false });
+    } else
+      chunks.push(chunk);
+  });
+  child.stderr.on("data", (chunk) => {
+    if (stderr.length < 2000)
+      stderr += chunk.toString("utf8");
+  });
+  child.on("error", () => end({ ...failure, timedOut: false }));
+  child.on("close", (code) => end({ code, text: Buffer.concat(chunks).toString("utf8"), stderr, timedOut: false, failed: code !== 0 }));
+});
+var NOTHING = { repository: false, project: null, branch: null, ahead: null, behind: null, operation: null, changes: null };
+var filterSwitches = async (git) => {
+  const output = await git(["config", "--show-scope", "--name-only", "-z", "--get-regexp", "^filter\\."]);
+  if (output.code === 1)
+    return [];
+  if (output.failed)
+    return null;
+  const fields = output.text.split("\x00");
+  const names = new Set;
+  for (let index = 0;index + 1 < fields.length; index += 2) {
+    const scope = fields[index];
+    if (scope !== "local" && scope !== "worktree")
+      continue;
+    const key = fields[index + 1];
+    names.add(key.slice("filter.".length, key.lastIndexOf(".")));
+  }
+  if (names.size > FILTERS || [...names].some((name) => name.includes("=")))
+    return null;
+  return [...names].flatMap((name) => ["clean=", "smudge=", "process=", "required=false"].flatMap((setting) => ["-c", `filter.${name}.${setting}`]));
+};
+var exists = (file) => stat4(file).then(() => true, () => false);
+var operationOf = async (gitDirectory) => {
+  for (const [marker, operation] of [
+    ["rebase-merge", "rebase"],
+    ["rebase-apply", "rebase"],
+    ["MERGE_HEAD", "merge"],
+    ["CHERRY_PICK_HEAD", "cherry-pick"],
+    ["REVERT_HEAD", "revert"],
+    ["BISECT_LOG", "bisect"]
+  ]) {
+    if (await exists(path12.join(gitDirectory, marker)))
+      return operation;
+  }
+  return null;
+};
+var parseStatus = (text) => {
+  const [head = "", ...records] = text.split("\x00");
+  const files = [];
+  for (let index = 0;index < records.length; index += 1) {
+    const record = records[index];
+    if (record.length < 4)
+      continue;
+    const code = record.slice(0, 2);
+    files.push({ code, path: record.slice(3) });
+    if (/[RC]/.test(code))
+      index += 1;
+  }
+  return { head, files };
+};
+var expandFolders = async (git, files) => {
+  const folders = files.filter((file) => file.code === "??" && file.path.endsWith("/"));
+  if (!folders.length)
+    return files;
+  const listed = await git(["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...folders.map((folder) => folder.path)]);
+  if (listed.failed)
+    return null;
+  const paths = listed.text.split("\x00").filter(Boolean);
+  return files.flatMap((file) => {
+    if (!folders.includes(file))
+      return [file];
+    const inside = paths.filter((entry) => entry.startsWith(file.path));
+    return !inside.length || inside.length > UNTRACKED_FOLDER_FILES || inside.includes(file.path) ? [file] : inside.map((entry) => ({ code: "??", path: entry }));
+  });
+};
+var numbers = (text) => {
+  const stats = new Map;
+  const tokens = text.split("\x00");
+  for (let index = 0;index < tokens.length; index += 1) {
+    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(tokens[index]);
+    if (!match)
+      continue;
+    let file = match[3];
+    if (!file) {
+      file = tokens[index + 2] ?? "";
+      index += 2;
+    }
+    const before = stats.get(file) ?? { insertions: 0, deletions: 0 };
+    stats.set(file, { insertions: before.insertions + (Number(match[1]) || 0), deletions: before.deletions + (Number(match[2]) || 0) });
+  }
+  return stats;
+};
+var newLines = async (file) => {
+  let handle = null;
+  try {
+    handle = await open2(file, constants5.O_RDONLY | (constants5.O_NOFOLLOW ?? 0) | (constants5.O_NONBLOCK ?? 0));
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > NEW_FILE_BYTES)
+      return null;
+    const content = await handle.readFile();
+    if (content.includes(0))
+      return 0;
+    let lines = 0;
+    for (let at = content.indexOf(10);at !== -1; at = content.indexOf(10, at + 1))
+      lines += 1;
+    return content.length && content[content.length - 1] !== 10 ? lines + 1 : lines;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+};
+var changesOf = async (git, root, files) => {
+  const expanded = await expandFolders(git, files);
+  if (!expanded)
+    return null;
+  const count = { files: expanded.length, additions: null, deletions: null };
+  if (!expanded.length)
+    return { changes: { files: 0, additions: 0, deletions: 0 }, failed: false, timedOut: false };
+  const options = ["--numstat", "-z", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"];
+  const staged = await git(["diff", "--cached", ...options]);
+  const working = staged.failed ? staged : await git(["diff-files", "-M", ...options]);
+  if (working.failed)
+    return { changes: count, failed: true, timedOut: working.timedOut };
+  const stagedStats = numbers(staged.text);
+  const workingStats = numbers(working.text);
+  let counted = 0;
+  for (const file of expanded) {
+    if (counted >= NEW_FILES)
+      break;
+    const kind = file.code[1] !== " " ? file.code[1] : file.code[0];
+    if (kind !== "?" && kind !== "A")
+      continue;
+    const target = file.code[1] === "?" || file.code[1] === "A" ? workingStats : stagedStats;
+    if ((target.get(file.path)?.insertions ?? 0) > 0)
+      continue;
+    const lines = await newLines(path12.join(root, file.path));
+    if (lines === null)
+      continue;
+    target.set(file.path, { insertions: lines, deletions: 0 });
+    counted += 1;
+  }
+  const all = [...stagedStats.values(), ...workingStats.values()];
+  return {
+    changes: { files: expanded.length, additions: all.reduce((sum, file) => sum + file.insertions, 0), deletions: all.reduce((sum, file) => sum + file.deletions, 0) },
+    failed: false,
+    timedOut: false
+  };
+};
+var unpublished = async (git, branch, upstreamGone) => {
+  const line = async (args) => {
+    const output = await git(args);
+    return output.failed ? "" : output.text.trim();
+  };
+  const resolves = async (ref) => !ref.startsWith("-") && !!await line(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const parents = async () => {
+    const recorded = await line(["config", "--get", `branch.${branch}.gh-merge-base`]);
+    const created = (await line(["reflog", "show", "--format=%gs", `refs/heads/${branch}`, "--"])).split(`
+`).reverse().map((subject) => /^branch: Created from (.+)$/.exec(subject.trim())?.[1]).find(Boolean) ?? "";
+    let source = "";
+    if (created && created !== branch && !created.startsWith("-") && !/^HEAD(@|$)|^[0-9a-f]{7,40}$/i.test(created)) {
+      const full = await line(["rev-parse", "--symbolic-full-name", created]);
+      if (full.startsWith("refs/heads/") || full.startsWith("refs/remotes/") && full.split("/").slice(3).join("/") !== branch)
+        source = created;
+    }
+    const parent = recorded && recorded !== branch ? recorded : source;
+    if (!parent)
+      return [];
+    const remotes = (await line(["remote"])).split(`
+`).filter(Boolean);
+    return [parent, ...remotes.map((remote) => `${remote}/${parent}`)];
+  };
+  const originHead = (await line(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])).replace(/^refs\/remotes\//, "");
+  let base = null;
+  for (const ref of [...await parents(), originHead, "origin/main", "origin/master", "main", "master"]) {
+    if (ref && ref !== branch && await resolves(ref)) {
+      base = ref;
+      break;
+    }
+  }
+  if (!base && !upstreamGone)
+    return null;
+  const count = await line(["rev-list", "--count", "--ignore-missing", "HEAD", "--not", ...base ? [base] : [], "--remotes", "--"]);
+  return /^\d+$/.test(count) ? Number(count) : null;
+};
+var inside = (folder, root) => {
+  const relative = path12.relative(root, folder);
+  return relative !== ".." && !relative.startsWith(`..${path12.sep}`) && !path12.isAbsolute(relative);
+};
+var readRepository = async (folder, { command = "git", commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES } = {}) => {
+  const none = { ...NOTHING, failed: false, timedOut: false };
+  const broken = { ...NOTHING, failed: true, timedOut: false };
+  if (!await stat4(folder).then((info) => info.isDirectory(), () => false))
+    return none;
+  const deadline = Date.now() + Math.min(READ_TIMEOUT_MS, commandTimeoutMs * 4);
+  let timedOut = false;
+  let switches = [];
+  let cwd = folder;
+  const git = async (args) => {
+    const output = await run(command, cwd, [
+      "--no-optional-locks",
+      "--no-pager",
+      ...SETTINGS.flatMap((setting) => ["-c", setting]),
+      ...switches,
+      ...args
+    ], Math.min(commandTimeoutMs, deadline - Date.now()), outputBytes);
+    timedOut ||= output.timedOut;
+    return output;
+  };
+  const found = await git(["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]);
+  if (found.failed) {
+    return /not a git repository|must be run in a work tree/i.test(found.stderr) ? none : { ...broken, timedOut };
+  }
+  const [top = "", gitDirectory = "", common = ""] = found.text.split(`
+`);
+  const [root, real] = await Promise.all([realpath(top), realpath(folder)]).catch(() => ["", ""]);
+  if (!root || !inside(real, root))
+    return none;
+  const commonDirectory = path12.resolve(folder, common);
+  const project = path12.basename(path12.basename(commonDirectory) === ".git" ? path12.dirname(commonDirectory) : root) || null;
+  cwd = root;
+  const result = { ...NOTHING, repository: true, project, failed: false, timedOut: false };
+  result.operation = await operationOf(gitDirectory);
+  const head = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  result.branch = head.code === 1 ? "HEAD" : head.failed ? null : head.text.replace(/\n$/, "");
+  const detached = head.code === 1;
+  const filters = await filterSwitches(git);
+  if (!filters)
+    return { ...result, failed: true, timedOut };
+  switches = filters;
+  const status = await git(["status", "--porcelain", "-b", "-z", "-unormal", "--ahead-behind", "--ignore-submodules=dirty"]);
+  if (status.failed)
+    return { ...result, failed: true, timedOut };
+  const { head: line, files } = parseStatus(status.text);
+  const counted = await changesOf(git, root, files);
+  result.changes = counted?.changes ?? null;
+  const tracking = line.includes("...");
+  const gone = /\[gone\]$/.test(line);
+  const unborn = /^## (No commits yet on|Initial commit on) /.test(line);
+  const count = (word) => Number(new RegExp(`\\[[^\\]]*\\b${word} (\\d+)`).exec(line)?.[1] ?? 0);
+  if (!detached && !unborn) {
+    if (tracking && !gone) {
+      result.ahead = count("ahead");
+      result.behind = count("behind");
+    } else if (result.branch) {
+      result.ahead = await unpublished(git, result.branch, gone);
+      result.behind = result.ahead === null ? null : 0;
+    }
+  }
+  result.failed = !counted || counted.failed || head.failed && !detached;
+  result.timedOut = timedOut;
+  return result;
+};
+var createRepositoryReads = ({ directoryOf, read = readRepository, now = Date.now }) => {
+  const folders = new Map;
+  return {
+    async read(sessionId) {
+      const folder = await directoryOf(sessionId);
+      if (folder === null)
+        return { schemaVersion: 1, sessionId, ...NOTHING, failed: false };
+      let entry = folders.get(folder);
+      if (!entry || now() - entry.startedAt >= entry.keepMs) {
+        const started = { startedAt: now(), keepMs: Number.POSITIVE_INFINITY, value: read(folder) };
+        started.value.then((result) => {
+          started.keepMs = result.timedOut ? TIMED_OUT_INTERVAL_MS : result.failed ? FAILED_INTERVAL_MS : REPOSITORY_INTERVAL_MS;
+        }, () => {
+          started.keepMs = FAILED_INTERVAL_MS;
+        });
+        folders.delete(folder);
+        folders.set(folder, started);
+        for (const oldest of folders.keys()) {
+          if (folders.size <= FOLDERS)
+            break;
+          folders.delete(oldest);
+        }
+        entry = started;
+      }
+      const { timedOut: _timedOut, ...result } = await entry.value;
+      return { schemaVersion: 1, sessionId, ...result };
+    }
+  };
+};
+
 // service/session-cost.ts
 var SESSION_TREE_LIMIT = 1000;
 var readSessionCost = async (databasePath, sessionId) => {
@@ -10336,14 +10709,14 @@ var readSessionCost = async (databasePath, sessionId) => {
 };
 
 // service/dashboard-editing.ts
-import path14 from "node:path";
+import path15 from "node:path";
 
 // service/dashboard-writes-settings.ts
 var id = optional(string2().check(_regex(/^[a-f0-9]{16}$/)));
 var project = optional(string2().check(refine(isProjectId)));
 var token = string2().check(_maxLength(100));
-var path12 = array(string2()).check(_minLength(1), _maxLength(8));
-var change = union([strictObject({ path: path12, remove: literal(true) }), strictObject({ path: path12, value: unknown() })]);
+var path13 = array(string2()).check(_minLength(1), _maxLength(8));
+var change = union([strictObject({ path: path13, remove: literal(true) }), strictObject({ path: path13, value: unknown() })]);
 var saveBody = strictObject({
   scope: _enum(["user", "project"]),
   id,
@@ -10944,14 +11317,14 @@ var dashboardWrites = {
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync, writeFileSync, chmodSync } from "node:fs";
 import fs9 from "node:fs/promises";
-import path13 from "node:path";
+import path14 from "node:path";
 var ROWS = "recovery";
 var CONFIG_BACKUPS = "config-backups";
 var KEPT_ACTIONS = 100;
 var COPY_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-\d{8}-[0-9a-f]{8}\.json$/;
 var saved = 0;
 var rowFolder = (dataDirectory) => {
-  const folder = path13.join(dataDirectory, ROWS);
+  const folder = path14.join(dataDirectory, ROWS);
   mkdirSync(folder, { recursive: true, mode: 448 });
   if (!lstatSync(folder).isDirectory())
     throw new Error("Not a folder");
@@ -10977,7 +11350,7 @@ var createRecoveryStore = (dataDirectory) => ({
     const folder = rowFolder(dataDirectory);
     const time = new Date().toISOString();
     saved += 1;
-    const file = path13.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes4(4).toString("hex")}.json`);
+    const file = path14.join(folder, `${time.replaceAll(":", "-")}-${String(saved).padStart(8, "0")}-${randomBytes4(4).toString("hex")}.json`);
     const handle = openSync(file, "wx", 384);
     try {
       writeFileSync(handle, json({ action, time, kept }));
@@ -10995,7 +11368,7 @@ var createRecoveryStore = (dataDirectory) => ({
         try {
           const copies = readdirSync(folder).filter((name) => COPY_NAME.test(name)).sort();
           for (const name of copies.slice(0, -KEPT_ACTIONS))
-            remove4(path13.join(folder, name));
+            remove4(path14.join(folder, name));
         } catch {}
       }
     };
@@ -11005,7 +11378,7 @@ var countCopies = async (dataDirectory) => {
   let count = 0;
   for (const name of [ROWS, CONFIG_BACKUPS]) {
     try {
-      const folder = path13.join(dataDirectory, name);
+      const folder = path14.join(dataDirectory, name);
       if (!(await fs9.lstat(folder)).isDirectory())
         continue;
       const found = await fs9.readdir(folder, { recursive: true, withFileTypes: true });
@@ -11018,7 +11391,7 @@ var countCopies = async (dataDirectory) => {
   return count;
 };
 var clearCopies = async (dataDirectory) => {
-  const results = await Promise.allSettled([ROWS, CONFIG_BACKUPS].map((name) => fs9.rm(path13.join(dataDirectory, name), { recursive: true, force: true })));
+  const results = await Promise.allSettled([ROWS, CONFIG_BACKUPS].map((name) => fs9.rm(path14.join(dataDirectory, name), { recursive: true, force: true })));
   if (results.some((result) => result.status === "rejected"))
     throw new Error("Not all copies were removed");
 };
@@ -11147,7 +11520,7 @@ var createEditing = (config, options = {}) => {
   const runConfig = async (write, input) => {
     if (!options.dataDirectory)
       return refused("copy-failed");
-    const backupDir = path14.join(options.dataDirectory, CONFIG_BACKUPS);
+    const backupDir = path15.join(options.dataDirectory, CONFIG_BACKUPS);
     let code;
     try {
       code = CONFIG_CODES[(await inTurn(() => write.run(input, { paths: config.paths, now: Date.now(), backupDir }))).code];
@@ -11649,6 +12022,7 @@ var createExtensionService = ({
     return sessionDirectory(config.paths.openCodeDatabase, sessionId);
   };
   const replies = createCommandReplies({ storageDir: config.paths.magicContextStorageDir, directoryOf });
+  const repositories = createRepositoryReads({ directoryOf });
   let activeRequests = 0;
   return http2.createServer((request, response) => {
     if (!isAuthorized(request.headers.authorization, token)) {
@@ -11741,14 +12115,14 @@ var createExtensionService = ({
       });
       return;
     }
-    if (url.pathname === "/cost") {
+    if (url.pathname === "/cost" || url.pathname === "/repository") {
       const sessionId = url.searchParams.get("sessionId");
       if (!onlyQueryKeys(url, ["sessionId"]) || sessionId === null || !validateSessionId(sessionId)) {
         reply(response, 400, { error: "invalid-request" });
         return;
       }
       activeRequests += 1;
-      const value = config.state === "invalid" ? Promise.reject(new Error("configuration-invalid")) : readSessionCost(config.paths.openCodeDatabase, sessionId);
+      const value = url.pathname === "/cost" ? config.state === "invalid" ? Promise.reject(new Error("configuration-invalid")) : readSessionCost(config.paths.openCodeDatabase, sessionId) : repositories.read(sessionId);
       value.then((body) => reply(response, 200, body)).catch(() => {
         reply(response, 500, { error: "diagnostics-unavailable" });
       }).finally(() => {

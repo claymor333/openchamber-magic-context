@@ -305,6 +305,28 @@ export const sessionCostSchema = z.object({
 });
 export type SessionCost = z.infer<typeof sessionCostSchema>;
 
+const repositoryChangesSchema = z.object({ files: z.number(), additions: z.nullable(z.number()), deletions: z.nullable(z.number()) });
+export type RepositoryChanges = z.infer<typeof repositoryChangesSchema>;
+
+const repositoryOperationSchema = z.enum(['rebase', 'merge', 'cherry-pick', 'revert', 'bisect']);
+export type RepositoryOperation = z.infer<typeof repositoryOperationSchema>;
+
+export const repositorySchema = z.object({
+  schemaVersion: z.literal(1),
+  sessionId: z.string(),
+  /** False: the folder is in no repository. */
+  repository: z.boolean(),
+  /** A Git read failed or ran out of time, so a value can be missing. */
+  failed: z.boolean(),
+  project: z.nullable(z.string()),
+  branch: z.nullable(z.string()),
+  ahead: z.nullable(z.number()),
+  behind: z.nullable(z.number()),
+  operation: z.nullable(repositoryOperationSchema),
+  changes: z.nullable(repositoryChangesSchema),
+});
+export type Repository = z.infer<typeof repositorySchema>;
+
 const parsed = <Value>(schema: { safeParse: (input: unknown) => { success: boolean; data?: Value } }) => (body: string): Value | null => {
   try {
     const result = schema.safeParse(JSON.parse(body));
@@ -314,3 +336,4 @@ const parsed = <Value>(schema: { safeParse: (input: unknown) => { success: boole
   }
 };
 export const parseSessionCost = parsed(sessionCostSchema);
+export const parseRepository = parsed(repositorySchema);

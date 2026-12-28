@@ -116,7 +116,7 @@ describe('extension service route boundary', () => {
     assert.deepEqual(await (await get('?sessionId=ses_other')).json(), { schemaVersion: 1, sessionId: 'ses_other', channel: 'none', replies: [] });
   });
 
-  test('serves the cost for one valid session only', async () => {
+  test('serves cost and repository for one valid session only, from the folder of the session row', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-card-routes-'));
     const openCodeDatabase = path.join(root, 'opencode.db');
     const { DatabaseSync } = await import('node:sqlite');
@@ -133,7 +133,7 @@ describe('extension service route boundary', () => {
     await listen(server, port);
     const get = (route: string, authorized = true) => fetch(`http://127.0.0.1:${port}${route}`, authorized ? { headers: { Authorization: 'Bearer service-secret-token' } } : {});
 
-    for (const route of ['/cost']) {
+    for (const route of ['/cost', '/repository']) {
       assert.equal((await get(`${route}?sessionId=ses_one`, false)).status, 401);
       for (const query of ['', '?sessionId=not%20a%20session', '?sessionId=ses_one&sessionId=ses_two', '?sessionId=ses_one&directory=%2Ftmp', '?sessionId=ses_one&command=push']) {
         assert.equal((await get(`${route}${query}`)).status, 400, route + query);
@@ -141,6 +141,9 @@ describe('extension service route boundary', () => {
     }
     assert.deepEqual(await (await get('/cost?sessionId=ses_one')).json(),
       { schemaVersion: 1, sessionId: 'ses_one', state: 'ready', total: 0.75, own: 0.5, subagents: 0.25, subagentCount: 1 });
+    // The folder of the session is no repository here.
+    assert.deepEqual(await (await get('/repository?sessionId=ses_one')).json(),
+      { schemaVersion: 1, sessionId: 'ses_one', repository: false, failed: false, project: null, branch: null, ahead: null, behind: null, operation: null, changes: null });
     await fs.rm(root, { recursive: true, force: true });
   });
 

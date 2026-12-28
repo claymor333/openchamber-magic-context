@@ -4,6 +4,7 @@ import type { CommandOutcomes, EventGapDto, EventPageDto, ProviderStatus } from 
 import { buildSnapshot } from './diagnostics.js';
 import { readCommandOutcomes } from './command-outcomes.js';
 import { createCommandReplies, sessionDirectory } from './command-replies.js';
+import { createRepositoryReads } from './repository.js';
 import { readSessionCost } from './session-cost.js';
 import { createEditing, type EditingOptions } from './dashboard-editing.js';
 import { dashboardRoute, type CacheReads } from './dashboard-routes.js';
@@ -92,6 +93,7 @@ export const createExtensionService = ({
   };
   // One reader for the service, so that two windows share a read.
   const replies = createCommandReplies({ storageDir: config.paths.magicContextStorageDir, directoryOf });
+  const repositories = createRepositoryReads({ directoryOf });
   let activeRequests = 0;
 
   return http.createServer((request, response) => {
@@ -188,15 +190,18 @@ export const createExtensionService = ({
       return;
     }
 
-    // The cost of the session rows.
-    if (url.pathname === '/cost') {
+    // The cost of the session rows, and the fixed Git reads of the session folder. Each has its own route,
+    // so that a slow repository delays nothing else.
+    if (url.pathname === '/cost' || url.pathname === '/repository') {
       const sessionId = url.searchParams.get('sessionId');
       if (!onlyQueryKeys(url, ['sessionId']) || sessionId === null || !validateSessionId(sessionId)) {
         reply(response, 400, { error: 'invalid-request' });
         return;
       }
       activeRequests += 1;
-      const value = config.state === 'invalid' ? Promise.reject(new Error('configuration-invalid')) : readSessionCost(config.paths.openCodeDatabase, sessionId);
+      const value = url.pathname === '/cost'
+        ? (config.state === 'invalid' ? Promise.reject(new Error('configuration-invalid')) : readSessionCost(config.paths.openCodeDatabase, sessionId))
+        : repositories.read(sessionId);
       void value.then((body) => reply(response, 200, body)).catch(() => {
         reply(response, 500, { error: 'diagnostics-unavailable' });
       }).finally(() => {
