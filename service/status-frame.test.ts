@@ -35,6 +35,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   const replyReads: Read[] = [];
   const opens: Array<{ surface: string; options?: { item?: { kind: string; identifier: string } }; resolve: () => void; reject: (error: Error) => void }> = [];
   let ready: (context: object) => void = () => undefined;
+  let heights = 0;
   let session: (next: { id: string } | null) => void = () => undefined;
   Object.assign(globalThis, {
     window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => window.set(type, listener) },
@@ -49,7 +50,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
           ? new Promise((resolve) => { replyReads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
           : path === '/commands' && commands ? Promise.resolve({ status: 200, body: JSON.stringify({ ...commands, sessionId: query.sessionId }) })
             : Promise.resolve({ status: 500, body: '{}' }),
-      setHeight: async () => undefined,
+      setHeight: async () => { heights += 1; },
       setStatusSummary: async () => undefined,
       // As the SDK does: a disposed client rejects what still waits.
       dispose: () => { for (const open of opens) open.reject(new Error('Host client was disposed.')); },
@@ -62,6 +63,13 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   await settle();
   return {
     opens,
+    /** The host sends the context again when its theme or text size changes. */
+    theme: async (fontSize: string | undefined) => {
+      ready({ locale: 'en', directory: '/invented/project', session: { id: 'ses_one' }, theme: { tokens: { fontSize } } });
+      await settle();
+    },
+    heights: () => heights,
+    style: () => (globalThis.document.documentElement as unknown as FakeElement).style,
     reads,
     settle,
     root,
@@ -329,5 +337,23 @@ describe('command replies in Work Status', () => {
     await frame.answerReplies(0, 200, replies([], 'ses_one', 'none'));
     assert.ok(!frame.text().includes(replyText('en').noChannel), frame.text());
     assert.ok(frame.text().includes('Embedded sections'));
+  });
+});
+
+describe('the text size in Work Status', () => {
+  test('follows the host text size and sets the height again', async () => {
+    const frame = await openFrame();
+    await frame.theme('14px');
+    assert.equal(frame.style()['--mc-row'], '13px');
+    const before = frame.heights();
+    await frame.theme('21px');
+    assert.equal(frame.style()['--mc-row'], '19.5px');
+    assert.ok(frame.heights() > before);
+  });
+
+  test('keeps the present sizes for a host that gives no size', async () => {
+    const frame = await openFrame();
+    await frame.theme(undefined);
+    assert.equal(frame.style()['--mc-row'], undefined);
   });
 });

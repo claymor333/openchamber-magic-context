@@ -11,7 +11,7 @@
       body {
         color: var(--surface-foreground, var(--oc-fg));
         font-family: var(--font-sans, var(--oc-font));
-        font-size: 12px;
+        font-size: var(--mc-row, 12px);
       }
       #root { display: grid; gap: 8px; padding: 2px 0; }
       .mc-card, .mc-commands, .mc-footer { display: grid; gap: 4px; min-width: 0; }
@@ -24,7 +24,7 @@
       .mc-reply-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
       .mc-reply-name { font-weight: 600; }
       .mc-reply-failed { color: var(--status-error, var(--oc-error)); }
-      .mc-reply-seen, .mc-reply-more { font-size: 11px; color: var(--surface-muted-foreground, var(--oc-muted)); }
+      .mc-reply-seen, .mc-reply-more { font-size: var(--mc-small, 11px); color: var(--surface-muted-foreground, var(--oc-muted)); }
       .mc-reply-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.4; }
       [hidden] { display: none !important; }
       .mc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
@@ -38,10 +38,6 @@
         border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius));
       }
       @media (pointer: coarse) { .mc-open { min-height: 40px; padding: 0 12px; } }
-      @media (pointer: coarse) {
-        body { font-size: 14px; }
-        .mc-reply-seen, .mc-reply-more { font-size: 12px; }
-      }
     </style>
   </head>
   <body>

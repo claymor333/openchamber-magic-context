@@ -21,7 +21,14 @@ describe('phone layout', () => {
     assert.match(touch(await styles('status/index.html')), /^@media \(pointer: coarse\) \{ \.mc-open \{ min-height: 40px; padding: 0 12px; \} \}/);
   });
 
-  test('does not print the panel footer below 11px on a phone', async () => {
-    assert.match(touch(await styles('panel/index.html')), /^@media \(pointer: coarse\) \{ \.mc-footer \{ font-size: 11px; \} \}/);
-  });
+  // The text size comes from the host. A touch screen alone says nothing about the layout.
+  for (const file of ['status/index.html', 'card-view.ts']) {
+    test(`takes every text size of ${file} from the host, not from the pointer`, async () => {
+      const css = await styles(file);
+      const sizes = [...css.matchAll(/font-size: ([^;}]+)/g)].map((match) => match[1]!);
+      assert.ok(sizes.length > 0);
+      assert.deepEqual(sizes.filter((size) => !/var\(--mc-(row|small), 1[0-4]px\)/.test(size)), []);
+      for (const block of css.match(/@media \(pointer: coarse\) \{(?:[^{}]|\{[^{}]*\})*\}/g) ?? []) assert.ok(!/font-size|\.mc-icon/.test(block), block);
+    });
+  }
 });

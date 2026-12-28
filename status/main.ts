@@ -7,7 +7,9 @@ import { cardContents, installCardStyles } from '../card-view.js';
 import { loadReplies, newestReply } from '../reply-view.js';
 import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse } from '../shared.js';
 import { mergeSnapshot } from '../snapshot-merge.js';
+import { followTextSize } from '../text-size.js';
 
+const textSize = followTextSize();
 const host = connectHost();
 const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context status root');
@@ -205,6 +207,7 @@ const showSession = (next: string | null): void => {
 
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
+  textSize(context.theme?.tokens.fontSize, document.documentElement);
   locale = localeFor(context.locale);
   ready = true;
   if ((context.session?.id ?? null) !== sessionId || context.directory !== directory) {

@@ -12,7 +12,10 @@ export class FakeElement {
   listeners = new Map<string, Array<(event: unknown) => void>>();
   /** The listeners that were added for the capture phase. */
   capturing = new Set<(event: unknown) => void>();
-  style: Record<string, string> & { setProperty?: (name: string, value: string) => void } = {};
+  style = Object.defineProperties({}, {
+    setProperty: { writable: true, value(this: Record<string, string>, name: string, value: string) { this[name] = value; } },
+    removeProperty: { writable: true, value(this: Record<string, string>, name: string) { delete this[name]; } },
+  }) as Record<string, string> & { setProperty?: (name: string, value: string) => void; removeProperty?: (name: string) => void };
 
   constructor(tagName: string) {
     this.tagName = tagName;

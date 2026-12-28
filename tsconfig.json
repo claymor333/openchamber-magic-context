@@ -11,6 +11,6 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["panel/**/*.ts", "status/**/*.ts", "dashboard/**/*.ts", "dashboard-shared.ts", "command-view.ts", "snapshot-merge.ts", "context-card.ts", "card-view.ts", "card-copy.ts", "reply-view.ts", "service/**/*.ts", "shared.ts"],
+  "include": ["panel/**/*.ts", "status/**/*.ts", "dashboard/**/*.ts", "dashboard-shared.ts", "command-view.ts", "snapshot-merge.ts", "context-card.ts", "card-view.ts", "card-copy.ts", "reply-view.ts", "text-size.ts", "service/**/*.ts", "shared.ts"],
   "exclude": ["**/*.test.ts", "node_modules"]
 }
