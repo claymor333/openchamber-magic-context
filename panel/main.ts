@@ -25,6 +25,7 @@ import {
   localeFor,
   type Locale,
 } from '../command-view.js';
+import { cardContents, cardKey, installCardStyles } from '../card-view.js';
 import { contextCard } from '../context-card.js';
 import { currentValues, loadReplies, replyList, replyText } from '../reply-view.js';
 
@@ -688,6 +689,21 @@ const repliesSection = (): HTMLElement[] => {
   return [section];
 };
 
+// The card of Work Status. Its section stays in the page, and what is in it is built again only when what
+// it shows changes, so that a selected text stays.
+const cardSection = node('section', 'mc-card mc-context');
+let shownCard = '';
+
+const cardBlock = (): HTMLElement[] => {
+  if (!activeSessionId) return [];
+  const key = cardKey(activeSessionId, snapshot, requestFailed, locale);
+  if (key !== shownCard) {
+    cardSection.replaceChildren(...cardContents(activeSessionId, snapshot, requestFailed, locale));
+    shownCard = key;
+  }
+  return [cardSection];
+};
+
 const displayDiagnostics = (container: HTMLElement, data: DiagnosticsResponse | null): void => {
   const database = data?.database;
   const cacheSection = appendSection(container, t('cacheTimeline'));
@@ -752,11 +768,11 @@ const place = (parent: HTMLElement, wanted: Element[]): void => {
 
 const panelElements = (): Element[] => {
   if (activeTab !== 'sidebar') return drawn((box) => displayDiagnostics(box, snapshot));
-  // "Open details" in Work Status comes here for the rest of a reply, so a reply is at the top.
+  // "Open details" in Work Status comes here for the rest of a reply, so a reply is next to the card at the top.
   const hasReply = replies?.sessionId === activeSessionId && replies.replies.length > 0;
   const block = repliesSection();
   const context = drawn((box) => displayContext(box, snapshot));
-  return [...(hasReply ? block : []), ...context, ...(hasReply ? [] : block), ...drawn(displayCommands)];
+  return [...cardBlock(), ...(hasReply ? block : []), ...context, ...(hasReply ? [] : block), ...drawn(displayCommands)];
 };
 
 const renderContent = (): void => {
@@ -776,7 +792,8 @@ const renderContent = (): void => {
   const named = pendingReply && activeTab === 'sidebar' ? contentRoot.querySelector<HTMLElement>(`[data-reply="${pendingReply}"]`) : null;
   if (named) {
     named.scrollIntoView({ block: 'start', inline: 'nearest' });
-    pendingReply = null;
+    // The card above takes its height with the first read, so the reply is brought into view again then.
+    if (snapshot || requestFailed) pendingReply = null;
   }
   if (focused && document.hasFocus()) {
     const toggle = contentRoot.querySelector<HTMLElement>(`[data-reply-toggle="${focused}"]`);
@@ -923,6 +940,7 @@ const initialize = (): void => {
   contentRoot = node('div', 'mc-content');
   footer = node('div', 'mc-footer');
   shell.append(header, tabsRoot, contentRoot);
+  installCardStyles();
   root.replaceChildren(shell);
   renderContent();
   pollTimer = window.setInterval(() => {

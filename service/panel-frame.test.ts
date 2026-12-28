@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { describe, test } from 'node:test';
+import { cardText } from '../card-copy.js';
+import { cardContents } from '../card-view.js';
 import { replyText } from '../reply-view.js';
 import type { CommandReplies, CommandReply, DiagnosticsResponse } from '../shared.js';
 import { liveSnapshot, savedSnapshot } from './card-fixtures.js';
@@ -34,7 +36,8 @@ type Snapshot = DiagnosticsResponse | number | Promise<DiagnosticsResponse | num
 const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId) => liveSnapshot({ sessionId }), session: { id: string } | null = { id: 'ses_one' }) => {
   installFakeDocument();
   const root = new FakeElement('main');
-  Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible', addEventListener: () => undefined });
+  const listeners = new Map<string, () => void>();
+  Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible', addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); } });
   const timers: Array<{ delay: number; tick: () => void }> = [];
   const reads: Array<{ query: Record<string, string>; answer: (status: number, body: unknown) => void }> = [];
   let ready: (context: object) => void = () => undefined;
@@ -73,6 +76,9 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
     directory: async (next: string) => { directory(next); await settle(); },
     item: async (next: unknown) => { item(next); await settle(); },
     resize: () => { for (const listener of resize) listener(); },
+    /** The page comes into view again, which reads everything at once. */
+    visible: async () => { listeners.get('visibilitychange')!(); await settle(); },
+    settle,
   };
 };
 
@@ -442,6 +448,102 @@ describe('a failed read of the panel', () => {
       assert.ok(banner(panel), panel.text());
       await (change === 'session' ? panel.session('ses_two') : panel.directory('/invented/other'));
       assert.equal(banner(panel), undefined, change);
+    }
+  });
+});
+
+describe('the card at the top of the panel', () => {
+  type Panel = Awaited<ReturnType<typeof openPanel>>;
+  const content = (panel: Panel) => panel.root.find((element) => element.className === 'mc-content')!;
+  const card = (panel: Panel) => panel.root.find((element) => element.className.split(' ').includes('mc-context'));
+  /** The text of the card that Work Status makes of the same values. */
+  const expected = (snapshot: DiagnosticsResponse | null, failed = false) => cardContents('ses_one', snapshot, failed, 'en').map((element) => (element as unknown as FakeElement).text).join(' ');
+  const long = () => replies([reply(lines('new', 9), { id: '3' }), reply('one line', { id: '2' })]);
+  const scrolls = () => (document as unknown as { scrolled: Array<{ element: FakeElement }> }).scrolled.map(({ element }) => element.getAttribute('data-reply'));
+
+  test('shows what the card of Work Status shows, above the command replies, with and without a reply', async () => {
+    for (const snapshot of [liveSnapshot(), savedSnapshot()]) {
+      const panel = await openPanel(() => snapshot);
+      for (const list of [replies([]), long()]) {
+        await panel.poll();
+        await panel.answer(panel.reads.length - 1, 200, list);
+        assert.equal(content(panel).children[0], card(panel));
+        assert.equal(card(panel)!.text, expected(snapshot));
+        assert.ok(content(panel).text.indexOf(cardText('en').compactsAt.split(' ')[0]!) < content(panel).text.indexOf(replyText('en').title));
+      }
+      await panel.tab('diagnostics');
+      assert.equal(card(panel), undefined);
+    }
+  });
+
+  test('has its styles in the page', async () => {
+    await openPanel();
+    assert.match((document.head as unknown as FakeElement).find((element) => element.tagName === 'style')?.textContent ?? '', /\.mc-context \.mc-track \{/);
+  });
+
+  test('keeps the values after a failed read and marks them as old', async () => {
+    let fail = false;
+    const panel = await openPanel(() => fail ? 500 : liveSnapshot());
+    fail = true;
+    await panel.visible();
+    assert.ok(card(panel)!.text.startsWith(cardText('en').old), card(panel)!.text);
+    assert.equal(card(panel)!.text, expected(liveSnapshot(), true));
+  });
+
+  test('says that it is loading, that nothing could be read, or that there is no response, and shows nothing without a session', async () => {
+    let end: (next: number) => void = () => undefined;
+    const panel = await openPanel(() => new Promise((resolve) => { end = resolve; }));
+    assert.equal(card(panel)!.text, cardText('en').loading);
+    end(500);
+    await panel.settle();
+    assert.equal(card(panel)!.text, cardText('en').unavailable);
+    const fresh = await openPanel(() => liveSnapshot({ usage: { inputTokens: 0, usagePercent: 0 } }));
+    assert.ok(card(fresh)!.text.includes(cardText('en').noResponse), card(fresh)!.text);
+    const none = await openPanel(undefined, null);
+    assert.equal(card(none), undefined);
+  });
+
+  test('does not draw the late values of a session that was left', async () => {
+    const ends: Array<(next: DiagnosticsResponse) => void> = [];
+    const panel = await openPanel(() => new Promise((resolve) => { ends.push(resolve); }));
+    await panel.session('ses_two');
+    ends[0]!(liveSnapshot({ sessionId: 'ses_one' }));
+    await panel.settle();
+    assert.equal(card(panel)!.text, cardText('en').loading);
+  });
+
+  test('stays in the page on a refresh, and is built again only when a value changes, so that a selected text stays', async () => {
+    let snapshot = liveSnapshot();
+    const panel = await openPanel(() => snapshot);
+    const box = card(panel)!;
+    let removed = 0;
+    const remove = box.remove.bind(box);
+    box.remove = () => { removed += 1; remove(); };
+    const [first] = box.children;
+    await panel.visible();
+    assert.equal(box.children[0], first);
+    snapshot = liveSnapshot({ usage: { inputTokens: 50_000, usagePercent: 25 } });
+    await panel.visible();
+    assert.equal(card(panel), box);
+    assert.equal(removed, 0);
+    assert.notEqual(box.children[0], first);
+    assert.equal(box.text, expected(snapshot));
+  });
+
+  test('brings the reply that Open details names into view again once the card above it has its values', async () => {
+    for (const result of [liveSnapshot(), 500]) {
+      let end: (next: DiagnosticsResponse | number) => void = () => undefined;
+      const panel = await openPanel(() => new Promise((resolve) => { end = resolve; }));
+      await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+      await panel.answer(0, 200, long());
+      assert.deepEqual(scrolls(), ['3']);
+      end(result);
+      await panel.settle();
+      assert.deepEqual(scrolls(), ['3', '3']);
+      // Later draws leave the scroll position alone.
+      await panel.poll();
+      await panel.answer(1, 200, replies([reply('newer', { id: '4' }), ...long().replies]));
+      assert.deepEqual(scrolls(), ['3', '3']);
     }
   });
 });

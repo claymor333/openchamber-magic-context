@@ -137,6 +137,13 @@ export const cardContents = (sessionId: string | null, snapshot: DiagnosticsResp
   return [node('mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
 };
 
+/** Changes only when what the card shows changes, so that a page can leave its elements in place. */
+export const cardKey = (sessionId: string, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale): string => {
+  const card = contextCard(snapshot, readFailed);
+  const ran = card?.dreamerRanAt ? agoText(card.dreamerRanAt, locale) : '';
+  return JSON.stringify([sessionId, locale, card, ran, !snapshot && !readFailed]);
+};
+
 const muted = 'var(--surface-muted-foreground, var(--oc-muted))';
 const border = 'var(--interactive-border, var(--oc-border))';
 
