@@ -27,6 +27,12 @@ describe('the card with cost and repository', () => {
     assert.ok(text.includes('Session $99.3606 · Subagents $147.177'), text);
   });
 
+  test('puts the bar under the figures that a cost makes long, as the built-in card does', () => {
+    const context = (value: CardExtras) => render(value).line('mc-usage')!.className;
+    assert.equal(context(extras()), 'mc-item mc-usage mc-stacked');
+    assert.equal(context(extras({ cost: cost({ total: null }) })), 'mc-item mc-usage');
+  });
+
   test('shows how far the branch is behind, and one changed file', () => {
     const { text } = render(extras({ repository: repository({ ahead: 0, behind: 3, changes: { files: 1, additions: 0, deletions: 0 } }) }));
     assert.ok(text.includes('main ↓3'), text);

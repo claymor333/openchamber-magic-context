@@ -153,7 +153,7 @@ export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtra
     old ? text.old : '',
   ].filter(Boolean);
 
-  const context = node('mc-item', '', icon('context') as unknown as Node, node('mc-name', text.context), bar(card, figures, locale), node('mc-figure', figures));
+  const context = node(`mc-item mc-usage${cost ? ' mc-stacked' : ''}`, '', icon('context') as unknown as Node, node('mc-name', text.context), bar(card, figures, locale), node('mc-figure', figures));
   const legend = node('mc-legend', '', ...card.parts.map((part) => node(
     `mc-key${card.source === 'saved' && part.id === 'conversation' ? ' mc-wide' : ''}`, '',
     node(`mc-dot mc-part-${part.id}${part.tokens === null ? ' mc-absent' : ''}`),
@@ -170,7 +170,7 @@ export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtra
     context,
     legend,
     line('mc-sub', `${text.cache} ${card.cacheRate === null ? '—' : percentText(card.cacheRate * 100, locale)}`, compacting),
-    ...(split ? [line('mc-sub', '', split)] : []),
+    ...(split ? [line('mc-sub', split, '')] : []),
     row('history', text.history, [
       counted('sections', card.sections),
       card.queued === null ? '—' : text.queued.replace('{count}', String(card.queued)),
@@ -235,6 +235,9 @@ const STYLES = `
   .mc-context .mc-figure { flex: 0 1 auto; margin-left: auto; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .mc-context .mc-bar { position: relative; flex: 1 1 40px; min-width: 40px; height: calc(9px * var(--mc-scale, 1)); display: flex; align-items: center; }
   .mc-context .mc-bar + .mc-figure { flex: 0 0 auto; margin-left: 0; white-space: nowrap; }
+  .mc-context .mc-stacked { flex-wrap: wrap; }
+  .mc-context .mc-stacked .mc-bar { order: 1; flex-basis: 100%; }
+  .mc-context .mc-stacked .mc-bar + .mc-figure { margin-left: auto; white-space: normal; }
   .mc-context .mc-track { display: flex; width: 100%; height: calc(5px * var(--mc-scale, 1)); overflow: hidden; border-radius: 3px; background: ${border}; }
   .mc-context .mc-segment { flex: 0 0 auto; height: 100%; }
   .mc-context .mc-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface-foreground, var(--oc-fg)); }
