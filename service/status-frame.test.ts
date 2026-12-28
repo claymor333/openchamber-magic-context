@@ -351,6 +351,16 @@ describe('the text size in Work Status', () => {
     assert.ok(frame.heights() > before);
   });
 
+  test('reads the layout again when the frame changes its size', async () => {
+    const frame = await openFrame();
+    Object.assign(globalThis.window, { screen: { width: 800, height: 1280 }, matchMedia: () => ({ matches: true }), innerWidth: 277 });
+    await frame.theme('16px');
+    assert.equal(frame.style()['--mc-row'], '13px');
+    Object.assign(globalThis.window, { innerWidth: 762 });
+    await frame.resize();
+    assert.equal(frame.style()['--mc-row'], '16px');
+  });
+
   test('keeps the present sizes for a host that gives no size', async () => {
     const frame = await openFrame();
     await frame.theme(undefined);

@@ -7,9 +7,10 @@ import { cardContents, installCardStyles } from '../card-view.js';
 import { loadReplies, newestReply } from '../reply-view.js';
 import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse } from '../shared.js';
 import { mergeSnapshot } from '../snapshot-merge.js';
-import { followTextSize } from '../text-size.js';
+import { followTextSize, readDevice } from '../text-size.js';
 
-const textSize = followTextSize();
+const textSize = followTextSize(() => ({ ...readDevice(), sectionWidth: window.innerWidth }));
+let fontSize: string | undefined;
 const host = connectHost();
 const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context status root');
@@ -207,7 +208,8 @@ const showSession = (next: string | null): void => {
 
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
-  textSize(context.theme?.tokens.fontSize, document.documentElement);
+  fontSize = context.theme?.tokens.fontSize;
+  textSize(fontSize, document.documentElement);
   locale = localeFor(context.locale);
   ready = true;
   if ((context.session?.id ?? null) !== sessionId || context.directory !== directory) {
@@ -237,7 +239,8 @@ const timer = window.setInterval(() => { void refresh(); void refreshReplies(); 
 // The card reads more than the command results, so it reads less often.
 const cardTimer = window.setInterval(() => { void refreshCard(); }, 10_000);
 document.addEventListener('visibilitychange', () => { void refresh(); void refreshReplies(); void refreshCard(); });
-window.addEventListener('resize', fit);
+// A turned screen can change the layout of Work Status.
+window.addEventListener('resize', () => { textSize(fontSize, document.documentElement); fit(); });
 window.addEventListener('pagehide', () => {
   closing = true;
   window.clearInterval(timer);

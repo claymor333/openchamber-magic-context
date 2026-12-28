@@ -36,12 +36,17 @@ A failed read keeps the last good values of the session, and the card says that 
 
 Text, icons, dots, and the bar follow the text size of OpenChamber (**Appearance → Interface font size**), and change with it while the section is open. They have the size of OpenChamber's own Work Status rows. A touch screen alone does not make the text larger; the **Open details** button is taller there.
 
-The host gives the section only its chat text size, so the extension works the row size out as OpenChamber 2.11.1 and 2.12.0 do (`text-size.ts`):
+The host gives the section only its chat text size, so the extension works the row size out as OpenChamber 2.11.1 and 2.12.0 do (`text-size.ts`). The root size is that chat size on a touch screen up to 1024 px wide, and the chat size divided by 0.875 elsewhere.
 
-- The chat text is 1 of the root size on a touch screen up to 1024 px wide, and 0.875 of it elsewhere.
-- The phone layout, on a touch screen at most 768 px wide or with a short side under 600 px, has rows, notes, and icons of the whole root size. The desktop layout has rows and icons of 0.8125 and notes of 0.6875.
+| Layout of Work Status | Rows | Notes | Icons |
+| --- | --- | --- | --- |
+| Desktop card, also on a touch screen such as a tablet | 0.8125 | 0.6875 | 0.8125 |
+| Touch status pane, screen up to 1024 px | 1 | 1 | 1 |
+| Touch status pane, wider screen | 0.84375 | 0.78125 | 1 |
 
-The extension reads the screen, not the app window, which it cannot see. It is therefore wrong by one step (about 1 to 2 px) in these cases: a split screen or a narrow window on a touch device with a wider screen; a tablet that was turned between upright and sideways across 1024 px while the app kept running; an app that shows the phone layout on a larger screen, as OpenChamber's mobile app does on a tablet; and a fork with other layout rules. A host that gives no text size gets the desktop sizes of 12 and 11 px.
+The numbers are parts of the root size. The layout is the touch one on a touch screen when the section is wider than 300 px (the desktop card is not), or the screen is at most 768 px wide or has a short side under 600 px.
+
+The extension sees the screen and its own frame, not the app window. It can therefore be wrong by about 1 to 3 px in these cases: a split screen or a narrow window on a touch device with a wider screen; a tablet that was turned between upright and sideways across 1024 px while the app kept running; and a fork with other layout rules or another card width. A host that gives no text size gets the desktop sizes of 12 and 11 px.
 
 ## Data and refresh
 
