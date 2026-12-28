@@ -6,7 +6,7 @@ type Forms = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 export type CountKind = 'sections' | 'memories' | 'notes' | 'changedFiles';
 
 export type CardCopy = {
-  context: string; system: string; history: string; memories: string; conversation: string; conversationSaved: string;
+  context: string; system: string; history: string; storedHistory: string; memories: string; conversation: string; conversationSaved: string;
   tools: string; toolCalls: string; other: string; cache: string; compactsAt: string; compactionOff: string; compactionUnknown: string;
   dreamer: string; running: string; historianIdle: string; historianRunning: string; queued: string;
   saved: string; old: string; noResponse: string; loading: string; unavailable: string;
@@ -17,7 +17,7 @@ export type CardCopy = {
 
 const copy: Record<Locale, CardCopy> = {
   en: {
-    context: 'Context', system: 'System', history: 'History', memories: 'Memories', conversation: 'Conversation',
+    context: 'Context', system: 'System', history: 'History', storedHistory: 'Stored history', memories: 'Memories', conversation: 'Conversation',
     conversationSaved: 'Conversation, with history and memory text', tools: 'Tools', toolCalls: 'Tool calls', other: 'Other',
     cache: 'Cache', compactsAt: 'Compacts at {percent}', compactionOff: 'Compaction off', compactionUnknown: 'Compacting point unavailable',
     dreamer: 'Dreamer', running: 'Running', historianIdle: 'Historian idle', historianRunning: 'Historian running', queued: '{count} queued',
@@ -28,7 +28,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Session {session} · Subagents {subagents}', openGit: 'Open Git panel', openChanges: 'Open changes',
   },
   es: {
-    context: 'Contexto', system: 'Sistema', history: 'Historial', memories: 'Memorias', conversation: 'Conversación',
+    context: 'Contexto', system: 'Sistema', history: 'Historial', storedHistory: 'Historial guardado', memories: 'Memorias', conversation: 'Conversación',
     conversationSaved: 'Conversación, con texto de historial y memoria', tools: 'Herramientas', toolCalls: 'Llamadas a herramientas', other: 'Otros',
     cache: 'Caché', compactsAt: 'Compacta al {percent}', compactionOff: 'Compactación desactivada', compactionUnknown: 'Punto de compactación no disponible',
     dreamer: 'Dreamer', running: 'En ejecución', historianIdle: 'Historiador inactivo', historianRunning: 'Historiador en ejecución', queued: '{count} en cola',
@@ -39,7 +39,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Sesión {session} · Subagentes {subagents}', openGit: 'Abrir panel de Git', openChanges: 'Abrir cambios',
   },
   fr: {
-    context: 'Contexte', system: 'Système', history: 'Historique', memories: 'Mémoires', conversation: 'Conversation',
+    context: 'Contexte', system: 'Système', history: 'Historique', storedHistory: 'Historique stocké', memories: 'Mémoires', conversation: 'Conversation',
     conversationSaved: 'Conversation, avec le texte d’historique et de mémoire', tools: 'Outils', toolCalls: 'Appels d’outils', other: 'Autre',
     cache: 'Cache', compactsAt: 'Compaction à {percent}', compactionOff: 'Compaction désactivée', compactionUnknown: 'Seuil de compaction indisponible',
     dreamer: 'Dreamer', running: 'En cours', historianIdle: 'Historien inactif', historianRunning: 'Historien en cours', queued: '{count} en attente',
@@ -50,7 +50,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Session {session} · Sous-agents {subagents}', openGit: 'Ouvrir le panneau Git', openChanges: 'Ouvrir les modifications',
   },
   de: {
-    context: 'Kontext', system: 'System', history: 'Verlauf', memories: 'Erinnerungen', conversation: 'Unterhaltung',
+    context: 'Kontext', system: 'System', history: 'Verlauf', storedHistory: 'Gespeicherter Verlauf', memories: 'Erinnerungen', conversation: 'Unterhaltung',
     conversationSaved: 'Unterhaltung, mit Verlaufs- und Erinnerungstext', tools: 'Tools', toolCalls: 'Tool-Aufrufe', other: 'Sonstiges',
     cache: 'Cache', compactsAt: 'Verdichtet bei {percent}', compactionOff: 'Verdichtung aus', compactionUnknown: 'Verdichtungspunkt nicht verfügbar',
     dreamer: 'Dreamer', running: 'Läuft', historianIdle: 'Historian inaktiv', historianRunning: 'Historian läuft', queued: '{count} vorgemerkt',
@@ -61,7 +61,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Sitzung {session} · Unteragenten {subagents}', openGit: 'Git-Panel öffnen', openChanges: 'Änderungen öffnen',
   },
   ja: {
-    context: 'コンテキスト', system: 'システム', history: '履歴', memories: 'メモリ', conversation: '会話',
+    context: 'コンテキスト', system: 'システム', history: '履歴', storedHistory: '保存済み履歴', memories: 'メモリ', conversation: '会話',
     conversationSaved: '会話（履歴とメモリの文章を含む）', tools: 'ツール', toolCalls: 'ツール呼び出し', other: 'その他',
     cache: 'キャッシュ', compactsAt: '{percent} で圧縮', compactionOff: '圧縮はオフ', compactionUnknown: '圧縮点は利用できません',
     dreamer: 'Dreamer', running: '実行中', historianIdle: 'Historian 待機中', historianRunning: 'Historian 実行中', queued: '待機 {count}',
@@ -72,7 +72,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'セッション {session} · サブエージェント {subagents}', openGit: 'Git パネルを開く', openChanges: '変更を開く',
   },
   ko: {
-    context: '컨텍스트', system: '시스템', history: '기록', memories: '메모리', conversation: '대화',
+    context: '컨텍스트', system: '시스템', history: '기록', storedHistory: '저장된 기록', memories: '메모리', conversation: '대화',
     conversationSaved: '대화(기록 및 메모리 텍스트 포함)', tools: '도구', toolCalls: '도구 호출', other: '기타',
     cache: '캐시', compactsAt: '{percent}에서 압축', compactionOff: '압축 꺼짐', compactionUnknown: '압축 지점을 알 수 없음',
     dreamer: 'Dreamer', running: '실행 중', historianIdle: 'Historian 대기 중', historianRunning: 'Historian 실행 중', queued: '대기 {count}',
@@ -83,7 +83,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: '세션 {session} · 서브 에이전트 {subagents}', openGit: 'Git 패널 열기', openChanges: '변경 사항 열기',
   },
   pl: {
-    context: 'Kontekst', system: 'System', history: 'Historia', memories: 'Wspomnienia', conversation: 'Rozmowa',
+    context: 'Kontekst', system: 'System', history: 'Historia', storedHistory: 'Zapisana historia', memories: 'Wspomnienia', conversation: 'Rozmowa',
     conversationSaved: 'Rozmowa z tekstem historii i pamięci', tools: 'Narzędzia', toolCalls: 'Wywołania narzędzi', other: 'Inne',
     cache: 'Pamięć podręczna', compactsAt: 'Kompaktuje przy {percent}', compactionOff: 'Kompaktowanie wyłączone', compactionUnknown: 'Próg kompaktowania niedostępny',
     dreamer: 'Dreamer', running: 'W toku', historianIdle: 'Historian bezczynny', historianRunning: 'Historian działa', queued: 'w kolejce: {count}',
@@ -96,7 +96,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Sesja {session} · Podagenci {subagents}', openGit: 'Otwórz panel Git', openChanges: 'Otwórz zmiany',
   },
   'pt-BR': {
-    context: 'Contexto', system: 'Sistema', history: 'Histórico', memories: 'Memórias', conversation: 'Conversa',
+    context: 'Contexto', system: 'Sistema', history: 'Histórico', storedHistory: 'Histórico salvo', memories: 'Memórias', conversation: 'Conversa',
     conversationSaved: 'Conversa, com texto de histórico e memória', tools: 'Ferramentas', toolCalls: 'Chamadas de ferramentas', other: 'Outros',
     cache: 'Cache', compactsAt: 'Compacta em {percent}', compactionOff: 'Compactação desativada', compactionUnknown: 'Ponto de compactação indisponível',
     dreamer: 'Dreamer', running: 'Em execução', historianIdle: 'Historiador ocioso', historianRunning: 'Historiador em execução', queued: '{count} na fila',
@@ -107,7 +107,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Sessão {session} · Subagentes {subagents}', openGit: 'Abrir painel do Git', openChanges: 'Abrir alterações',
   },
   tr: {
-    context: 'Bağlam', system: 'Sistem', history: 'Geçmiş', memories: 'Anılar', conversation: 'Konuşma',
+    context: 'Bağlam', system: 'Sistem', history: 'Geçmiş', storedHistory: 'Kaydedilmiş geçmiş', memories: 'Anılar', conversation: 'Konuşma',
     conversationSaved: 'Konuşma, geçmiş ve bellek metniyle birlikte', tools: 'Araçlar', toolCalls: 'Araç çağrıları', other: 'Diğer',
     cache: 'Önbellek', compactsAt: '{percent} düzeyinde sıkıştırır', compactionOff: 'Sıkıştırma kapalı', compactionUnknown: 'Sıkıştırma noktası kullanılamıyor',
     dreamer: 'Dreamer', running: 'Çalışıyor', historianIdle: 'Historian boşta', historianRunning: 'Historian çalışıyor', queued: '{count} sırada',
@@ -118,7 +118,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Session {session} · Subagent’ler {subagents}', openGit: 'Git panelini aç', openChanges: 'Değişiklikleri aç',
   },
   uk: {
-    context: 'Контекст', system: 'Система', history: 'Історія', memories: 'Спогади', conversation: 'Розмова',
+    context: 'Контекст', system: 'Система', history: 'Історія', storedHistory: 'Збережена історія', memories: 'Спогади', conversation: 'Розмова',
     conversationSaved: 'Розмова з текстом історії та пам’яті', tools: 'Інструменти', toolCalls: 'Виклики інструментів', other: 'Інше',
     cache: 'Кеш', compactsAt: 'Стискає на {percent}', compactionOff: 'Стиснення вимкнено', compactionUnknown: 'Точка стиснення недоступна',
     dreamer: 'Dreamer', running: 'Триває', historianIdle: 'Historian неактивний', historianRunning: 'Historian працює', queued: 'у черзі: {count}',
@@ -131,7 +131,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: 'Сеанс {session} · Субагенти {subagents}', openGit: 'Відкрити панель Git', openChanges: 'Відкрити зміни',
   },
   'zh-CN': {
-    context: '上下文', system: '系统', history: '历史', memories: '记忆', conversation: '对话',
+    context: '上下文', system: '系统', history: '历史', storedHistory: '已存储历史', memories: '记忆', conversation: '对话',
     conversationSaved: '对话（含历史与记忆文本）', tools: '工具', toolCalls: '工具调用', other: '其他',
     cache: '缓存', compactsAt: '{percent} 时压缩', compactionOff: '压缩已关闭', compactionUnknown: '压缩点不可用',
     dreamer: 'Dreamer', running: '运行中', historianIdle: 'Historian 空闲', historianRunning: 'Historian 运行中', queued: '排队 {count}',
@@ -142,7 +142,7 @@ const copy: Record<Locale, CardCopy> = {
     costSplit: '会话 {session} · 子智能体 {subagents}', openGit: '打开 Git 面板', openChanges: '打开更改',
   },
   'zh-TW': {
-    context: '脈絡', system: '系統', history: '歷史', memories: '記憶', conversation: '對話',
+    context: '脈絡', system: '系統', history: '歷史', storedHistory: '已儲存歷史', memories: '記憶', conversation: '對話',
     conversationSaved: '對話（含歷史與記憶文字）', tools: '工具', toolCalls: '工具呼叫', other: '其他',
     cache: '快取', compactsAt: '{percent} 時壓縮', compactionOff: '壓縮已關閉', compactionUnknown: '壓縮點無法取得',
     dreamer: 'Dreamer', running: '執行中', historianIdle: 'Historian 閒置', historianRunning: 'Historian 執行中', queued: '排隊 {count}',

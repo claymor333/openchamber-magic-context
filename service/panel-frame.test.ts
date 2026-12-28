@@ -705,6 +705,29 @@ describe('names in the panel', () => {
     const panel = await openPanel();
     assert.deepEqual(rowsOf(panel, 'Dreamer')[0], ['Activity', 'Idle']);
   });
+
+  test('names the stored sections of history apart from the history tokens in the context', async () => {
+    const panel = await openPanel();
+    const line = named(panel).find((entry) => entry.value.includes('38 sections'))!;
+    assert.equal(line.name, 'Stored history');
+    assert.ok(named(panel).some((entry) => entry.box === 'mc-key' && entry.name === 'History'));
+  });
+
+  for (const session of [{ id: 'ses_one' }, null]) {
+    test(`gives one name to one value only, in every locale, ${session ? 'with' : 'without'} a session`, async () => {
+      const panel = await openPanel(undefined, session);
+      for (const locale of ['en', 'es', 'fr', 'de', 'ja', 'ko', 'pl', 'pt-BR', 'tr', 'uk', 'zh-CN', 'zh-TW']) {
+        await panel.locale(locale);
+        const values = new Map<string, Set<string>>();
+        // A card writes a count shorter than a row does, and a percentage as the language does: the number of the
+        // percentage is what both write alike.
+        const compared = (value: string) => value.includes('%') ? value.split(' · ')[0]!.replace(/[%\s\u00a0\u202f]/g, '').replace(',', '.') : value;
+        for (const { name, value } of named(panel)) values.set(name, (values.get(name) ?? new Set()).add(compared(value)));
+        const twice = [...values].filter(([, found]) => found.size > 1).map(([name, found]) => `${name}: ${[...found].join(' | ')}`);
+        assert.deepEqual(twice, [], locale);
+      }
+    });
+  }
 });
 
 // For a chat of another machine, OpenChamber 2.11.1 draws that machine's panel behind a bridge. It answers the

@@ -171,7 +171,7 @@ export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtra
     legend,
     line('mc-sub', `${text.cache} ${card.cacheRate === null ? '—' : percentText(card.cacheRate * 100, locale)}`, compacting),
     ...(split ? [line('mc-sub', split, '')] : []),
-    row('history', text.history, [
+    row('history', text.storedHistory, [
       counted('sections', card.sections),
       card.queued === null ? '—' : text.queued.replace('{count}', String(card.queued)),
     ].join(' · ')),
