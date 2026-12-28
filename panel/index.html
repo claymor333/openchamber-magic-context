@@ -42,8 +42,16 @@
       .mc-status-error { color: var(--status-error, var(--oc-error)); }
       .mc-empty { padding: 10px 8px; text-align: center; color: var(--surface-muted-foreground, var(--oc-muted)); }
       .mc-footer { color: var(--surface-muted-foreground, var(--oc-muted)); font-size: 10px; line-height: 1.35; }
+      .mc-reply { display: grid; gap: 4px; min-width: 0; padding: 7px 8px; border: 1px solid var(--interactive-border, var(--oc-border)); border-radius: var(--radius, var(--oc-radius)); }
+      .mc-reply-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+      .mc-reply-name { font-weight: 650; }
+      .mc-reply-failed { color: var(--status-error, var(--oc-error)); }
+      .mc-reply-seen { font-size: 11px; color: var(--surface-muted-foreground, var(--oc-muted)); }
+      .mc-reply-body { min-width: 0; line-height: 1.45; user-select: text; }
+      .mc-reply-line { min-height: .7em; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .mc-reply-heading { margin-top: 4px; font-weight: 650; overflow-wrap: anywhere; }
       .mc-content[aria-busy="true"] { opacity: .72; }
-      @media (pointer: coarse) { .mc-footer { font-size: 11px; } }
+      @media (pointer: coarse) { .mc-footer { font-size: 11px; } .mc-reply-seen { font-size: 12px; } }
     </style>
   </head>
   <body>

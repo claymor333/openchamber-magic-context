@@ -27,6 +27,11 @@ export class FakeElement {
     }
   }
 
+  prepend(...children: FakeElement[]): void {
+    const rest = [...this.children];
+    this.replaceChildren(...children, ...rest);
+  }
+
   replaceChildren(...children: FakeElement[]): void {
     for (const child of [...this.children]) child.remove();
     this.append(...children);

@@ -7,6 +7,7 @@ import {
   preserveLastGoodEvents,
   type CacheCause,
   type CacheEvent,
+  type CommandReplies,
   type DiagnosticsResponse,
   type EventPageDto,
   type ProviderStatus,
@@ -24,6 +25,8 @@ import {
   localeFor,
   type Locale,
 } from '../command-view.js';
+import { contextCard } from '../context-card.js';
+import { loadReplies, replyList, replyText } from '../reply-view.js';
 
 type CopyKey =
   | 'subtitle' | 'sidebar' | 'diagnostics' | 'refresh' | 'refreshing' | 'connected' | 'partial' | 'unavailable'
@@ -377,6 +380,9 @@ let activeDirectory: string | null = null;
 let sessionGeneration = 0;
 let snapshot: DiagnosticsResponse | null = null;
 let commands = emptyCommandState(null);
+let replies: CommandReplies | null = null;
+let repliesInFlight = false;
+let replyTimer = 0;
 let eventPage: EventPageDto | null = null;
 let eventCursor: string | null = null;
 let initialized = false;
@@ -642,6 +648,14 @@ const displayCommands = (container: HTMLElement): void => {
   if (state.outcomes?.database === 'ready') section.append(node('div', 'mc-muted', text.note));
 };
 
+const displayReplies = (container: HTMLElement): void => {
+  if (!activeSessionId) return;
+  const section = appendSection(container, replyText(locale).title);
+  // Until the first read answers, there is nothing to say.
+  if (replies?.sessionId === activeSessionId) section.append(...replyList(replies, contextCard(snapshot, requestFailed), locale));
+  else section.append(node('div', 'mc-muted', '…'));
+};
+
 const displayDiagnostics = (container: HTMLElement, data: DiagnosticsResponse | null): void => {
   const database = data?.database;
   const cacheSection = appendSection(container, t('cacheTimeline'));
@@ -693,7 +707,11 @@ const renderContent = (): void => {
   contentRoot.setAttribute('aria-busy', String(snapshotInFlight || eventInFlight));
   if (requestFailed) contentRoot.append(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
   if (activeTab === 'sidebar') {
+    // "Open details" in Work Status comes here for the rest of a reply, so a reply is at the top.
+    const hasReply = replies?.sessionId === activeSessionId && replies.replies.length > 0;
+    if (hasReply) displayReplies(contentRoot);
     displayContext(contentRoot, snapshot);
+    if (!hasReply) displayReplies(contentRoot);
     displayCommands(contentRoot);
   } else displayDiagnostics(contentRoot, snapshot);
   if (footer) {
@@ -701,6 +719,22 @@ const renderContent = (): void => {
     contentRoot.append(footer);
   }
   updateHeader();
+};
+
+const refreshReplies = async (): Promise<void> => {
+  if (repliesInFlight || !activeSessionId || activeTab !== 'sidebar' || document.visibilityState !== 'visible') return;
+  repliesInFlight = true;
+  const requested = activeSessionId;
+  const next = await loadReplies(replies, requested, (sessionId) => host.serviceRequest({ method: 'GET', path: '/replies', query: { sessionId } }));
+  repliesInFlight = false;
+  if (requested !== activeSessionId) {
+    void refreshReplies();
+    return;
+  }
+  // Drawn only when it changed, so that a text that the user selects stays.
+  if (JSON.stringify(next) === JSON.stringify(replies)) return;
+  replies = next;
+  renderContent();
 };
 
 const refreshSnapshot = async (force: boolean): Promise<void> => {
@@ -815,6 +849,7 @@ const initialize = (): void => {
       activeTab = value === 'diagnostics' ? 'diagnostics' : 'sidebar';
       renderContent();
       if (activeTab === 'diagnostics') void refreshEvents(true);
+      else void refreshReplies();
     },
   });
   contentRoot = node('div', 'mc-content');
@@ -827,6 +862,7 @@ const initialize = (): void => {
     void refreshSnapshot(false);
     if (activeTab === 'diagnostics') void refreshEvents(false);
   }, 1_000);
+  replyTimer = window.setInterval(() => { void refreshReplies(); }, 5_000);
 };
 
 host.onReady((context) => {
@@ -835,6 +871,7 @@ host.onReady((context) => {
   const nextSessionId = context.session?.id ?? null;
   const sessionChanged = nextSessionId !== activeSessionId;
   if (sessionChanged) sessionGeneration++;
+  if (sessionChanged) replies = null;
   activeSessionId = nextSessionId;
   activeSessionTitle = context.session?.title ?? null;
   const directoryChanged = context.directory !== activeDirectory;
@@ -846,6 +883,7 @@ host.onReady((context) => {
   updateHeader();
   renderContent();
   if (sessionChanged || directoryChanged || !snapshot) void refreshSnapshot(true);
+  void refreshReplies();
 });
 
 host.onDirectory((directory) => {
@@ -866,8 +904,10 @@ host.onSession((session) => {
     activeSessionTitle = session?.title ?? null;
     lastSnapshotRefreshAt = 0;
     snapshot = null;
+    replies = null;
     renderContent();
     void refreshSnapshot(true);
+    void refreshReplies();
     return;
   }
   activeSessionTitle = session?.title ?? null;
@@ -877,10 +917,12 @@ host.onSession((session) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   void refreshSnapshot(true);
+  void refreshReplies();
   if (activeTab === 'diagnostics') void refreshEvents(true);
 });
 
 window.addEventListener('pagehide', () => {
   window.clearInterval(pollTimer);
+  window.clearInterval(replyTimer);
   host.dispose();
 }, { once: true });
