@@ -23,6 +23,11 @@ describe('extension manifest and SDK contract', () => {
       [{ id: 'allow-editing', type: 'boolean', default: false }]);
   });
 
+  test('names the Work Status section Magic Context and keeps its place', async () => {
+    const manifest = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    assert.deepEqual(manifest.openchamber.contributes.statusSection, { entry: 'status/index.html', title: 'Magic Context', height: 160 });
+  });
+
   test('opens the panel on a phone too', async () => {
     // Without panel.mobile the phone shows no panel tab and openSurface rejects.
     const { openchamber } = await json('package.json');
