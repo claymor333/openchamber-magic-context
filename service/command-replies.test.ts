@@ -110,6 +110,17 @@ describe('command reply read', () => {
     assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind]), [['wrapup', 'notice'], ['wrapup', 'result'], ['dream', 'notice']]);
   });
 
+  test('puts a quick dream summary in the place of the started notice that came after it', async () => {
+    const { instances: [server], read } = await setup();
+    const started = 'Dream run started; the summary appears when it finishes';
+    // A run with nothing to do ends before Magic Context says that it started.
+    server!.state.queue = [dialog(1, 'Magic Context dream run', 'Skipped (no work).'), toast(2, started)];
+    assert.deepEqual((await read()).replies.map((reply) => reply.kind), ['result']);
+    // A notice that a later read brings is a new run.
+    server!.state.queue.push(toast(3, started));
+    assert.deepEqual((await read()).replies.map((reply) => reply.kind), ['notice', 'result']);
+  });
+
   test('keeps only the newest rebuild notice, and one copy of a result that came twice', async () => {
     const { instances: [server], read } = await setup();
     const done = '## Magic Recomp — Complete\n\nRebuilt 3 sections.';

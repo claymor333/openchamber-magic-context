@@ -25,7 +25,8 @@ const MAX_SHOWN = 5;
 
 type Endpoint = Awaited<ReturnType<typeof discoverRpcProcesses>>[number];
 type Parsed = Pick<CommandReply, 'command' | 'kind' | 'failed'> & { message: string; dialog: boolean };
-type Stored = Omit<CommandReply, 'id'> & { order: number; dialog: boolean };
+/** `queue` names the read, the process, and the number of the entry in its queue. */
+type Stored = Omit<CommandReply, 'id'> & { order: number; dialog: boolean; queue: { read: number; pid: number; entry: number } };
 type Session = {
   seen: Set<string>; stored: Stored[]; channel: ReplyChannel; readAt: number; reading: Promise<CommandReplies> | null;
 };
@@ -147,11 +148,18 @@ const shown = (stored: readonly Stored[]): CommandReply[] => {
     // Each status dialog shows the same current values, and each confirmation says the same.
     if (reply.kind === 'status' || reply.kind === 'confirm') return !newer.some((other) => other.kind === reply.kind);
     // A started notice gives its place to what the same command said later.
-    if (reply.kind === 'notice') return !newer.some((other) => other.command === reply.command && other.kind !== 'usage');
+    if (reply.kind === 'notice') {
+      if (newer.some((other) => other.command === reply.command && other.kind !== 'usage')) return false;
+      // A dream run with nothing to do ends before Magic Context says that it started: its summary is the
+      // entry before the notice, in the same read.
+      const { read, pid, entry } = reply.queue;
+      return reply.command !== 'dream' || !stored.some((other) => other.command === 'dream' && other.kind === 'result'
+        && other.queue.read === read && other.queue.pid === pid && other.queue.entry === entry - 1);
+    }
     // A rebuild can report its end both as a toast and as a result.
     return reply.dialog || !newestFirst.some((other) => other.dialog && other.command === reply.command && other.text === reply.text);
   });
-  return kept.slice(0, MAX_SHOWN).map(({ order, dialog: _dialog, ...reply }) => ({ id: String(order), ...reply }));
+  return kept.slice(0, MAX_SHOWN).map(({ order, dialog: _dialog, queue: _queue, ...reply }) => ({ id: String(order), ...reply }));
 };
 
 /** The folder of a session, as OpenCode recorded it. */
@@ -183,6 +191,7 @@ export const createCommandReplies = ({ storageDir, directoryOf, now = Date.now, 
 }) => {
   const sessions = new Map<string, Session>();
   let order = 0;
+  let reads = 0;
 
   const sessionState = (sessionId: string): Session => {
     const state = sessions.get(sessionId) ?? { seen: new Set<string>(), stored: [], channel: 'none' as const, readAt: -Infinity, reading: null };
@@ -197,6 +206,7 @@ export const createCommandReplies = ({ storageDir, directoryOf, now = Date.now, 
   };
 
   const keep = (state: Session, sessionId: string, pid: number, entries: unknown[]): void => {
+    reads += 1;
     const own = entries.flatMap((entry) => isRecord(entry) && entry.sessionId === sessionId
       && Number.isSafeInteger(entry.id) && (entry.id as number) > 0 ? [entry] : []);
     for (const entry of own.sort((left, right) => (left.id as number) - (right.id as number))) {
@@ -212,7 +222,7 @@ export const createCommandReplies = ({ storageDir, directoryOf, now = Date.now, 
       state.stored.push({
         command: parsed.command, kind: parsed.kind, failed: parsed.failed, dialog: parsed.dialog,
         text: text.slice(0, MAX_REPLY_CHARS), truncated: text.length > MAX_REPLY_CHARS,
-        seenAt: new Date(now()).toISOString(), order,
+        seenAt: new Date(now()).toISOString(), order, queue: { read: reads, pid, entry: entry.id as number },
       });
       if (state.stored.length > MAX_STORED) state.stored.shift();
     }

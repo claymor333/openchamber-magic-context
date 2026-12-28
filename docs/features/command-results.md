@@ -11,6 +11,7 @@ On OpenCode 2, a Magic Context `/ctx-*` command answers HTTP 204 and sends its t
 - **`/ctx-status`** sends no text, only a signal to open the terminal dialog. Work Status says that the card shows the current values; the panel shows the current values from its last snapshot.
 - **`/ctx-recomp`** sometimes waits for a confirmation in the terminal app. Both views say that the rebuild did not start and that the command must be sent again.
 - A "started" notice gives its place to what the same command says later. A repeated `/ctx-status` or confirmation signal is shown once.
+- A `/ctx-dream` with nothing to do queues its summary before its "started" notice, so the notice is left out when the summary is the entry before it in the same read. A second run that nothing else separates from an old summary that no view had read loses its notice this way; its summary shows when it ends.
 
 ### How it is read
 

@@ -9994,11 +9994,15 @@ var shown2 = (stored) => {
     const newer = newestFirst.slice(0, index);
     if (reply.kind === "status" || reply.kind === "confirm")
       return !newer.some((other) => other.kind === reply.kind);
-    if (reply.kind === "notice")
-      return !newer.some((other) => other.command === reply.command && other.kind !== "usage");
+    if (reply.kind === "notice") {
+      if (newer.some((other) => other.command === reply.command && other.kind !== "usage"))
+        return false;
+      const { read, pid, entry } = reply.queue;
+      return reply.command !== "dream" || !stored.some((other) => other.command === "dream" && other.kind === "result" && other.queue.read === read && other.queue.pid === pid && other.queue.entry === entry - 1);
+    }
     return reply.dialog || !newestFirst.some((other) => other.dialog && other.command === reply.command && other.text === reply.text);
   });
-  return kept.slice(0, MAX_SHOWN).map(({ order, dialog: _dialog, ...reply }) => ({ id: String(order), ...reply }));
+  return kept.slice(0, MAX_SHOWN).map(({ order, dialog: _dialog, queue: _queue, ...reply }) => ({ id: String(order), ...reply }));
 };
 var sessionDirectory = async (databasePath, sessionId) => {
   const sqlite = await loadSqlite();
@@ -10025,6 +10029,7 @@ var sessionDirectory = async (databasePath, sessionId) => {
 var createCommandReplies = ({ storageDir, directoryOf, now = Date.now, timeoutMs = TIMEOUT_MS }) => {
   const sessions = new Map;
   let order = 0;
+  let reads = 0;
   const sessionState = (sessionId) => {
     const state = sessions.get(sessionId) ?? { seen: new Set, stored: [], channel: "none", readAt: -Infinity, reading: null };
     sessions.delete(sessionId);
@@ -10037,6 +10042,7 @@ var createCommandReplies = ({ storageDir, directoryOf, now = Date.now, timeoutMs
     return state;
   };
   const keep = (state, sessionId, pid, entries) => {
+    reads += 1;
     const own = entries.flatMap((entry) => isRecord4(entry) && entry.sessionId === sessionId && Number.isSafeInteger(entry.id) && entry.id > 0 ? [entry] : []);
     for (const entry of own.sort((left, right) => left.id - right.id)) {
       const parsed = parseEntry(entry);
@@ -10060,7 +10066,8 @@ ${parsed.message}`).digest("hex").slice(0, 16)}`;
         text: text.slice(0, MAX_REPLY_CHARS),
         truncated: text.length > MAX_REPLY_CHARS,
         seenAt: new Date(now()).toISOString(),
-        order
+        order,
+        queue: { read: reads, pid, entry: entry.id }
       });
       if (state.stored.length > MAX_STORED)
         state.stored.shift();
