@@ -335,6 +335,17 @@ describe('a repository that tries to start a program', () => {
     }
   });
 
+  test('opens no new file outside the work tree through a symbolic link of a folder', async () => {
+    const folder = await repository();
+    const outside = await temporary();
+    await file(outside, 'private.txt', 7);
+    await symlink(outside, path.join(folder, 'away'));
+    // Git does not list a file behind such a link by itself, so this status does, as after a change during a read.
+    const command = await script("case \" $* \" in *\" status \"*) printf '## main\\000?? away/private.txt\\000';; *) exec git \"$@\";; esac");
+    const result = await readRepository(folder, { command });
+    assert.deepEqual(result.changes, { files: 1, additions: 0, deletions: 0 });
+  });
+
   test('reads nothing changed when a filter name cannot be switched off', async () => {
     const folder = await repository();
     await writeFile(path.join(folder, '.git', 'config'), `${await readFile(path.join(folder, '.git', 'config'), 'utf8')}[filter "a=b"]\n\tclean = false\n`);

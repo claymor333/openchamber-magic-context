@@ -141,6 +141,11 @@ const filterSwitches = async (git: Git): Promise<string[] | null> => {
   return [...names].flatMap((name) => ['clean=', 'smudge=', 'process=', 'required=false'].flatMap((setting) => ['-c', `filter.${name}.${setting}`]));
 };
 
+const inside = (folder: string, root: string): boolean => {
+  const relative = path.relative(root, folder);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+};
+
 const exists = (file: string): Promise<boolean> => stat(file).then(() => true, () => false);
 
 const operationOf = async (gitDirectory: string): Promise<RepositoryOperation | null> => {
@@ -213,10 +218,16 @@ const numbers = (text: string): Stats => {
   return stats;
 };
 
-/** The lines of a new file, which Git does not count. Only a regular file is opened, and only its lines are kept. */
-const newLines = async (file: string): Promise<number | null> => {
+/**
+ * The lines of a new file of the work tree, which Git does not count. Only a regular file is opened, and only
+ * its lines are kept.
+ */
+const newLines = async (root: string, name: string): Promise<number | null> => {
+  const file = path.join(root, name);
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   try {
+    // A folder on the way can be a symbolic link that leads out of the work tree.
+    if (!inside(await realpath(path.dirname(file)), root)) return null;
     handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const info = await handle.stat();
     if (!info.isFile() || info.size > NEW_FILE_BYTES) return null;
@@ -250,7 +261,7 @@ const changesOf = async (git: Git, root: string, files: Changed[]): Promise<{ ch
     if (kind !== '?' && kind !== 'A') continue;
     const target = file.code[1] === '?' || file.code[1] === 'A' ? workingStats : stagedStats;
     if ((target.get(file.path)?.insertions ?? 0) > 0) continue;
-    const lines = await newLines(path.join(root, file.path));
+    const lines = await newLines(root, file.path);
     if (lines === null) continue;
     target.set(file.path, { insertions: lines, deletions: 0 });
     counted += 1;
@@ -301,11 +312,6 @@ const unpublished = async (git: Git, branch: string, upstreamGone: boolean): Pro
   if (!base && !upstreamGone) return null;
   const count = await line(['rev-list', '--count', '--ignore-missing', 'HEAD', '--not', ...(base ? [base] : []), '--remotes', '--']);
   return /^\d+$/.test(count) ? Number(count) : null;
-};
-
-const inside = (folder: string, root: string): boolean => {
-  const relative = path.relative(root, folder);
-  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 
 export const readRepository = async (folder: string, { command, commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES }: GitOptions = {}): Promise<RepositoryRead> => {

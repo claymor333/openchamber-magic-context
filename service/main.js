@@ -10420,6 +10420,10 @@ var filterSwitches = async (git) => {
     return null;
   return [...names].flatMap((name) => ["clean=", "smudge=", "process=", "required=false"].flatMap((setting) => ["-c", `filter.${name}.${setting}`]));
 };
+var inside = (folder, root) => {
+  const relative = path12.relative(root, folder);
+  return relative !== ".." && !relative.startsWith(`..${path12.sep}`) && !path12.isAbsolute(relative);
+};
 var exists = (file) => stat4(file).then(() => true, () => false);
 var operationOf = async (gitDirectory) => {
   for (const [marker, operation] of [
@@ -10490,9 +10494,12 @@ var numbers = (text) => {
   }
   return stats;
 };
-var newLines = async (file) => {
+var newLines = async (root, name) => {
+  const file = path12.join(root, name);
   let handle = null;
   try {
+    if (!inside(await realpath(path12.dirname(file)), root))
+      return null;
     handle = await open2(file, constants5.O_RDONLY | (constants5.O_NOFOLLOW ?? 0) | (constants5.O_NONBLOCK ?? 0));
     const info = await handle.stat();
     if (!info.isFile() || info.size > NEW_FILE_BYTES)
@@ -10534,7 +10541,7 @@ var changesOf = async (git, root, files) => {
     const target = file.code[1] === "?" || file.code[1] === "A" ? workingStats : stagedStats;
     if ((target.get(file.path)?.insertions ?? 0) > 0)
       continue;
-    const lines = await newLines(path12.join(root, file.path));
+    const lines = await newLines(root, file.path);
     if (lines === null)
       continue;
     target.set(file.path, { insertions: lines, deletions: 0 });
@@ -10584,10 +10591,6 @@ var unpublished = async (git, branch, upstreamGone) => {
     return null;
   const count = await line(["rev-list", "--count", "--ignore-missing", "HEAD", "--not", ...base ? [base] : [], "--remotes", "--"]);
   return /^\d+$/.test(count) ? Number(count) : null;
-};
-var inside = (folder, root) => {
-  const relative = path12.relative(root, folder);
-  return relative !== ".." && !relative.startsWith(`..${path12.sep}`) && !path12.isAbsolute(relative);
 };
 var readRepository = async (folder, { command, commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES } = {}) => {
   const none = { ...NOTHING, failed: false, timedOut: false };
