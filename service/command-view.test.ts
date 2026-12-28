@@ -48,12 +48,24 @@ describe('command result view', () => {
   });
 
   test('explains a missing session, a missing database, and a failed refresh', () => {
-    assert.equal(commandNotice(state({ sessionId: null, outcomes: null }), 'en'), 'Open a session to see its command results.');
+    assert.equal(commandNotice(state({ sessionId: null, outcomes: null }), 'en'), 'Open a session to see its Magic Context details.');
     const noDatabase = state({ outcomes: { ...outcomes, database: 'missing' } });
     assert.equal(commandNotice(noDatabase, 'en'), 'The Magic Context database is not available.');
     assert.deepEqual(commandLines(noDatabase, 'en'), []);
     assert.equal(commandNotice(state({ failed: true }), 'en'), 'Update failed. These are the last known values.');
+    // A first read that fails has no values to show.
+    assert.equal(commandNotice(state({ outcomes: null, failed: true }), 'en'), 'The command results could not be read.');
     assert.equal(commandNotice(state(), 'en'), null);
+  });
+
+  test('has its own words for no session and for a failed first read in every locale', () => {
+    const none = state({ sessionId: null, outcomes: null });
+    const first = state({ outcomes: null, failed: true });
+    for (const locale of ['de', 'es', 'fr', 'ja', 'ko', 'pl', 'pt-BR', 'tr', 'uk', 'zh-CN', 'zh-TW'] as const) {
+      assert.match(commandNotice(none, locale)!, /Magic[ -]Context/, locale);
+      assert.notEqual(commandNotice(first, locale), commandNotice(state({ failed: true }), locale), locale);
+      assert.notEqual(commandNotice(first, locale), commandNotice(first, 'en'), locale);
+    }
   });
 
   test('summarizes the newest run in at most 60 characters', () => {
