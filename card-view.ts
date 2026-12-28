@@ -1,7 +1,8 @@
-// Draws the Work Status card. Every value comes from the card model.
-import { cardText, countText } from '../card-copy.js';
-import type { Locale } from '../command-view.js';
-import type { CardModel, CardPartId } from '../context-card.js';
+// The Magic Context card of the Work Status section and the panel: its elements and its styles. Every value comes from the card model.
+import { cardText, countText } from './card-copy.js';
+import type { Locale } from './command-view.js';
+import { contextCard, type CardModel, type CardPartId } from './context-card.js';
+import type { DiagnosticsResponse } from './shared.js';
 
 const node = (className: string, text = '', ...children: Node[]): HTMLElement => {
   const element = document.createElement('div');
@@ -126,4 +127,68 @@ export const cardElements = (card: CardModel, locale: Locale): HTMLElement[] => 
     line('mc-sub', `${counted('memories', card.memories)} · ${counted('notes', card.notes)}`,
       card.historian === 'running' ? text.historianRunning : card.historian === 'idle' ? text.historianIdle : '—'),
   ];
+};
+
+/** What a page puts in its card box: nothing without a session, and one line without a card. */
+export const cardContents = (sessionId: string | null, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale): HTMLElement[] => {
+  if (!sessionId) return [];
+  const card = contextCard(snapshot, readFailed);
+  if (card) return cardElements(card, locale);
+  return [node('mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
+};
+
+const muted = 'var(--surface-muted-foreground, var(--oc-muted))';
+const border = 'var(--interactive-border, var(--oc-border))';
+
+// Every rule is under .mc-context, the class of the card box: the pages use some of these names for their own rows.
+const STYLES = `
+  .mc-context {
+    display: grid; gap: 4px; min-width: 0;
+    /* The theme's status colours are apart in every theme. Purple is a mix of two of them. */
+    --mc-system: color-mix(in oklch, var(--oc-info) 50%, var(--oc-error));
+    --mc-history: var(--oc-info);
+    --mc-memories: var(--oc-success);
+    --mc-conversation: var(--oc-warning);
+    --mc-tools: var(--oc-error);
+    --mc-other: ${muted};
+  }
+  .mc-context:empty { display: none; }
+  .mc-context .mc-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
+  .mc-context .mc-icon { flex: 0 0 auto; width: 14px; height: 14px; color: ${muted}; }
+  .mc-context .mc-name { flex: 0 0 auto; color: ${muted}; }
+  .mc-context .mc-figure { flex: 0 1 auto; margin-left: auto; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .mc-context .mc-bar { position: relative; flex: 1 1 40px; min-width: 40px; height: 9px; display: flex; align-items: center; }
+  .mc-context .mc-bar + .mc-figure { flex: 0 0 auto; margin-left: 0; white-space: nowrap; }
+  .mc-context .mc-track { display: flex; width: 100%; height: 5px; overflow: hidden; border-radius: 3px; background: ${border}; }
+  .mc-context .mc-segment { flex: 0 0 auto; height: 100%; }
+  .mc-context .mc-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface-foreground, var(--oc-fg)); }
+  .mc-context .mc-part-system { background: var(--mc-system); }
+  .mc-context .mc-part-history { background: var(--mc-history); }
+  .mc-context .mc-part-memories { background: var(--mc-memories); }
+  .mc-context .mc-part-conversation { background: var(--mc-conversation); }
+  .mc-context .mc-part-tools { background: var(--mc-tools); }
+  .mc-context .mc-part-other, .mc-context .mc-part-total { background: var(--mc-other); }
+  .mc-context .mc-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
+  .mc-context .mc-key { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .mc-context .mc-wide { grid-column: 1 / -1; }
+  .mc-context .mc-dot { flex: 0 0 auto; align-self: center; width: 7px; height: 7px; border-radius: 50%; }
+  .mc-context .mc-absent { background: transparent; box-shadow: inset 0 0 0 1px var(--mc-other); }
+  .mc-context .mc-key-name { min-width: 0; overflow-wrap: anywhere; color: ${muted}; }
+  .mc-context .mc-key-value { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .mc-context .mc-line { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
+  .mc-context .mc-sub { font-size: 11px; color: ${muted}; }
+  .mc-context .mc-right { margin-left: auto; min-width: 0; text-align: right; }
+  .mc-context .mc-note { color: ${muted}; line-height: 1.4; }
+  .mc-context .mc-old { color: var(--status-warning-text, var(--oc-warning-text, var(--oc-warning))); }
+  @media (pointer: coarse) {
+    .mc-context { font-size: 14px; }
+    .mc-context .mc-sub { font-size: 12px; }
+    .mc-context .mc-icon { width: 16px; height: 16px; }
+  }
+`;
+
+export const installCardStyles = (): void => {
+  const style = document.createElement('style');
+  style.textContent = STYLES;
+  document.head.append(style);
 };

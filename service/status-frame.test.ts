@@ -264,7 +264,7 @@ describe('command replies in Work Status', () => {
     await frame.answerReplies(0, 200, replies([reply('newest reply', { id: '2' }), reply('older reply')]));
     assert.ok(frame.text().includes('/ctx-flush') && frame.text().includes('newest reply'), frame.text());
     assert.ok(!frame.text().includes('older reply'));
-    assert.deepEqual(classes(frame), ['mc-card', 'mc-latest', 'mc-commands', 'mc-footer']);
+    assert.deepEqual(classes(frame), ['mc-card mc-context', 'mc-latest', 'mc-commands', 'mc-footer']);
     assert.ok(frame.text().indexOf('newest reply') < frame.text().indexOf('13 / 14'));
   });
 

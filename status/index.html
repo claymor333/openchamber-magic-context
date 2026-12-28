@@ -16,41 +16,6 @@
       #root { display: grid; gap: 8px; padding: 2px 0; }
       .mc-card, .mc-commands, .mc-footer { display: grid; gap: 4px; min-width: 0; }
       .mc-card:empty, .mc-commands:empty, .mc-footer:empty { display: none; }
-      .mc-card {
-        /* The theme's status colours are apart in every theme. Purple is a mix of two of them. */
-        --mc-system: color-mix(in oklch, var(--oc-info) 50%, var(--oc-error));
-        --mc-history: var(--oc-info);
-        --mc-memories: var(--oc-success);
-        --mc-conversation: var(--oc-warning);
-        --mc-tools: var(--oc-error);
-        --mc-other: var(--surface-muted-foreground, var(--oc-muted));
-      }
-      .mc-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
-      .mc-icon { flex: 0 0 auto; width: 14px; height: 14px; color: var(--surface-muted-foreground, var(--oc-muted)); }
-      .mc-name { flex: 0 0 auto; color: var(--surface-muted-foreground, var(--oc-muted)); }
-      .mc-figure { flex: 0 1 auto; margin-left: auto; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
-      .mc-bar { position: relative; flex: 1 1 40px; min-width: 40px; height: 9px; display: flex; align-items: center; }
-      .mc-bar + .mc-figure { flex: 0 0 auto; margin-left: 0; white-space: nowrap; }
-      .mc-track { display: flex; width: 100%; height: 5px; overflow: hidden; border-radius: 3px; background: var(--interactive-border, var(--oc-border)); }
-      .mc-segment { flex: 0 0 auto; height: 100%; }
-      .mc-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface-foreground, var(--oc-fg)); }
-      .mc-part-system { background: var(--mc-system); }
-      .mc-part-history { background: var(--mc-history); }
-      .mc-part-memories { background: var(--mc-memories); }
-      .mc-part-conversation { background: var(--mc-conversation); }
-      .mc-part-tools { background: var(--mc-tools); }
-      .mc-part-other, .mc-part-total { background: var(--mc-other); }
-      .mc-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
-      .mc-key { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-      .mc-wide { grid-column: 1 / -1; }
-      .mc-dot { flex: 0 0 auto; align-self: center; width: 7px; height: 7px; border-radius: 50%; }
-      .mc-absent { background: transparent; box-shadow: inset 0 0 0 1px var(--mc-other); }
-      .mc-key-name { min-width: 0; overflow-wrap: anywhere; color: var(--surface-muted-foreground, var(--oc-muted)); }
-      .mc-key-value { margin-left: auto; font-variant-numeric: tabular-nums; }
-      .mc-line { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
-      .mc-sub { font-size: 11px; color: var(--surface-muted-foreground, var(--oc-muted)); }
-      .mc-right { margin-left: auto; min-width: 0; text-align: right; }
-      .mc-old { color: var(--status-warning-text, var(--oc-warning-text, var(--oc-warning))); }
       /* The line divides the card from the command results, so it needs a card above it. */
       .mc-card:not(:empty) ~ .mc-commands, .mc-card:not(:empty) + .mc-latest:not(:empty) { border-top: 1px solid var(--interactive-border, var(--oc-border)); padding-top: 6px; }
       .mc-latest { min-width: 0; }
@@ -75,8 +40,7 @@
       @media (pointer: coarse) { .mc-open { min-height: 40px; padding: 0 12px; } }
       @media (pointer: coarse) {
         body { font-size: 14px; }
-        .mc-sub, .mc-reply-seen, .mc-reply-more { font-size: 12px; }
-        .mc-icon { width: 16px; height: 16px; }
+        .mc-reply-seen, .mc-reply-more { font-size: 12px; }
       }
     </style>
   </head>

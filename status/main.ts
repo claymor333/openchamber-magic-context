@@ -3,12 +3,10 @@ import { applyHostReady } from '@openchamber/sdk/ui';
 import {
   commandLines, commandNotice, commandSummary, commandText, emptyCommandState, loadCommandState, localeFor, type Locale,
 } from '../command-view.js';
-import { cardText } from '../card-copy.js';
-import { contextCard } from '../context-card.js';
+import { cardContents, installCardStyles } from '../card-view.js';
 import { loadReplies, newestReply } from '../reply-view.js';
 import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse } from '../shared.js';
 import { mergeSnapshot } from '../snapshot-merge.js';
-import { cardElements } from './card.js';
 
 const host = connectHost();
 const root = document.querySelector<HTMLElement>('#root');
@@ -37,7 +35,7 @@ const node = (tag: 'div' | 'span' | 'button', className: string, text = ''): HTM
 };
 
 // The parts stay in the page and only their content changes, so that "Open details" keeps the focus.
-const cardBox = node('div', 'mc-card');
+const cardBox = node('div', 'mc-card mc-context');
 const latestBox = node('div', 'mc-latest');
 const commandBox = node('div', 'mc-commands');
 const footer = node('div', 'mc-footer');
@@ -46,14 +44,8 @@ open.setAttribute('type', 'button');
 open.addEventListener('click', () => { void openPanel(); });
 const failure = node('div', 'mc-error');
 failure.setAttribute('role', 'alert');
+installCardStyles();
 root.replaceChildren(cardBox, latestBox, commandBox, footer);
-
-const cardChildren = (): HTMLElement[] => {
-  if (!sessionId) return [];
-  const card = contextCard(snapshot, readFailed);
-  if (card) return cardElements(card, locale);
-  return [node('div', 'mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
-};
 
 // OpenChamber shows at most this much of a section and scrolls the rest.
 const MAX_HEIGHT = 480;
@@ -107,7 +99,7 @@ const render = (): void => {
   });
   const children = rows.map((line) => line.row);
   if (notice) children.unshift(node('div', 'mc-note', notice));
-  cardBox.replaceChildren(...cardChildren());
+  cardBox.replaceChildren(...cardContents(sessionId, snapshot, readFailed, locale));
   const reply = sessionId ? replies?.replies[0] : undefined;
   const view = reply ? newestReply(reply, locale) : null;
   latest = view && reply ? { ...view, id: reply.id, longer: !view.more.hidden } : null;
