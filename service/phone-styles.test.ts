@@ -10,4 +10,8 @@ describe('phone layout', () => {
   test('wraps a session title without spaces instead of pushing the panel sideways', async () => {
     assert.match(await styles('panel/index.html'), /\.mc-card > \.mc-muted \{ overflow-wrap: anywhere; \}/);
   });
+
+  test('gives Open details a height that a finger can press', async () => {
+    assert.match(touch(await styles('status/index.html')), /^@media \(pointer: coarse\) \{ \.mc-open \{ min-height: 40px; padding: 0 12px; \} \}/);
+  });
 });
