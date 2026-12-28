@@ -9992,6 +9992,8 @@ var parseEntry = (entry) => {
     return null;
   const toast = { message, dialog: false };
   if (title !== undefined) {
+    if (message.startsWith("Magic Wrapup started — "))
+      return { ...toast, command: "wrapup", kind: "notice", failed: false };
     const heading = /^## Magic (Recomp|Wrapup)(?=$|\n| —)([^\n]*)/.exec(message);
     if (!heading)
       return null;

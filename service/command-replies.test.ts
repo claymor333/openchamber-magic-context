@@ -104,6 +104,13 @@ describe('command reply read', () => {
     ]);
   });
 
+  test('takes the progress notice of a wrapup, which has the general title', async () => {
+    const { instances: [server], read } = await setup();
+    const text = 'Magic Wrapup started — compacting about 3 chunks of history. This can take a few minutes; the result posts here when done.';
+    server!.state.queue = [toast(1, text, 'info', 'ses_one', 'Magic Context')];
+    assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind, reply.text]), [['wrapup', 'notice', text]]);
+  });
+
   test('marks the refusals of /ctx-dream and /ctx-wrapup as failed', async () => {
     const { instances: [server], read } = await setup();
     server!.state.queue = [

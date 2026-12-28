@@ -131,6 +131,8 @@ const parseEntry = (entry: Record<string, unknown>): Parsed | null => {
   if (type !== 'toast' || typeof message !== 'string') return null;
   const toast = { message, dialog: false };
   if (title !== undefined) {
+    // A wrapup says what it is about to do under the general title.
+    if (message.startsWith('Magic Wrapup started — ')) return { ...toast, command: 'wrapup', kind: 'notice', failed: false };
     // A rebuild or a wrapup reports its progress as a toast under its own heading.
     const heading = /^## Magic (Recomp|Wrapup)(?=$|\n| —)([^\n]*)/.exec(message);
     if (!heading) return null;
