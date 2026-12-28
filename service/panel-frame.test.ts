@@ -101,6 +101,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
     theme: async (fontSize: string) => { ready({ locale: 'en', directory: '/invented/project', session, theme: { tokens: { fontSize } } }); await settle(); },
     style: () => (globalThis.document.documentElement as unknown as FakeElement).style,
     text: () => root.text,
+    locale: async (locale: string) => { ready({ locale, directory: '/invented/project', session }); await settle(); },
     answer: async (index: number, status: number, body: unknown) => { reads[index]!.answer(status, body); await settle(); },
     poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); drawing.draw(); await settle(); },
     tab: async (id: string) => { (globalThis as unknown as { panelTab: (id: string) => void }).panelTab(id); await settle(); },
@@ -681,6 +682,17 @@ describe('the rows under the card', () => {
   test('keeps those rows without a session, where there is no card', async () => {
     const panel = await openPanel(undefined, null);
     for (const label of doubled) assert.ok(rows(panel).includes(label), label);
+  });
+});
+
+describe('names in the panel', () => {
+  type Panel = Awaited<ReturnType<typeof openPanel>>;
+  const section = (panel: Panel, title: string) => panel.root.find((element) => element.children[0]?.className === 'mc-section-title' && element.children[0]!.textContent === title)!;
+  const rowsOf = (panel: Panel, title: string) => section(panel, title).findAll((element) => element.className === 'mc-row').map((row) => [row.children[0]!.textContent, row.children[1]!.textContent]);
+
+  test('says that the memories of the Memory section are those in the context', async () => {
+    const panel = await openPanel();
+    assert.deepEqual(rowsOf(panel, 'Memory'), [['Injected into context', '6']]);
   });
 });
 
