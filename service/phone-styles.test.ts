@@ -1,0 +1,13 @@
+// The rules that keep the panel and Work Status usable on a phone. A desktop must not change.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import fs from 'node:fs/promises';
+
+const styles = async (file: string) => (await fs.readFile(new URL(`../${file}`, import.meta.url), 'utf8')).replace(/\s+/g, ' ');
+const touch = (css: string) => css.slice(css.indexOf('@media (pointer: coarse) {'));
+
+describe('phone layout', () => {
+  test('wraps a session title without spaces instead of pushing the panel sideways', async () => {
+    assert.match(await styles('panel/index.html'), /\.mc-card > \.mc-muted \{ overflow-wrap: anywhere; \}/);
+  });
+});
