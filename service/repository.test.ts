@@ -210,6 +210,16 @@ describe('Git reads that fail', () => {
     const result = await readRepository(folder, { outputBytes: 500 });
     assert.deepEqual([result.branch, result.changes, result.failed], ['main', null, true]);
   });
+
+  test('count a new folder as one entry when the list of its files is too long, as the host does', async () => {
+    const folder = await repository();
+    for (let index = 0; index < 50; index += 1) await file(folder, `large/a-new-file-with-a-long-name-${index}.txt`, 1);
+    await file(folder, 'small/one.txt', 2);
+    await file(folder, 'small/two.txt', 1);
+    await file(folder, 'first.txt', 4);
+    const result = await readRepository(folder, { outputBytes: 500 });
+    assert.deepEqual([result.failed, result.changes], [false, { files: 4, additions: 4, deletions: 0 }]);
+  });
 });
 
 describe('a repository that tries to start a program', () => {

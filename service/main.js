@@ -10386,7 +10386,7 @@ var run = (command, folder, args, timeoutMs, limit) => new Promise((resolve) => 
     bytes += chunk.length;
     if (bytes > limit) {
       kill();
-      end({ ...failure, timedOut: false });
+      end({ ...failure, timedOut: false, tooMuch: true });
     } else
       chunks.push(chunk);
   });
@@ -10453,10 +10453,19 @@ var expandFolders = async (git, files) => {
   const folders = files.filter((file) => file.code === "??" && file.path.endsWith("/"));
   if (!folders.length)
     return files;
-  const listed = await git(["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...folders.map((folder) => folder.path)]);
-  if (listed.failed)
+  const list = (of) => git(["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...of.map((folder) => folder.path)]);
+  const all = await list(folders);
+  const listings = all.tooMuch ? [] : [all];
+  if (all.tooMuch) {
+    for (const folder of folders) {
+      const one = await list([folder]);
+      if (!one.tooMuch)
+        listings.push(one);
+    }
+  }
+  if (listings.some((listing) => listing.failed))
     return null;
-  const paths = listed.text.split("\x00").filter(Boolean);
+  const paths = listings.flatMap((listing) => listing.text.split("\x00").filter(Boolean));
   return files.flatMap((file) => {
     if (!folders.includes(file))
       return [file];

@@ -69,7 +69,8 @@ const SETTINGS = [
   'protocol.allow=never', 'submodule.recurse=false', 'status.submoduleSummary=false',
 ];
 
-type Output = { code: number | null; text: string; stderr: string; timedOut: boolean; failed: boolean };
+/** `tooMuch`: the command wrote more than the limit and was stopped. */
+type Output = { code: number | null; text: string; stderr: string; timedOut: boolean; failed: boolean; tooMuch?: boolean };
 
 const run = (command: string, folder: string, args: readonly string[], timeoutMs: number, limit: number): Promise<Output> => new Promise((resolve) => {
   const failure = { code: null, text: '', stderr: '', failed: true };
@@ -103,7 +104,7 @@ const run = (command: string, folder: string, args: readonly string[], timeoutMs
     bytes += chunk.length;
     if (bytes > limit) {
       kill();
-      end({ ...failure, timedOut: false });
+      end({ ...failure, timedOut: false, tooMuch: true });
     } else chunks.push(chunk);
   });
   child.stderr.on('data', (chunk: Buffer) => { if (stderr.length < 2_000) stderr += chunk.toString('utf8'); });
@@ -172,9 +173,19 @@ const parseStatus = (text: string): { head: string; files: Changed[] } => {
 const expandFolders = async (git: Git, files: Changed[]): Promise<Changed[] | null> => {
   const folders = files.filter((file) => file.code === '??' && file.path.endsWith('/'));
   if (!folders.length) return files;
-  const listed = await git(['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...folders.map((folder) => folder.path)]);
-  if (listed.failed) return null;
-  const paths = listed.text.split('\0').filter(Boolean);
+  const list = (of: Changed[]) => git(['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...of.map((folder) => folder.path)]);
+  const all = await list(folders);
+  // One command reads them all. When that is too much, each folder is read for itself, and one whose own list
+  // is too long counts as one entry.
+  const listings = all.tooMuch ? [] : [all];
+  if (all.tooMuch) {
+    for (const folder of folders) {
+      const one = await list([folder]);
+      if (!one.tooMuch) listings.push(one);
+    }
+  }
+  if (listings.some((listing) => listing.failed)) return null;
+  const paths = listings.flatMap((listing) => listing.text.split('\0').filter(Boolean));
   return files.flatMap((file) => {
     if (!folders.includes(file)) return [file];
     const inside = paths.filter((entry) => entry.startsWith(file.path));
