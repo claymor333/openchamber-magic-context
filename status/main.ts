@@ -5,7 +5,8 @@ import {
 } from '../command-view.js';
 import { cardText } from '../card-copy.js';
 import { contextCard } from '../context-card.js';
-import { parseDiagnosticsResponse, type DiagnosticsResponse } from '../shared.js';
+import { loadReplies, newestReply } from '../reply-view.js';
+import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse } from '../shared.js';
 import { mergeSnapshot } from '../snapshot-merge.js';
 import { cardElements } from './card.js';
 
@@ -20,6 +21,9 @@ let directory: string | null = null;
 let snapshot: DiagnosticsResponse | null = null;
 let readFailed = false;
 let cardInFlight = false;
+let replies: CommandReplies | null = null;
+let repliesInFlight = false;
+let latest: (ReturnType<typeof newestReply> & { longer: boolean }) | null = null;
 let inFlight = false;
 let ready = false;
 let openFailed = false;
@@ -34,6 +38,7 @@ const node = (tag: 'div' | 'span' | 'button', className: string, text = ''): HTM
 
 // The parts stay in the page and only their content changes, so that "Open details" keeps the focus.
 const cardBox = node('div', 'mc-card');
+const latestBox = node('div', 'mc-latest');
 const commandBox = node('div', 'mc-commands');
 const footer = node('div', 'mc-footer');
 const open = node('button', 'mc-open');
@@ -41,7 +46,7 @@ open.setAttribute('type', 'button');
 open.addEventListener('click', () => { void openPanel(); });
 const failure = node('div', 'mc-error');
 failure.setAttribute('role', 'alert');
-root.replaceChildren(cardBox, commandBox, footer);
+root.replaceChildren(cardBox, latestBox, commandBox, footer);
 
 const cardChildren = (): HTMLElement[] => {
   if (!sessionId) return [];
@@ -50,19 +55,27 @@ const cardChildren = (): HTMLElement[] => {
   return [node('div', 'mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
 };
 
+// The style clamps the reply text, so only the page knows whether a narrow width cut it.
 const fit = (): void => {
+  if (latest) latest.more.hidden = !latest.longer && !(latest.text.scrollHeight > latest.text.clientHeight + 1);
   void host.setHeight(Math.ceil(root.getBoundingClientRect().height))?.catch(() => {});
 };
 
 const render = (): void => {
   const notice = commandNotice(state, locale);
-  const children = commandLines(state, locale).map((line) => {
+  // The card shows the queued drops.
+  const lines = commandLines(state, locale).filter((line) => line.label !== commandText(locale).drops);
+  const children = lines.map((line) => {
     const row = node('div', 'mc-row');
     row.append(node('span', 'mc-label', line.label), node('span', `mc-value mc-${line.tone}`, line.value));
     return row;
   });
   if (notice) children.unshift(node('div', 'mc-note', notice));
   cardBox.replaceChildren(...cardChildren());
+  const reply = sessionId ? replies?.replies[0] : undefined;
+  const view = reply ? newestReply(reply, locale) : null;
+  latest = view ? { ...view, longer: !view.more.hidden } : null;
+  latestBox.replaceChildren(...(view ? [view.element] : []));
   commandBox.replaceChildren(...children);
   open.textContent = commandText(locale).openDetails;
   failure.textContent = commandText(locale).openFailed;
@@ -124,6 +137,20 @@ const refreshCard = async (): Promise<void> => {
   render();
 };
 
+const refreshReplies = async (): Promise<void> => {
+  if (!ready || repliesInFlight || !sessionId || document.visibilityState !== 'visible') return;
+  repliesInFlight = true;
+  const requested = sessionId;
+  const next = await loadReplies(replies, requested, (id) => host.serviceRequest({ method: 'GET', path: '/replies', query: { sessionId: id } }));
+  repliesInFlight = false;
+  if (requested !== sessionId) {
+    void refreshReplies();
+    return;
+  }
+  replies = next;
+  render();
+};
+
 const forgetCard = (): void => {
   snapshot = null;
   readFailed = false;
@@ -134,10 +161,12 @@ const showSession = (next: string | null): void => {
     sessionId = next;
     openFailed = false;
     state = emptyCommandState(next);
+    replies = null;
     forgetCard();
     render();
   }
   void refresh();
+  void refreshReplies();
   void refreshCard();
 };
 
@@ -152,8 +181,10 @@ host.onReady((context) => {
   sessionId = context.session?.id ?? null;
   directory = context.directory;
   state = state.sessionId === sessionId ? state : emptyCommandState(sessionId);
+  replies = replies?.sessionId === sessionId ? replies : null;
   render();
   void refresh();
+  void refreshReplies();
   void refreshCard();
 });
 
@@ -166,10 +197,10 @@ host.onDirectory((next) => {
   void refreshCard();
 });
 
-const timer = window.setInterval(() => { void refresh(); }, 5_000);
+const timer = window.setInterval(() => { void refresh(); void refreshReplies(); }, 5_000);
 // The card reads more than the command results, so it reads less often.
 const cardTimer = window.setInterval(() => { void refreshCard(); }, 10_000);
-document.addEventListener('visibilitychange', () => { void refresh(); void refreshCard(); });
+document.addEventListener('visibilitychange', () => { void refresh(); void refreshReplies(); void refreshCard(); });
 window.addEventListener('resize', fit);
 window.addEventListener('pagehide', () => {
   closing = true;

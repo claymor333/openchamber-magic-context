@@ -50,7 +50,16 @@
       .mc-right { margin-left: auto; min-width: 0; text-align: right; }
       .mc-old { color: var(--status-warning-text, var(--oc-warning-text, var(--oc-warning))); }
       /* The line divides the card from the command results, so it needs a card above it. */
-      .mc-card:not(:empty) + .mc-commands { border-top: 1px solid var(--interactive-border, var(--oc-border)); padding-top: 6px; }
+      .mc-card:not(:empty) ~ .mc-commands, .mc-card:not(:empty) + .mc-latest:not(:empty) { border-top: 1px solid var(--interactive-border, var(--oc-border)); padding-top: 6px; }
+      .mc-latest { min-width: 0; }
+      .mc-latest:empty { display: none; }
+      .mc-reply { display: grid; gap: 2px; min-width: 0; }
+      .mc-reply-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+      .mc-reply-name { font-weight: 600; }
+      .mc-reply-failed { color: var(--status-error, var(--oc-error)); }
+      .mc-reply-seen, .mc-reply-more { font-size: 11px; color: var(--surface-muted-foreground, var(--oc-muted)); }
+      .mc-reply-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.4; }
+      [hidden] { display: none !important; }
       .mc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
       .mc-label { flex: 0 0 auto; color: var(--surface-muted-foreground, var(--oc-muted)); }
       .mc-value { min-width: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -64,7 +73,7 @@
       @media (pointer: coarse) { .mc-open { min-height: 40px; padding: 0 12px; } }
       @media (pointer: coarse) {
         body { font-size: 14px; }
-        .mc-sub { font-size: 12px; }
+        .mc-sub, .mc-reply-seen, .mc-reply-more { font-size: 12px; }
         .mc-icon { width: 16px; height: 16px; }
       }
     </style>

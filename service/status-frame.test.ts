@@ -6,6 +6,8 @@ import { cardText } from '../card-copy.js';
 import { commandText, type Locale } from '../command-view.js';
 import { liveSnapshot } from './card-fixtures.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
+import { replyText } from '../reply-view.js';
+import type { CommandOutcomes, CommandReplies, CommandReply } from '../shared.js';
 
 const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 const STUBS: Record<string, string> = {
@@ -22,7 +24,7 @@ let frames = 0;
 
 type Read = { path: string; query: Record<string, string>; answer: (status: number, body: unknown) => void };
 
-const openFrame = async () => {
+const openFrame = async (commands: CommandOutcomes | null = null) => {
   installFakeDocument();
   const root = Object.assign(new FakeElement('main'), { getBoundingClientRect: () => ({ height: 100 }) });
   Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible' });
@@ -30,6 +32,7 @@ const openFrame = async () => {
   const timers: Array<{ delay: number; tick: () => void }> = [];
   // Reads of the card wait until a test answers them; the command results always fail.
   const reads: Read[] = [];
+  const replyReads: Read[] = [];
   const opens: Array<{ surface: string; resolve: () => void; reject: (error: Error) => void }> = [];
   let ready: (context: object) => void = () => undefined;
   let session: (next: { id: string } | null) => void = () => undefined;
@@ -42,7 +45,10 @@ const openFrame = async () => {
       onDirectory: () => () => undefined,
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/snapshot'
         ? new Promise((resolve) => { reads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
-        : Promise.resolve({ status: 500, body: '{}' }),
+        : path === '/replies'
+          ? new Promise((resolve) => { replyReads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
+          : path === '/commands' && commands ? Promise.resolve({ status: 200, body: JSON.stringify({ ...commands, sessionId: query.sessionId }) })
+            : Promise.resolve({ status: 500, body: '{}' }),
       setHeight: async () => undefined,
       setStatusSummary: async () => undefined,
       // As the SDK does: a disposed client rejects what still waits.
@@ -60,6 +66,10 @@ const openFrame = async () => {
     settle,
     root,
     answer: async (index: number, status: number, body: unknown) => { reads[index]!.answer(status, body); await settle(); },
+    replyReads,
+    answerReplies: async (index: number, status: number, body: unknown) => { replyReads[index]!.answer(status, body); await settle(); },
+    /** The 5 second timer of the command results and replies. */
+    poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); await settle(); },
     /** The timer of the card. */
     tick: async () => { for (const timer of timers) if (timer.delay === 10_000) timer.tick(); await settle(); },
     text: () => root.text,
@@ -158,5 +168,78 @@ describe('Magic Context card in Work Status', () => {
     Object.assign(globalThis.document, { visibilityState: 'hidden' });
     await frame.tick();
     assert.equal(frame.reads.length, 1);
+  });
+});
+
+const outcomes: CommandOutcomes = {
+  schemaVersion: 1, sessionId: 'ses_one', database: 'ready', recomp: { latest: null }, history: { latest: null },
+  dream: { latest: null }, queuedDrops: 2, embedding: { embedded: 13, sections: 14 }, requests: null,
+};
+const reply = (text: string, value: Partial<CommandReply> = {}): CommandReply =>
+  ({ id: '1', command: 'flush', kind: 'result', failed: false, text, truncated: false, seenAt: '2026-01-02T10:00:00.000Z', ...value });
+const replies = (list: CommandReply[], sessionId = 'ses_one', channel: CommandReplies['channel'] = 'ready'): CommandReplies =>
+  ({ schemaVersion: 1, sessionId, channel, replies: list });
+
+describe('command replies in Work Status', () => {
+  const classes = (frame: Awaited<ReturnType<typeof openFrame>>): string[] =>
+    (frame.root.children as FakeElement[]).map((element) => element.className);
+
+  test('shows only the newest reply, between the card and the rows', async () => {
+    const frame = await openFrame(outcomes);
+    await frame.answer(0, 200, liveSnapshot());
+    assert.deepEqual(frame.replyReads[0]!.query, { sessionId: 'ses_one' });
+    await frame.answerReplies(0, 200, replies([reply('newest reply', { id: '2' }), reply('older reply')]));
+    assert.ok(frame.text().includes('/ctx-flush') && frame.text().includes('newest reply'), frame.text());
+    assert.ok(!frame.text().includes('older reply'));
+    assert.deepEqual(classes(frame), ['mc-card', 'mc-latest', 'mc-commands', 'mc-footer']);
+    assert.ok(frame.text().indexOf('newest reply') < frame.text().indexOf('13 / 14'));
+  });
+
+  test('has no row for the queued drops, which the card shows', async () => {
+    const frame = await openFrame(outcomes);
+    assert.ok(frame.text().includes('Embedded sections'), frame.text());
+    assert.ok(!frame.text().includes('Queued drops'), frame.text());
+  });
+
+  test('reads each 5 seconds, not while hidden, and not twice at a time', async () => {
+    const frame = await openFrame();
+    await frame.poll();
+    assert.equal(frame.replyReads.length, 1);
+    await frame.answerReplies(0, 200, replies([]));
+    await frame.poll();
+    assert.equal(frame.replyReads.length, 2);
+    await frame.answerReplies(1, 200, replies([]));
+    Object.assign(globalThis.document, { visibilityState: 'hidden' });
+    await frame.poll();
+    assert.equal(frame.replyReads.length, 2);
+  });
+
+  test('does not show a late reply of another session, and drops the reply with its session', async () => {
+    const frame = await openFrame();
+    await frame.answerReplies(0, 200, replies([reply('reply of one')]));
+    assert.ok(frame.text().includes('reply of one'));
+    await frame.poll();
+    await frame.session('ses_two');
+    assert.ok(!frame.text().includes('reply of one'), frame.text());
+    await frame.answerReplies(1, 200, replies([reply('late reply of one', { id: '2' })]));
+    assert.ok(!frame.text().includes('late reply'), frame.text());
+    assert.equal(frame.replyReads[2]!.query.sessionId, 'ses_two');
+  });
+
+  test('keeps the shown reply after a failed read', async () => {
+    const frame = await openFrame();
+    await frame.answerReplies(0, 200, replies([reply('kept reply')]));
+    await frame.poll();
+    await frame.answerReplies(1, 500, {});
+    await frame.poll();
+    await frame.answerReplies(2, 200, replies([], 'ses_one', 'none'));
+    assert.ok(frame.text().includes('kept reply'), frame.text());
+  });
+
+  test('keeps its present view without a channel', async () => {
+    const frame = await openFrame(outcomes);
+    await frame.answerReplies(0, 200, replies([], 'ses_one', 'none'));
+    assert.ok(!frame.text().includes(replyText('en').noChannel), frame.text());
+    assert.ok(frame.text().includes('Embedded sections'));
   });
 });
