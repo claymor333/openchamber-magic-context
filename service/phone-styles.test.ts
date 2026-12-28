@@ -21,6 +21,13 @@ describe('phone layout', () => {
     assert.match(touch(await styles('status/index.html')), /^@media \(pointer: coarse\) \{ \.mc-open \{ min-height: 40px; padding: 0 12px; \} \}/);
   });
 
+  // At a large interface font, the line and the two columns of the card are wider than the section.
+  test('lets the card wrap its lines and its legend when the text is large', async () => {
+    const css = await styles('card-view.ts');
+    assert.match(css, /\.mc-context \.mc-item \{ display: flex; flex-wrap: wrap;/);
+    assert.match(css, /\.mc-context \.mc-legend \{ display: grid; grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, max\(8em, 40%\)\), 1fr\)\);/);
+  });
+
   // The text size comes from the host. A touch screen alone says nothing about the layout.
   for (const file of ['status/index.html', 'panel/index.html', 'card-view.ts']) {
     test(`takes every text size of ${file} from the host, not from the pointer`, async () => {

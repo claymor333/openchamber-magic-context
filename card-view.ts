@@ -163,7 +163,7 @@ const STYLES = `
     --mc-other: ${muted};
   }
   .mc-context:empty { display: none; }
-  .mc-context .mc-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: calc(20px * var(--mc-scale, 1)); }
+  .mc-context .mc-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: calc(20px * var(--mc-scale, 1)); }
   .mc-context .mc-icon { flex: 0 0 auto; width: var(--mc-icon, 14px); height: var(--mc-icon, 14px); color: ${muted}; }
   .mc-context .mc-name { flex: 0 0 auto; color: ${muted}; }
   .mc-context .mc-figure { flex: 0 1 auto; margin-left: auto; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
@@ -178,7 +178,8 @@ const STYLES = `
   .mc-context .mc-part-conversation { background: var(--mc-conversation); }
   .mc-context .mc-part-tools { background: var(--mc-tools); }
   .mc-context .mc-part-other, .mc-context .mc-part-total { background: var(--mc-other); }
-  .mc-context .mc-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
+  /* Two columns, or one where a part and its tokens do not fit in half the width. */
+  .mc-context .mc-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8em, 40%)), 1fr)); gap: 2px 14px; }
   .mc-context .mc-key { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
   .mc-context .mc-wide { grid-column: 1 / -1; }
   .mc-context .mc-dot { flex: 0 0 auto; align-self: center; width: calc(7px * var(--mc-scale, 1)); height: calc(7px * var(--mc-scale, 1)); border-radius: 50%; }
