@@ -4,7 +4,7 @@ On OpenCode 2, a Magic Context `/ctx-*` command answers HTTP 204 and sends its t
 
 ## Where it shows
 
-- **Work Status section** "Magic Context commands": one line for each result, a summary of the newest run in the collapsed header, and "Open details", which opens the panel. On a phone the panel is a tab of the workspace drawer. If the panel cannot open, the section says so under the button, until it opens or the session changes. It reads every 5 seconds while the section is open and the document is visible. Change the section order or hide it in Work Status.
+- **Work Status section** "Magic Context", below the [context card](work-status-card.md): one line for each result, a summary of the newest run in the collapsed header, and "Open details", which opens the panel. On a phone the panel is a tab of the workspace drawer. If the panel cannot open, the section says so under the button, until it opens or the session changes. It reads every 5 seconds while the section is open and the document is visible. Change the section order or hide it in Work Status.
 - **Panel, Sidebar tab**, block "Command results": the same lines with a note that command text is not shown. It reads with the snapshot.
 
 A failed read keeps the last good result of the session and says so. The text follows the app language in the 12 panel languages; task names are Magic Context identifiers and are not translated.

@@ -14,7 +14,7 @@ https://github.com/claymor333/openchamber-magic-context.git
 
 Review the service permission prompt before enabling it. The service runs on the OpenChamber server with that user's filesystem access and no OS sandbox. With a remote OpenChamber server, the extension reads files on that server, not on the browser device.
 
-The extension supports OpenChamber web and desktop. On a phone, the full-screen page opens from the More menu of the sessions list, the **Magic Context commands** section shows in the Status tab of the workspace drawer, and the Magic Context panel, with Sidebar and Diagnostics, is a tab of the same drawer. VS Code does not load guest extensions.
+The extension supports OpenChamber web and desktop. On a phone, the full-screen page opens from the More menu of the sessions list, the **Magic Context** section of Work Status shows in the Status tab of the workspace drawer, and the Magic Context panel, with Sidebar and Diagnostics, is a tab of the same drawer. VS Code does not load guest extensions.
 
 ## What it shows
 
@@ -22,7 +22,8 @@ The extension supports OpenChamber web and desktop. On a phone, the full-screen 
 - A read-only database fallback, marked as saved, for usage, system-prompt/conversation/tool-call tokens, the running-history flag, the cache TTL, the last Dreamer run, and bounded memory/compartment/note/queued-operation counts. Memory counts cover the active memories of the session's project; note counts cover the session's active notes.
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
-- What the `/ctx-*` commands left in the database, in a Work Status section and in the panel. See [Command results](docs/features/command-results.md).
+- A card in Work Status with the parts of the current session's context, the compacting point, the cache rate, history, and Dreamer state. See [Work Status card](docs/features/work-status-card.md).
+- What the `/ctx-*` commands left in the database, in the same Work Status section and in the panel. See [Command results](docs/features/command-results.md).
 - A full-screen **Magic Context** page with six views: projects (each opens to its sessions, memories, Dreamer runs, and primers), workspaces with their members and shared categories, prompt-cache health per session of OpenCode, Claude Code, and Codex, with the causes of cache busts in OpenCode sessions, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
 - A notification when a history rebuild or a Dreamer run ends. OpenChamber starts extension notifications muted: turn them on in **Settings → Notifications → Extensions**.
 
@@ -118,7 +119,7 @@ Omit keys that should keep their defaults. `magicContextStorageDir` must be the 
 
 ## Refresh and runtime
 
-While the panel is visible, snapshots refresh every 15 seconds and the Work Status section every 5 seconds. The log cursor is polled every 3 seconds only while the Diagnostics tab is open. On the full-screen page, the Cache view reads again every second while the page has the focus and every 10 seconds without it, the Logs view every 3 seconds, and the other views read on open and on **Refresh**. The view on screen also reads when the page is shown again, but a paused Cache or Logs view keeps what it shows, and a list that arrived in pages keeps its pages. Polling pauses when the document is hidden. The one read that runs with nothing open is the notification check, every 15 seconds; see [Command results](docs/features/command-results.md#notifications). Event cursors and the parsed in-memory event ring are bounded and are not persisted as a second history.
+While the panel is visible, snapshots refresh every 15 seconds. In the Work Status section, the card refreshes every 10 seconds and the command results every 5 seconds. The log cursor is polled every 3 seconds only while the Diagnostics tab is open. On the full-screen page, the Cache view reads again every second while the page has the focus and every 10 seconds without it, the Logs view every 3 seconds, and the other views read on open and on **Refresh**. The view on screen also reads when the page is shown again, but a paused Cache or Logs view keeps what it shows, and a list that arrived in pages keeps its pages. Polling pauses when the document is hidden. The one read that runs with nothing open is the notification check, every 15 seconds; see [Command results](docs/features/command-results.md#notifications). Event cursors and the parsed in-memory event ring are bounded and are not persisted as a second history.
 
 Requirements: Bun for development, Node.js 22.5 or newer for SQLite diagnostics, and an OpenChamber instance supporting the published guest SDK/service contract.
 
