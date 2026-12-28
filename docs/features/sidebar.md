@@ -21,6 +21,8 @@ On a phone, the panel is a tab of the workspace drawer. It follows the open sess
 
 The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel. When Magic Context answers an RPC read with 401, the bearer-authentication capability is shown as unavailable.
 
+The text of the panel follows the text size of OpenChamber in the same way as the [context card](work-status-card.md#text-size). The full page of the extension does not; it has fixed sizes.
+
 ## On another machine
 
 For a chat of another machine, OpenChamber shows that machine's extensions, not this computer's. Read from the source of OpenChamber 2.11.1, not tried with two machines:

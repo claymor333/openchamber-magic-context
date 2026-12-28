@@ -71,6 +71,8 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   await settle();
   return {
     root, reads,
+    theme: async (fontSize: string) => { ready({ locale: 'en', directory: '/invented/project', session, theme: { tokens: { fontSize } } }); await settle(); },
+    style: () => (globalThis.document.documentElement as unknown as FakeElement).style,
     text: () => root.text,
     answer: async (index: number, status: number, body: unknown) => { reads[index]!.answer(status, body); await settle(); },
     poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); await settle(); },
@@ -624,5 +626,13 @@ describe('the panel behind the bridge of another machine', () => {
     await panel.session('ses_two');
     assert.ok(panel.root.find((element) => element.className.split(' ').includes('mc-context'))!.text.includes('17.2% · 34K'), panel.text());
     assert.deepEqual(refused, []);
+  });
+});
+
+describe('the text size in the panel', () => {
+  test('follows the host text size', async () => {
+    const panel = await openPanel();
+    await panel.theme('21px');
+    assert.equal(panel.style()['--mc-row'], '19.5px');
   });
 });

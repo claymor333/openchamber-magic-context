@@ -27,6 +27,7 @@ import {
 } from '../command-view.js';
 import { cardContents, installCardStyles, updateCard } from '../card-view.js';
 import { loadReplies, replyList, replyText } from '../reply-view.js';
+import { followTextSize } from '../text-size.js';
 
 type CopyKey =
   | 'subtitle' | 'sidebar' | 'diagnostics' | 'refresh' | 'refreshing' | 'connected' | 'partial' | 'unavailable'
@@ -369,6 +370,7 @@ const causeKeys = {
   compaction: 'compaction', cache: 'cacheCause', unknown: 'unknownCause',
 } satisfies Record<CacheCause, CopyKey>;
 
+const textSize = followTextSize();
 const host = connectHost();
 const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context panel root');
@@ -959,6 +961,7 @@ const forgetSnapshot = (): void => {
 
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
+  textSize(context.theme?.tokens.fontSize, document.documentElement);
   locale = localeFor(context.locale);
   const nextSessionId = context.session?.id ?? null;
   const sessionChanged = nextSessionId !== activeSessionId;

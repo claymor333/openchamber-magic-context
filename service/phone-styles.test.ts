@@ -22,7 +22,7 @@ describe('phone layout', () => {
   });
 
   // The text size comes from the host. A touch screen alone says nothing about the layout.
-  for (const file of ['status/index.html', 'card-view.ts']) {
+  for (const file of ['status/index.html', 'panel/index.html', 'card-view.ts']) {
     test(`takes every text size of ${file} from the host, not from the pointer`, async () => {
       const css = await styles(file);
       const sizes = [...css.matchAll(/font-size: ([^;}]+)/g)].map((match) => match[1]!);
