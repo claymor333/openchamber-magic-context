@@ -12,9 +12,10 @@ const READ_TIMEOUT_MS = 8_000;
 const OUTPUT_BYTES = 4 * 1_024 * 1_024;
 /**
  * One read of a folder serves all views. The next one waits ten times as long as it took, so that a slow
- * repository is read less often: at least this long, and at most a minute.
+ * repository is read less often: at least this long, and at most a minute. The wait starts when a read ends, so
+ * the least wait is shorter than the 10 seconds between the reads of a view: each of them gets a new read.
  */
-export const REPOSITORY_INTERVAL_MS = 10_000;
+export const REPOSITORY_INTERVAL_MS = 9_000;
 /** A failed read is tried again by the retry of a view, so its shortest wait is less. */
 const FAILED_INTERVAL_MS = 1_500;
 /** Also the wait after a read that ran out of time, which would only do so again. */

@@ -448,7 +448,20 @@ describe('one Git read for all views', () => {
     void shared.read('ses_one');
     await turn();
     assert.equal(reads.length, 2);
-    assert.ok(REPOSITORY_INTERVAL_MS >= 10_000);
+    assert.ok(REPOSITORY_INTERVAL_MS >= 9_000);
+  });
+
+  test('gives a view that reads every 10 seconds a new read each time', async () => {
+    const { shared, reads, turn, pass } = await answers();
+    for (let count = 1; count <= 3; count += 1) {
+      const read = shared.read('ses_one');
+      await turn();
+      assert.equal(reads.length, count);
+      pass(60);
+      reads[count - 1]!.end();
+      await read;
+      pass(10_000 - 60);
+    }
   });
 
   test('reads again soon after a failed read, and late after a read that ran out of time', async () => {
@@ -470,7 +483,7 @@ describe('one Git read for all views', () => {
 
   // Each read takes `took`; the next one starts `wait` after its end.
   for (const [name, failed, timedOut, cases] of [
-    ['a good read ten times its duration, from 10 to 60 seconds', false, false, [[100, 10_000], [3_000, 30_000], [8_000, 60_000]]],
+    ['a good read ten times its duration, from 9 to 60 seconds', false, false, [[100, 9_000], [900, 9_000], [3_000, 30_000], [8_000, 60_000]]],
     ['a failed read ten times its duration, from 1.5 to 60 seconds', true, false, [[10, 1_500], [2_000, 20_000], [9_000, 60_000]]],
     ['a read that ran out of time a minute', true, true, [[100, 60_000], [8_000, 60_000]]],
   ] as const) {
