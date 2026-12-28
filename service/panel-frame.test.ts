@@ -236,3 +236,43 @@ describe('long replies in the panel', () => {
     assert.deepEqual(state(panel), ['open', 'folded', 'whole']);
   });
 });
+
+describe('Open details and the scroll position', () => {
+  /** What was scrolled into view: the ID of each reply, and where it was put. */
+  const scrolled = () => (document as unknown as { scrolled: Array<{ element: FakeElement; options: { block?: string } }> }).scrolled
+    .map(({ element, options }) => `${element.getAttribute('data-reply')}:${options.block}`);
+  const two = () => replies([reply(lines('new', 9), { id: '3' }), reply('one line', { id: '2' })]);
+
+  test('brings the named reply into view, once, also in a panel that already shows it', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, two());
+    assert.deepEqual(scrolled(), []);
+    await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+    assert.deepEqual(scrolled(), ['3:start']);
+    // A refresh, a new reply and the same item again do not scroll.
+    await panel.directory('/invented/other');
+    await panel.poll();
+    await panel.answer(panel.reads.length - 1, 200, replies([reply('newer', { id: '4' }), ...two().replies]));
+    await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+    assert.deepEqual(scrolled(), ['3:start']);
+  });
+
+  test('brings the named reply into view when the panel reads it only after the item', async () => {
+    const panel = await openPanel();
+    await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+    assert.deepEqual(scrolled(), []);
+    await panel.answer(0, 200, two());
+    assert.deepEqual(scrolled(), ['3:start']);
+  });
+
+  test('does not scroll to a named reply of a session that was left', async () => {
+    const panel = await openPanel();
+    await panel.item({ kind: 'link', identifier: 'reply-3-100' });
+    await panel.session('ses_two');
+    // The read of the session that was left ends first, and the read of the new one follows it.
+    await panel.answer(0, 200, two());
+    await panel.answer(1, 200, replies([reply('other', { id: '3' })], 'ready', 'ses_two'));
+    assert.ok(panel.text().includes('other'), panel.text());
+    assert.deepEqual(scrolled(), []);
+  });
+});

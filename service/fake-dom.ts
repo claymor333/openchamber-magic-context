@@ -68,6 +68,11 @@ export class FakeElement {
     this.attributes.delete(name);
   }
 
+  /** The document keeps what was scrolled into view, so that a test can tell. */
+  scrollIntoView(options?: unknown): void {
+    (globalThis as unknown as { document: { scrolled: Array<{ element: FakeElement; options: unknown }> } }).document.scrolled.push({ element: this, options });
+  }
+
   focus(): void {
     Object.assign((globalThis as unknown as { document: object }).document, { activeElement: this });
   }
@@ -132,6 +137,7 @@ export const installFakeDocument = (): void => {
       createElement: (tag: string) => new FakeElement(tag),
       createElementNS: (_namespace: string, tag: string) => new FakeElement(tag),
       activeElement: null,
+      scrolled: [],
       hasFocus: () => true,
       head: new FakeElement('head'),
     },

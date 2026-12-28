@@ -211,7 +211,9 @@ const foldedReply = (reply: CommandReply, lines: Array<{ text: string; heading: 
     apply();
   });
   measure();
-  return { element: node(`mc-reply${older ? ' mc-reply-older' : ''}`, '', header(reply, locale), preview, body, toggle), measure };
+  const element = node(`mc-reply${older ? ' mc-reply-older' : ''}`, '', header(reply, locale), preview, body, toggle);
+  element.setAttribute('data-reply', reply.id);
+  return { element, measure };
 };
 
 /** Every reply for the panel, newest first. `measure` is for when they are in the page, or its width changed. */

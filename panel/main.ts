@@ -654,6 +654,8 @@ let replyBlock: { key: string; element: HTMLElement; measure: () => void } | nul
 // The replies that the user opened, by their ID; a refresh leaves them open.
 const openReplies = new Set<string>();
 let shownItem = '';
+// The reply that "Open details" named, until it was brought into view.
+let pendingReply: string | null = null;
 
 const repliesSection = (): HTMLElement[] => {
   if (!activeSessionId) return [];
@@ -755,6 +757,12 @@ const renderContent = (): void => {
   }
   place(contentRoot, wanted);
   replyBlock?.measure();
+  // Only for "Open details": a refresh leaves the scroll position alone.
+  const named = pendingReply && activeTab === 'sidebar' ? contentRoot.querySelector<HTMLElement>(`[data-reply="${pendingReply}"]`) : null;
+  if (named) {
+    named.scrollIntoView({ block: 'start', inline: 'nearest' });
+    pendingReply = null;
+  }
   if (focused && document.hasFocus()) {
     const toggle = contentRoot.querySelector<HTMLElement>(`[data-reply-toggle="${focused}"]`);
     if (toggle && toggle !== document.activeElement) toggle.focus({ preventScroll: true });
@@ -913,6 +921,7 @@ host.onReady((context) => {
   const sessionChanged = nextSessionId !== activeSessionId;
   if (sessionChanged) sessionGeneration++;
   if (sessionChanged) replies = null;
+  if (sessionChanged && activeSessionId !== null) pendingReply = null;
   activeSessionId = nextSessionId;
   activeSessionTitle = context.session?.title ?? null;
   const directoryChanged = context.directory !== activeDirectory;
@@ -933,6 +942,7 @@ host.onItem((item) => {
   if (!reply || item?.kind !== 'link' || item.identifier === shownItem) return;
   shownItem = item.identifier;
   openReplies.add(reply[1]!);
+  pendingReply = reply[1]!;
   replyBlock = null;
   activeTab = 'sidebar';
   tabs?.update({ activeId: activeTab });
@@ -959,6 +969,7 @@ host.onSession((session) => {
     lastSnapshotRefreshAt = 0;
     snapshot = null;
     replies = null;
+    pendingReply = null;
     renderContent();
     void refreshSnapshot(true);
     void refreshReplies();
