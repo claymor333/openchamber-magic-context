@@ -1,6 +1,6 @@
 # Work Status card
 
-The **Magic Context** section of Work Status starts with a card for the open session. It shows how the context is filled, without opening the panel. The [command results](command-results.md) and **Open details** follow it.
+The **Magic Context** section of Work Status starts with a card for the open session. It shows how the context is filled, without opening the panel. The newest [command reply](command-results.md#reply-text), the stored command results, and **Open details** follow it.
 
 ## What it shows
 

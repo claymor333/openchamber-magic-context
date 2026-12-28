@@ -1,15 +1,45 @@
 # Command results
 
-On OpenCode 2, a Magic Context `/ctx-*` command answers HTTP 204 and sends its text only to the dialog queue of the Magic Context terminal app. OpenChamber shows nothing. The extension reads what a command left in the Magic Context database and shows that instead.
+On OpenCode 2, a Magic Context `/ctx-*` command answers HTTP 204 and sends its text only to the reply queue of the Magic Context terminal app. OpenChamber shows nothing. The extension reads that queue and shows the reply text. It also shows what a command left in the Magic Context database, which is all it can show when Magic Context has no channel.
 
-## Where it shows
+## Reply text
 
-- **Work Status section** "Magic Context", below the [context card](work-status-card.md): one line for each result, a summary of the newest run in the collapsed header, and "Open details", which opens the panel. On a phone the panel is a tab of the workspace drawer. If the panel cannot open, the section says so under the button, until it opens or the session changes. It reads every 5 seconds while the section is open and the document is visible. Change the section order or hide it in Work Status.
-- **Panel, Sidebar tab**, block "Command results": the same lines with a note that command text is not shown. It reads with the snapshot.
+**It needs Bun.** Magic Context 0.49 opens its channel only when OpenCode runs under Bun. OpenChamber's bundled OpenCode server runs under Node; to get replies, set OpenChamber's OpenCode binary to an installed `opencode` that runs under Bun. Without a channel the views keep their other content, and the panel says why there is no reply text.
 
-A failed read keeps the last good result of the session and says so. The text follows the app language in the 12 panel languages; task names are Magic Context identifiers and are not translated.
+- **Work Status section**: the newest reply of the open session, between the card and the rows, with the command, the time when the extension first saw it, and at most 4 lines. A longer reply says that it continues in **Open details**.
+- **Panel, Sidebar tab**, block "Command replies": up to 5 replies of the session, newest first, with their full text up to 8,000 characters. A Markdown heading is shown without `#`; all other text is shown as written, never as HTML. The block is at the top while there is a reply.
+- **`/ctx-status`** sends no text, only a signal to open the terminal dialog. Work Status says that the card shows the current values; the panel shows the current values from its last snapshot.
+- **`/ctx-recomp`** sometimes waits for a confirmation in the terminal app. Both views say that the rebuild did not start and that the command must be sent again.
+- A "started" notice gives its place to what the same command says later. A repeated `/ctx-status` or confirmation signal is shown once.
 
-## What can be shown
+### How it is read
+
+The service connects to the channel of each running Magic Context process of the session's project folder, which it takes from OpenCode's session record. It sends two `hello` messages, one with the session and one without, and closes. The second one takes the socket off the session again: Magic Context counts a socket on a session as a terminal, and then `/ctx-recomp` waits for that terminal to confirm. The service sends nothing else and never acknowledges a reply, so a terminal app that connects later still gets it.
+
+The Work Status section reads every 5 seconds while it is open and visible, and the panel every 5 seconds while its Sidebar tab is visible. Both use one service, which asks Magic Context at most once in 4.5 seconds for each session, and never starts a second read beside a slow one. A read ends after 1 second, after 256 messages, or after 4 MiB; a message above 64 KiB is left out.
+
+Only the replies of the six commands are taken. The other notices that Magic Context sends on the same channel are ignored, and so is a reply of another session. A toast without a title is known only by its text, so a new or reworded text of Magic Context is not shown until the extension knows it.
+
+### What is kept
+
+The replies stay in the memory of the service only: at most 20 for each of the 20 sessions that were asked for last. Credentials are hidden before a long text is cut. The text goes to no file, log, notification, or model input.
+
+- **Magic Context keeps the queue in memory** and holds at most 100 entries for all sessions. A reply that is pushed out before a view reads it is lost, and so is every unread reply when OpenCode restarts.
+- **After a restart of OpenCode** the views keep the replies that were already read, until OpenChamber or the extension service restarts.
+- **"Seen"** is the time of the first read, not the time of the command. When a view opens, the queued older replies are seen together.
+- A failed read keeps the replies that are shown.
+- A terminal app that runs its own server has its own queue. Its replies are read only when that server is a running process of the same project.
+
+## Stored results
+
+### Where they show
+
+- **Work Status section** "Magic Context", below the [context card](work-status-card.md) and the newest reply: one line for each result except the queued drops, which the card shows, a summary of the newest run in the collapsed header, and "Open details", which opens the panel. On a phone the panel is a tab of the workspace drawer. If the panel cannot open, the section says so under the button, until it opens or the session changes. It reads every 5 seconds while the section is open and the document is visible. Change the section order or hide it in Work Status.
+- **Panel, Sidebar tab**, block "Command results": the same lines and the queued drops. It reads with the snapshot.
+
+A failed read keeps the last good result of the session and says so; a first read that fails says that the results could not be read. The text follows the app language in the 12 panel languages; task names are Magic Context identifiers and are not translated.
+
+### What the database holds
 
 | Data | Source | Command that changes it |
 | --- | --- | --- |
@@ -21,7 +51,7 @@ A failed read keeps the last good result of the session and says so. The text fo
 
 One rebuild writes one row for each pass. The service joins the passes of the latest rebuild: each earlier pass starts lower, ends where the next one begins, and is at most 30 minutes older. A rebuild is shown as running while it is not yet published, its latest pass is under 30 minutes old, and the session is compacting; an ordinary history run that compacts the session later does not make a published rebuild run again. If the database cannot say whether a successful pass was published (no `compartments.created_at`), the rebuild is shown as unavailable and sends no notification; a failed pass is still shown as failed.
 
-## Command requests
+### Command requests
 
 Magic Context writes one log line when `/ctx-recomp`, `/ctx-wrapup`, or `/ctx-embed start` runs. The service keeps only the time of the last line of each command, for up to 200 sessions, in memory. The line shows that a command was requested, not how it ended. The service reads the last 256 KiB of the log when it starts and then only new text, so an older request is not shown.
 
@@ -39,14 +69,15 @@ This is the one exception to the rule that data refreshes only while the panel n
 
 ## What cannot be shown
 
-- The dialog text of a command.
-- That `/ctx-status`, `/ctx-flush` with nothing queued, or `/ctx-embed status` or `pause` ran. They leave no database row, event, or log line.
-- Which run came from a command. A stored run does not say whether a command or a schedule started it.
+- Without a channel: the reply text, and that `/ctx-status`, `/ctx-flush` with nothing queued, or `/ctx-embed status` or `pause` ran. They leave no database row, event, or log line.
+- Which stored run came from a command. A stored run does not say whether a command or a schedule started it.
 
-## Service route
+## Service routes
+
+`GET /replies?sessionId=ses_…` returns the channel state (`ready`, `none`, or `error`) and the replies. It requires the service token and accepts no other parameter: a page cannot give a folder, an address, a method, or a message.
 
 `GET /commands?sessionId=ses_…` returns a validated object. It requires the service token and accepts no other parameter. `null` means the data is unavailable, because the table, the columns, or the project identity is missing. `latest: null` means that no run has happened.
 
 ## Data and privacy
 
-The database is opened read-only. Only counts, times, statuses, message numbers, and task names leave the service. Failure reasons, task results, and error texts are never returned.
+The databases are opened read-only. Apart from the reply text above, only counts, times, statuses, message numbers, and task names leave the service. Stored failure reasons, task results, and error texts are never returned; a reply can quote them, because Magic Context wrote them for the user.

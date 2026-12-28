@@ -14,7 +14,7 @@ On a phone, the panel is a tab of the workspace drawer. It follows the open sess
 - Assistant rows come from `message` (OpenCode 1, role in the row data) or `session_message` (OpenCode 2, role in the `type` column). A store that OpenCode 2 migrated from OpenCode 1 has both tables; each session is read from the table that holds its newest assistant row.
 - A cause is shown under one of the panel's labels: `pressure_refold` and `fit_retry` as threshold; `ttl_idle` and `ttl_expiry` as cache; `host_compaction` as compaction; the other known materialize reasons, such as `first_render` and `system_hash`, as materialized; emergency passes as emergency. A reason this version does not know is shown as another decision.
 - Saved usage and transform-decision causes come from rows of OpenCode 1 (harness `opencode`) and OpenCode 2 (harness `opencode2`).
-- The stored results of the `/ctx-*` commands. See [Command results](command-results.md).
+- The reply text and the stored results of the `/ctx-*` commands. See [Command results](command-results.md).
 - Active session title, or an explicit no-session state. Cache samples are not queried across every session when no session is selected.
 
 The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel. When Magic Context answers an RPC read with 401, the bearer-authentication capability is shown as unavailable.
