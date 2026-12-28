@@ -27,6 +27,12 @@ export class FakeElement {
     }
   }
 
+  insertBefore(child: FakeElement, before: FakeElement | null): void {
+    child.remove();
+    child.parent = this;
+    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+  }
+
   prepend(...children: FakeElement[]): void {
     const rest = [...this.children];
     this.replaceChildren(...children, ...rest);

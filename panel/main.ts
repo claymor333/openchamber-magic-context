@@ -26,7 +26,7 @@ import {
   type Locale,
 } from '../command-view.js';
 import { contextCard } from '../context-card.js';
-import { loadReplies, replyList, replyText } from '../reply-view.js';
+import { currentValues, loadReplies, replyList, replyText } from '../reply-view.js';
 
 type CopyKey =
   | 'subtitle' | 'sidebar' | 'diagnostics' | 'refresh' | 'refreshing' | 'connected' | 'partial' | 'unavailable'
@@ -648,12 +648,23 @@ const displayCommands = (container: HTMLElement): void => {
   if (state.outcomes?.database === 'ready') section.append(node('div', 'mc-muted', text.note));
 };
 
-const displayReplies = (container: HTMLElement): void => {
-  if (!activeSessionId) return;
-  const section = appendSection(container, replyText(locale).title);
-  // Until the first read answers, there is nothing to say.
-  if (replies?.sessionId === activeSessionId) section.append(...replyList(replies, contextCard(snapshot, requestFailed), locale));
+// The reply block stays in the page while the rest is drawn again, so that a text that the user selects in
+// it stays. It is built again only when what it shows changes.
+let replyBlock: { key: string; element: HTMLElement } | null = null;
+
+const repliesSection = (): HTMLElement[] => {
+  if (!activeSessionId) return [];
+  const mine = replies?.sessionId === activeSessionId ? replies : null;
+  // Only the current values of a /ctx-status entry come from the snapshot.
+  const card = mine?.replies.some((reply) => reply.kind === 'status') ? contextCard(snapshot, requestFailed) : null;
+  const key = JSON.stringify([activeSessionId, locale, mine, mine && card ? currentValues(card, locale) : null]);
+  if (replyBlock?.key === key) return [replyBlock.element];
+  const section = node('section', 'mc-card');
+  section.append(node('h2', 'mc-section-title', replyText(locale).title));
+  if (mine) section.append(...replyList(mine, card, locale));
   else section.append(node('div', 'mc-muted', '…'));
+  replyBlock = { key, element: section };
+  return [section];
 };
 
 const displayDiagnostics = (container: HTMLElement, data: DiagnosticsResponse | null): void => {
@@ -701,23 +712,42 @@ const displayDiagnostics = (container: HTMLElement, data: DiagnosticsResponse | 
   logSection.append(node('div', 'mc-muted', `${t('updatedAt')}: ${dateText(log?.observedAt ?? data?.sources.logTail.observedAt)}`));
 };
 
+/** The elements that `draw` makes, not yet in the page. */
+const drawn = (draw: (container: HTMLElement) => void): Element[] => {
+  const box = node('div');
+  draw(box);
+  return Array.from(box.children);
+};
+
+/** Makes `wanted` the children of `parent`, without ever taking out an element that stays. */
+const place = (parent: HTMLElement, wanted: Element[]): void => {
+  for (const child of Array.from(parent.children)) {
+    if (!wanted.includes(child)) child.remove();
+  }
+  wanted.forEach((child, index) => {
+    if (parent.children[index] !== child) parent.insertBefore(child, parent.children[index] ?? null);
+  });
+};
+
+const panelElements = (): Element[] => {
+  if (activeTab !== 'sidebar') return drawn((box) => displayDiagnostics(box, snapshot));
+  // "Open details" in Work Status comes here for the rest of a reply, so a reply is at the top.
+  const hasReply = replies?.sessionId === activeSessionId && replies.replies.length > 0;
+  const block = repliesSection();
+  const context = drawn((box) => displayContext(box, snapshot));
+  return [...(hasReply ? block : []), ...context, ...(hasReply ? [] : block), ...drawn(displayCommands)];
+};
+
 const renderContent = (): void => {
   if (!contentRoot) return;
-  contentRoot.replaceChildren();
   contentRoot.setAttribute('aria-busy', String(snapshotInFlight || eventInFlight));
-  if (requestFailed) contentRoot.append(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
-  if (activeTab === 'sidebar') {
-    // "Open details" in Work Status comes here for the rest of a reply, so a reply is at the top.
-    const hasReply = replies?.sessionId === activeSessionId && replies.replies.length > 0;
-    if (hasReply) displayReplies(contentRoot);
-    displayContext(contentRoot, snapshot);
-    if (!hasReply) displayReplies(contentRoot);
-    displayCommands(contentRoot);
-  } else displayDiagnostics(contentRoot, snapshot);
+  const wanted = panelElements();
+  if (requestFailed) wanted.unshift(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
   if (footer) {
     footer.textContent = `${t('dataSourceNote')} ${t('remoteNote')}`;
-    contentRoot.append(footer);
+    wanted.push(footer);
   }
+  place(contentRoot, wanted);
   updateHeader();
 };
 

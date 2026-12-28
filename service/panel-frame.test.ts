@@ -36,12 +36,13 @@ const openPanel = async () => {
   const reads: Array<{ query: Record<string, string>; answer: (status: number, body: unknown) => void }> = [];
   let ready: (context: object) => void = () => undefined;
   let session: (next: { id: string } | null) => void = () => undefined;
+  let directory: (next: string) => void = () => undefined;
   Object.assign(globalThis, {
     window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: () => undefined },
     panelHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof session) => { session = listener; },
-      onDirectory: () => () => undefined,
+      onDirectory: (listener: typeof directory) => { directory = listener; return () => undefined; },
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/replies'
         ? new Promise((resolve) => { reads.push({ query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : Promise.resolve(path === '/snapshot' ? { status: 200, body: JSON.stringify(liveSnapshot({ sessionId: query.sessionId })) } : { status: 500, body: '{}' }),
@@ -60,6 +61,8 @@ const openPanel = async () => {
     poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); await settle(); },
     tab: async (id: string) => { (globalThis as unknown as { panelTab: (id: string) => void }).panelTab(id); await settle(); },
     session: async (id: string) => { session({ id }); await settle(); },
+    /** A new directory reads the snapshot again and draws the page again. */
+    directory: async (next: string) => { directory(next); await settle(); },
   };
 };
 
@@ -130,6 +133,25 @@ describe('command replies in the panel', () => {
     await panel.answer(0, 200, replies([reply('late reply of one')]));
     assert.ok(!panel.text().includes('late reply'), panel.text());
     assert.equal(panel.reads[1]!.query.sessionId, 'ses_two');
+  });
+
+  test('keeps the reply block in the page while a snapshot refresh draws the rest again', async () => {
+    const panel = await openPanel();
+    for (const list of [[reply('kept in place')], []]) {
+      await panel.poll();
+      await panel.answer(panel.reads.length - 1, 200, replies(list));
+      const block = panel.root.find((element) => element.className === 'mc-card' && element.text.startsWith(replyText('en').title))!;
+      const content = block.parent!;
+      const place = content.children.indexOf(block);
+      let removed = 0;
+      const remove = block.remove.bind(block);
+      block.remove = () => { removed += 1; remove(); };
+      await panel.session('ses_one');
+      await panel.directory(`/invented/other-${list.length}`);
+      assert.equal(removed, 0, `${list.length} replies`);
+      assert.equal(content.children.indexOf(block), place);
+      assert.equal(content.children.filter((element) => element.text.startsWith(replyText('en').title)).length, 1);
+    }
   });
 
   test('draws again only when the replies change, so that a selected text stays', async () => {
