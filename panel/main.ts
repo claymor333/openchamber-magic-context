@@ -933,6 +933,12 @@ const initialize = (): void => {
   replyTimer = window.setInterval(() => { void refreshReplies(); }, 5_000);
 };
 
+// A failed read is of one session and directory, like the values.
+const forgetSnapshot = (): void => {
+  snapshot = null;
+  requestFailed = false;
+};
+
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
   locale = localeFor(context.locale);
@@ -946,7 +952,7 @@ host.onReady((context) => {
   const directoryChanged = context.directory !== activeDirectory;
   if (directoryChanged && !sessionChanged) sessionGeneration++;
   activeDirectory = context.directory;
-  if (sessionChanged || directoryChanged) snapshot = null;
+  if (sessionChanged || directoryChanged) forgetSnapshot();
   if (sessionChanged || directoryChanged) lastSnapshotRefreshAt = 0;
   initialize();
   updateHeader();
@@ -973,7 +979,7 @@ host.onDirectory((directory) => {
   if (directory === activeDirectory) return;
   sessionGeneration++;
   activeDirectory = directory;
-  snapshot = null;
+  forgetSnapshot();
   lastSnapshotRefreshAt = 0;
   renderContent();
   void refreshSnapshot(true);
@@ -986,7 +992,7 @@ host.onSession((session) => {
     activeSessionId = nextSessionId;
     activeSessionTitle = session?.title ?? null;
     lastSnapshotRefreshAt = 0;
-    snapshot = null;
+    forgetSnapshot();
     replies = null;
     pendingReply = null;
     renderContent();

@@ -28,14 +28,17 @@ const replies = (list: CommandReply[], channel: CommandReplies['channel'] = 'rea
 
 let frames = 0;
 
-const openPanel = async (snapshot: (sessionId: string) => DiagnosticsResponse = (sessionId) => liveSnapshot({ sessionId })) => {
+/** A number is the status of a read that fails, and a promise is a read that the test ends later. */
+type Snapshot = DiagnosticsResponse | number | Promise<DiagnosticsResponse | number>;
+
+const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId) => liveSnapshot({ sessionId }), session: { id: string } | null = { id: 'ses_one' }) => {
   installFakeDocument();
   const root = new FakeElement('main');
   Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible', addEventListener: () => undefined });
   const timers: Array<{ delay: number; tick: () => void }> = [];
   const reads: Array<{ query: Record<string, string>; answer: (status: number, body: unknown) => void }> = [];
   let ready: (context: object) => void = () => undefined;
-  let session: (next: { id: string } | null) => void = () => undefined;
+  let changeSession: (next: { id: string } | null) => void = () => undefined;
   let directory: (next: string) => void = () => undefined;
   let item: (next: unknown) => void = () => undefined;
   const resize: Array<() => void> = [];
@@ -43,19 +46,21 @@ const openPanel = async (snapshot: (sessionId: string) => DiagnosticsResponse = 
     window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => { if (type === 'resize') resize.push(listener); } },
     panelHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
-      onSession: (listener: typeof session) => { session = listener; },
+      onSession: (listener: typeof changeSession) => { changeSession = listener; },
       onDirectory: (listener: typeof directory) => { directory = listener; return () => undefined; },
       onItem: (listener: typeof item) => { item = listener; return () => undefined; },
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/replies'
         ? new Promise((resolve) => { reads.push({ query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
-        : Promise.resolve(path === '/snapshot' ? { status: 200, body: JSON.stringify(snapshot(query.sessionId!)) } : { status: 500, body: '{}' }),
+        : path === '/snapshot'
+          ? Promise.resolve(snapshot(query.sessionId!)).then((next) => typeof next === 'number' ? { status: next, body: '{}' } : { status: 200, body: JSON.stringify(next) })
+          : Promise.resolve({ status: 500, body: '{}' }),
       dispose: () => undefined,
     },
   });
   frames += 1;
   await import(`../panel/main.ts?frame=${frames}`);
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setImmediate(resolve)); };
-  ready({ locale: 'en', directory: '/invented/project', session: { id: 'ses_one' } });
+  ready({ locale: 'en', directory: '/invented/project', session });
   await settle();
   return {
     root, reads,
@@ -63,7 +68,7 @@ const openPanel = async (snapshot: (sessionId: string) => DiagnosticsResponse = 
     answer: async (index: number, status: number, body: unknown) => { reads[index]!.answer(status, body); await settle(); },
     poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); await settle(); },
     tab: async (id: string) => { (globalThis as unknown as { panelTab: (id: string) => void }).panelTab(id); await settle(); },
-    session: async (id: string) => { session({ id }); await settle(); },
+    session: async (id: string) => { changeSession({ id }); await settle(); },
     /** A new directory reads the snapshot again and draws the page again. */
     directory: async (next: string) => { directory(next); await settle(); },
     item: async (next: unknown) => { item(next); await settle(); },
@@ -423,5 +428,20 @@ describe('the context row of the panel', () => {
 
   test('shows the saved limit with the saved percentage', async () => {
     assert.equal(await row(savedSnapshot({ context: saved })), '17.9% · 34.4K / 192K');
+  });
+});
+
+describe('a failed read of the panel', () => {
+  const banner = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.root.find((element) => element.className === 'mc-panel-note mc-status-error');
+
+  test('is forgotten with its session and with its directory', async () => {
+    for (const change of ['session', 'directory'] as const) {
+      let reads = 0;
+      // The first read fails, and the next one has not ended yet.
+      const panel = await openPanel(() => (reads += 1) === 1 ? 500 : new Promise(() => undefined));
+      assert.ok(banner(panel), panel.text());
+      await (change === 'session' ? panel.session('ses_two') : panel.directory('/invented/other'));
+      assert.equal(banner(panel), undefined, change);
+    }
   });
 });
