@@ -156,8 +156,10 @@ const node = (className: string, text = '', ...children: Node[]): HTMLElement =>
   return element;
 };
 
+const commandName = (reply: CommandReply): string => reply.command ? `/ctx-${reply.command}` : 'Magic Context';
+
 const header = (reply: CommandReply, locale: Locale): HTMLElement => node('mc-reply-head', '',
-  node(`mc-reply-name${reply.failed ? ' mc-reply-failed' : ''}`, reply.command ? `/ctx-${reply.command}` : 'Magic Context'),
+  node(`mc-reply-name${reply.failed ? ' mc-reply-failed' : ''}`, commandName(reply)),
   node('mc-reply-seen', replyText(locale).seen.replace('{time}', timeText(reply.seenAt, locale))));
 
 export const olderText = (locale: Locale, count: number): string => {
@@ -205,6 +207,8 @@ const foldedReply = (reply: CommandReply, lines: Array<{ text: string; heading: 
     preview.hidden = shown;
     toggle.hidden = !cut;
     toggle.textContent = open.has(reply.id) ? text.showLess : text.showAll;
+    // Every reply has such a button: a screen reader hears which one this is.
+    toggle.setAttribute('aria-label', `${toggle.textContent}: ${commandName(reply)}`);
     toggle.setAttribute('aria-expanded', String(open.has(reply.id)));
   };
   // Lines that wrap count too, which only the page knows, once the reply is in it.

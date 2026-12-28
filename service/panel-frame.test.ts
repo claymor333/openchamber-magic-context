@@ -199,6 +199,18 @@ describe('long replies in the panel', () => {
     assert.deepEqual(state(panel), ['folded', 'folded', 'whole']);
   });
 
+  test('names the command in the label of each "Show all" and "Show less" button', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, replies([reply(lines('new', 9), { id: '2', command: 'recomp' }), reply(lines('old', 2), { id: '1', command: null })]));
+    const labels = () => folds(panel).map(({ toggle }) => toggle.getAttribute('aria-label'));
+    const { showAll, showLess } = replyText('en');
+    assert.deepEqual(labels(), [`${showAll}: /ctx-recomp`, `${showAll}: Magic Context`]);
+    folds(panel)[0]!.toggle.emit('click');
+    assert.deepEqual(labels(), [`${showLess}: /ctx-recomp`, `${showAll}: Magic Context`]);
+    // The label starts with the words that show, so that a voice command finds the button.
+    for (const { toggle } of folds(panel)) assert.ok(toggle.getAttribute('aria-label')!.startsWith(toggle.textContent));
+  });
+
   test('folds a reply whose few lines wrap beyond the limit', async () => {
     const panel = await openPanel();
     await panel.answer(0, 200, replies([reply('one very long line')]));
