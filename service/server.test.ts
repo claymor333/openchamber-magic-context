@@ -7,6 +7,7 @@ import os from 'node:os';
 import { createExtensionService } from './server.js';
 import { MagicContextLogTailProvider } from './log-tail.js';
 import { defaultDataPaths } from './config.js';
+import { dialog, fakeMagicContext, temporaryStorage } from './reply-fixtures.js';
 
 const servers: http.Server[] = [];
 
@@ -82,6 +83,37 @@ describe('extension service route boundary', () => {
     assert.equal(eventPage.schemaVersion, 1);
     assert.equal(eventPage.source.state, 'error');
     assert.deepEqual(eventPage.gaps, ['source-unavailable']);
+  });
+
+  test('serves the replies of one session, and finds its folder itself', async (context) => {
+    const storage = await temporaryStorage();
+    context.after(storage.remove);
+    const magicContext = await fakeMagicContext(storage.storageDir, '/invented/project');
+    context.after(() => magicContext.end());
+    magicContext.state.queue = [dialog(1, 'Flush', 'No pending operations to flush.')];
+    const { DatabaseSync } = await import('node:sqlite');
+    const openCodeDatabase = path.join(storage.root, 'opencode.db');
+    const database = new DatabaseSync(openCodeDatabase);
+    database.exec("CREATE TABLE session_v2 (id TEXT, directory TEXT, time_updated INTEGER); INSERT INTO session_v2 VALUES ('ses_one', '/invented/project', 1)");
+    database.close();
+
+    const port = await freePort();
+    const paths = { ...defaultDataPaths(storage.root, storage.root), magicContextStorageDir: storage.storageDir, openCodeDatabase };
+    const server = createExtensionService({ port, token: 'service-secret-token', config: { paths, state: 'default' } });
+    servers.push(server);
+    await listen(server, port);
+    const get = (query: string, authorized = true) => fetch(`http://127.0.0.1:${port}/replies${query}`, authorized ? { headers: { Authorization: 'Bearer service-secret-token' } } : {});
+
+    assert.equal((await get('?sessionId=ses_one', false)).status, 401);
+    for (const query of ['', '?sessionId=not%20a%20session', '?sessionId=ses_one&sessionId=ses_two', '?sessionId=ses_one&directory=%2Finvented%2Fproject',
+      '?sessionId=ses_one&port=1', '?sessionId=ses_one&method=flush']) {
+      assert.equal((await get(query)).status, 400, query);
+    }
+    const body = await (await get('?sessionId=ses_one')).json() as { channel: string; replies: Array<{ text: string }> };
+    assert.equal(body.channel, 'ready');
+    assert.deepEqual(body.replies.map((reply) => reply.text), ['No pending operations to flush.']);
+    // A session that OpenCode does not know has no folder, so no instance to ask.
+    assert.deepEqual(await (await get('?sessionId=ses_other')).json(), { schemaVersion: 1, sessionId: 'ses_other', channel: 'none', replies: [] });
   });
 
   test('serves command outcomes only for one valid session with the service token', async () => {

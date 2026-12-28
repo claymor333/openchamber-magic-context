@@ -250,3 +250,41 @@ export const preserveLastGoodEvents = (previous: EventPageDto | undefined, next:
   previous && ['error', 'missing', 'unsupported'].includes(next.source.state)
     ? { ...previous, source: { ...next.source, freshness: 'stale' } }
     : next;
+
+// The replies of the /ctx-* commands of one session, as Magic Context queued them for a terminal.
+export const REPLY_COMMANDS = ['status', 'flush', 'embed', 'wrapup', 'recomp', 'dream'] as const;
+export type ReplyCommand = (typeof REPLY_COMMANDS)[number];
+/** `none`: no running Magic Context has a channel here. `error`: it has one, and the read failed. */
+export type ReplyChannel = 'ready' | 'none' | 'error';
+
+export const commandReplySchema = z.object({
+  id: z.string(),
+  /** Null for an error text that names no command. */
+  command: z.nullable(z.enum(REPLY_COMMANDS)),
+  kind: z.enum(['result', 'notice', 'usage', 'status', 'confirm']),
+  failed: z.boolean(),
+  text: z.string(),
+  truncated: z.boolean(),
+  seenAt: z.string(),
+});
+export type CommandReply = z.infer<typeof commandReplySchema>;
+
+export const commandRepliesSchema = z.object({
+  schemaVersion: z.literal(1),
+  sessionId: z.string(),
+  channel: z.enum(['ready', 'none', 'error']),
+  /** Newest first. */
+  replies: z.array(commandReplySchema),
+});
+export type CommandReplies = z.infer<typeof commandRepliesSchema>;
+
+export const parseCommandReplies = (body: string): CommandReplies | null => {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const result = commandRepliesSchema.safeParse(decoded);
+  return result.success ? result.data : null;
+};

@@ -164,18 +164,11 @@ const healthCheck = async (record: PortRecord, fetcher: Fetcher): Promise<'ready
   }
 };
 
-export const discoverRpcEndpoint = async ({
-  storageDir,
-  directory,
-  fetcher = fetch,
-}: {
-  storageDir: string;
-  directory: string;
-  fetcher?: Fetcher;
-}): Promise<DiscoveryResult> => {
-  if (!validateProjectDirectory(directory) || !path.isAbsolute(storageDir)) {
-    return { endpoint: null, state: 'error', sawIdentityMismatch: false, sawUnsupportedRecord: false };
-  }
+/** The port files of one project, newest first. Null when a discovery folder cannot be read. */
+const projectPortRecords = async (storageDir: string, directory: string): Promise<{
+  records: PortRecord[]; folders: number; unsupported: boolean;
+} | null> => {
+  if (!validateProjectDirectory(directory) || !path.isAbsolute(storageDir)) return null;
   const discoveryDirs = [...new Set([projectHash(directory), legacyProjectHash(directory)])]
     .map((hash) => path.join(storageDir, 'rpc', hash));
   const portFiles: string[] = [];
@@ -195,10 +188,9 @@ export const discoverRpcEndpoint = async ({
       readableDirs += 1;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      return { endpoint: null, state: 'error', sawIdentityMismatch: false, sawUnsupportedRecord: false };
+      return null;
     }
   }
-  if (!readableDirs) return { endpoint: null, state: 'missing', sawIdentityMismatch: false, sawUnsupportedRecord: false };
 
   const records: PortRecord[] = [];
   let sawUnsupportedRecord = exceededDiscoveryLimit;
@@ -215,6 +207,34 @@ export const discoverRpcEndpoint = async ({
     }
   }
   records.sort((left, right) => right.started_at - left.started_at);
+  return { records, folders: readableDirs, unsupported: sawUnsupportedRecord };
+};
+
+/** Every running server process of a project, one instance for each, newest first and at most `limit`. */
+export const discoverRpcProcesses = async ({ storageDir, directory, limit, fetcher = fetch }: {
+  storageDir: string; directory: string; limit: number; fetcher?: Fetcher;
+}): Promise<PortRecord[]> => {
+  const found: PortRecord[] = [];
+  for (const record of (await projectPortRecords(storageDir, directory))?.records ?? []) {
+    if (found.length >= limit) break;
+    if (!found.some((other) => other.pid === record.pid) && await healthCheck(record, fetcher) === 'ready') found.push(record);
+  }
+  return found;
+};
+
+export const discoverRpcEndpoint = async ({
+  storageDir,
+  directory,
+  fetcher = fetch,
+}: {
+  storageDir: string;
+  directory: string;
+  fetcher?: Fetcher;
+}): Promise<DiscoveryResult> => {
+  const found = await projectPortRecords(storageDir, directory);
+  if (!found) return { endpoint: null, state: 'error', sawIdentityMismatch: false, sawUnsupportedRecord: false };
+  if (!found.folders) return { endpoint: null, state: 'missing', sawIdentityMismatch: false, sawUnsupportedRecord: false };
+  const { records, unsupported: sawUnsupportedRecord } = found;
 
   let sawIdentityMismatch = false;
   let sawReachableRecord = false;

@@ -2142,14 +2142,9 @@ var healthCheck = async (record, fetcher) => {
     return "unavailable";
   }
 };
-var discoverRpcEndpoint = async ({
-  storageDir,
-  directory,
-  fetcher = fetch
-}) => {
-  if (!validateProjectDirectory(directory) || !path2.isAbsolute(storageDir)) {
-    return { endpoint: null, state: "error", sawIdentityMismatch: false, sawUnsupportedRecord: false };
-  }
+var projectPortRecords = async (storageDir, directory) => {
+  if (!validateProjectDirectory(directory) || !path2.isAbsolute(storageDir))
+    return null;
   const discoveryDirs = [...new Set([projectHash(directory), legacyProjectHash(directory)])].map((hash) => path2.join(storageDir, "rpc", hash));
   const portFiles = [];
   let exceededDiscoveryLimit = false;
@@ -2170,11 +2165,9 @@ var discoverRpcEndpoint = async ({
     } catch (error) {
       if (error.code === "ENOENT")
         continue;
-      return { endpoint: null, state: "error", sawIdentityMismatch: false, sawUnsupportedRecord: false };
+      return null;
     }
   }
-  if (!readableDirs)
-    return { endpoint: null, state: "missing", sawIdentityMismatch: false, sawUnsupportedRecord: false };
   const records = [];
   let sawUnsupportedRecord = exceededDiscoveryLimit;
   for (const filePath of portFiles) {
@@ -2188,6 +2181,29 @@ var discoverRpcEndpoint = async ({
     } catch {}
   }
   records.sort((left, right) => right.started_at - left.started_at);
+  return { records, folders: readableDirs, unsupported: sawUnsupportedRecord };
+};
+var discoverRpcProcesses = async ({ storageDir, directory, limit, fetcher = fetch }) => {
+  const found = [];
+  for (const record of (await projectPortRecords(storageDir, directory))?.records ?? []) {
+    if (found.length >= limit)
+      break;
+    if (!found.some((other) => other.pid === record.pid) && await healthCheck(record, fetcher) === "ready")
+      found.push(record);
+  }
+  return found;
+};
+var discoverRpcEndpoint = async ({
+  storageDir,
+  directory,
+  fetcher = fetch
+}) => {
+  const found = await projectPortRecords(storageDir, directory);
+  if (!found)
+    return { endpoint: null, state: "error", sawIdentityMismatch: false, sawUnsupportedRecord: false };
+  if (!found.folders)
+    return { endpoint: null, state: "missing", sawIdentityMismatch: false, sawUnsupportedRecord: false };
+  const { records, unsupported: sawUnsupportedRecord } = found;
   let sawIdentityMismatch = false;
   let sawReachableRecord = false;
   for (const record of records) {
@@ -4015,6 +4031,22 @@ var eventPageDtoSchema = object({
   events: array(streamEventSchema),
   gaps: array(eventGapSchema),
   retainedEvents: number2()
+});
+var REPLY_COMMANDS = ["status", "flush", "embed", "wrapup", "recomp", "dream"];
+var commandReplySchema = object({
+  id: string2(),
+  command: nullable(_enum(REPLY_COMMANDS)),
+  kind: _enum(["result", "notice", "usage", "status", "confirm"]),
+  failed: boolean2(),
+  text: string2(),
+  truncated: boolean2(),
+  seenAt: string2()
+});
+var commandRepliesSchema = object({
+  schemaVersion: literal(1),
+  sessionId: string2(),
+  channel: _enum(["ready", "none", "error"]),
+  replies: array(commandReplySchema)
 });
 
 // command-view.ts
@@ -9820,6 +9852,236 @@ var dashboardRoute = (url, config, cache = directReads) => {
 import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import http from "node:http";
 
+// service/command-replies.ts
+import { createHash as createHash7 } from "node:crypto";
+var READ_INTERVAL_MS = 4500;
+var MAX_REPLY_CHARS = 8000;
+var TIMEOUT_MS = 1000;
+var MAX_FRAMES = 256;
+var MAX_FRAME_CHARS = 64 * 1024;
+var MAX_READ_CHARS = 4 * 1024 * 1024;
+var MAX_PROCESSES = 4;
+var MAX_SESSIONS = 20;
+var MAX_STORED = 20;
+var MAX_SEEN = 500;
+var MAX_SHOWN = 5;
+var isRecord4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var readQueue = (endpoint, sessionId, timeoutMs) => new Promise((resolve) => {
+  const socket = new WebSocket(`ws://127.0.0.1:${endpoint.port}/ws`, { headers: { authorization: `Bearer ${endpoint.token}` } });
+  const entries = [];
+  let accepted = 0;
+  let frames = 0;
+  let chars = 0;
+  let settled = false;
+  const finish = (value) => {
+    if (settled)
+      return;
+    settled = true;
+    clearTimeout(timer);
+    socket.close();
+    resolve(value);
+  };
+  const timer = setTimeout(() => finish(null), timeoutMs);
+  socket.onopen = () => {
+    socket.send(JSON.stringify({ type: "hello", token: endpoint.token, sessionId, protocol: 2 }));
+    socket.send(JSON.stringify({ type: "hello", token: endpoint.token, protocol: 2 }));
+  };
+  socket.onerror = () => finish(null);
+  socket.onclose = () => finish(null);
+  socket.onmessage = (event) => {
+    if (settled || typeof event.data !== "string")
+      return;
+    chars += event.data.length;
+    frames += 1;
+    if (frames > MAX_FRAMES || chars > MAX_READ_CHARS)
+      return finish(null);
+    if (event.data.length > MAX_FRAME_CHARS)
+      return;
+    let frame;
+    try {
+      frame = JSON.parse(event.data);
+    } catch {
+      return finish(null);
+    }
+    if (!isRecord4(frame) || frame.type === "error")
+      return finish(null);
+    if (frame.type === "hello-ack") {
+      if (endpoint.instance_id !== undefined && frame.instanceId !== endpoint.instance_id)
+        return finish(null);
+      accepted += 1;
+      if (accepted === 2)
+        finish(entries);
+      return;
+    }
+    if (frame.type === "notification")
+      entries.push(frame.notification);
+  };
+});
+var DIALOG_COMMANDS = {
+  Flush: "flush",
+  Embed: "embed",
+  Wrapup: "wrapup",
+  Recomp: "recomp",
+  "Magic Context dream run": "dream"
+};
+var TOASTS = [
+  [/^Usage: \/ctx-embed\b/, "embed", "usage"],
+  [/^(Usage: \/ctx-wrapup\b|messages_to_keep must be a positive integer$)/, "wrapup", "usage"],
+  [/^Flush started$/, "flush", "notice"],
+  [/^Embedding started;/, "embed", "notice"],
+  [/^Wrapup started;/, "wrapup", "notice"],
+  [/^Dream run started;/, "dream", "notice"]
+];
+var ERRORS = [
+  [/^Dream run failed: /, "dream"],
+  [/\(MC-C05\)$/, "flush"],
+  [/^Cannot run \/ctx-wrapup: /, "wrapup"],
+  [/^History compression is paused\b.*\(MC-C09\)$/, "wrapup"],
+  [/^(no session|db unavailable|unavailable|(Flush|Embed|Wrapup) request failed|Rust module client is unavailable)$|^History recovery /, null]
+];
+var failedHeading = (message) => /^## [^\n]*— Failed/.test(message);
+var parseEntry = (entry) => {
+  const { type, payload } = entry;
+  if (!isRecord4(payload))
+    return null;
+  const { action, title, message, variant } = payload;
+  if (type === "action") {
+    if (action === "show-status-dialog")
+      return { command: "status", kind: "status", failed: false, message: "", dialog: true };
+    if (action === "show-recomp-dialog")
+      return { command: "recomp", kind: "confirm", failed: false, message: "", dialog: true };
+    if (action !== "show-result-dialog" || typeof title !== "string" || typeof message !== "string")
+      return null;
+    const command = Object.hasOwn(DIALOG_COMMANDS, title) ? DIALOG_COMMANDS[title] : null;
+    return command ? { command, kind: "result", failed: failedHeading(message), message, dialog: true } : null;
+  }
+  if (type !== "toast" || typeof message !== "string")
+    return null;
+  const toast = { message, dialog: false };
+  if (title !== undefined) {
+    const heading = /^## Magic (Recomp|Wrapup)(?=$|\n| —)([^\n]*)/.exec(message);
+    if (!heading)
+      return null;
+    const rest = heading[2].trim();
+    return {
+      ...toast,
+      command: heading[1] === "Recomp" ? "recomp" : "wrapup",
+      kind: !rest || rest.startsWith("— Resumed") ? "notice" : "result",
+      failed: failedHeading(message)
+    };
+  }
+  const known = TOASTS.find(([pattern]) => pattern.test(message));
+  if (known)
+    return { ...toast, command: known[1], kind: known[2], failed: false };
+  const error = variant === "error" ? ERRORS.find(([pattern]) => pattern.test(message)) : undefined;
+  return error ? { ...toast, command: error[1], kind: "result", failed: true } : null;
+};
+var shown2 = (stored) => {
+  const newestFirst = [...stored].sort((left, right) => right.order - left.order);
+  const kept = newestFirst.filter((reply, index) => {
+    const newer = newestFirst.slice(0, index);
+    if (reply.kind === "status" || reply.kind === "confirm")
+      return !newer.some((other) => other.kind === reply.kind);
+    if (reply.kind === "notice")
+      return !newer.some((other) => other.command === reply.command && other.kind !== "usage");
+    return reply.dialog || !newestFirst.some((other) => other.dialog && other.command === reply.command && other.text === reply.text);
+  });
+  return kept.slice(0, MAX_SHOWN).map(({ order, dialog: _dialog, ...reply }) => ({ id: String(order), ...reply }));
+};
+var sessionDirectory = async (databasePath, sessionId) => {
+  const sqlite = await loadSqlite();
+  if (!sqlite)
+    return null;
+  let database = null;
+  try {
+    database = openDatabase(sqlite, databasePath);
+    for (const store of STORES) {
+      const columns = tableColumns(database, store.sessions);
+      if (!columns.has("id") || !columns.has("directory"))
+        continue;
+      const row = database.prepare(`SELECT directory FROM ${store.sessions} WHERE id = ?`).get(sessionId);
+      if (row)
+        return typeof row.directory === "string" && validateProjectDirectory(row.directory) ? row.directory : null;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    database?.close();
+  }
+};
+var createCommandReplies = ({ storageDir, directoryOf, now = Date.now, timeoutMs = TIMEOUT_MS }) => {
+  const sessions = new Map;
+  let order = 0;
+  const sessionState = (sessionId) => {
+    const state = sessions.get(sessionId) ?? { seen: new Set, stored: [], channel: "none", readAt: -Infinity, reading: null };
+    sessions.delete(sessionId);
+    sessions.set(sessionId, state);
+    for (const [id] of sessions) {
+      if (sessions.size <= MAX_SESSIONS)
+        break;
+      sessions.delete(id);
+    }
+    return state;
+  };
+  const keep = (state, sessionId, pid, entries) => {
+    const own = entries.flatMap((entry) => isRecord4(entry) && entry.sessionId === sessionId && Number.isSafeInteger(entry.id) && entry.id > 0 ? [entry] : []);
+    for (const entry of own.sort((left, right) => left.id - right.id)) {
+      const parsed = parseEntry(entry);
+      if (!parsed)
+        continue;
+      const key = `${pid}:${entry.id}:${createHash7("sha256").update(`${parsed.command}
+${parsed.kind}
+${parsed.message}`).digest("hex").slice(0, 16)}`;
+      if (state.seen.has(key))
+        continue;
+      state.seen.add(key);
+      if (state.seen.size > MAX_SEEN)
+        state.seen.delete(state.seen.values().next().value);
+      const text = redactSecretText(parsed.message);
+      order += 1;
+      state.stored.push({
+        command: parsed.command,
+        kind: parsed.kind,
+        failed: parsed.failed,
+        dialog: parsed.dialog,
+        text: text.slice(0, MAX_REPLY_CHARS),
+        truncated: text.length > MAX_REPLY_CHARS,
+        seenAt: new Date(now()).toISOString(),
+        order
+      });
+      if (state.stored.length > MAX_STORED)
+        state.stored.shift();
+    }
+  };
+  const result = (sessionId, state) => ({ schemaVersion: 1, sessionId, channel: state.channel, replies: shown2(state.stored) });
+  const refresh = async (sessionId, state) => {
+    const directory = await directoryOf(sessionId);
+    const processes = directory ? await discoverRpcProcesses({ storageDir, directory, limit: MAX_PROCESSES }) : [];
+    const queues = await Promise.all(processes.map(async (endpoint) => ({ pid: endpoint.pid, entries: await readQueue(endpoint, sessionId, timeoutMs) })));
+    for (const { pid, entries } of queues) {
+      if (entries)
+        keep(state, sessionId, pid, entries);
+    }
+    state.channel = !processes.length ? "none" : queues.some((queue) => queue.entries) ? "ready" : "error";
+    return result(sessionId, state);
+  };
+  return {
+    read: async (sessionId) => {
+      const state = sessionState(sessionId);
+      if (state.reading)
+        return state.reading;
+      if (now() - state.readAt < READ_INTERVAL_MS)
+        return result(sessionId, state);
+      state.readAt = now();
+      state.reading = refresh(sessionId, state).finally(() => {
+        state.reading = null;
+      });
+      return state.reading;
+    }
+  };
+};
+
 // service/dashboard-editing.ts
 import path14 from "node:path";
 
@@ -9952,7 +10214,7 @@ var directiveWrites = {
 };
 
 // service/dashboard-writes-memories.ts
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 var MOST = 200;
 var entry2 = strictObject({ id: int(), version: string2() });
 var entries = array(entry2).check(_minLength(1), _maxLength(MOST), refine((found) => new Set(found.map(({ id }) => id)).size === found.length));
@@ -10020,7 +10282,7 @@ var status2 = {
       log(database, "archive", row, null, now);
   }
 };
-var hashOf2 = (content) => createHash7("md5").update(content.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
+var hashOf2 = (content) => createHash8("md5").update(content.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
 var contentBody = strictObject({ id: int(), version: string2(), content: string2().check(refine((text) => text.trim() !== "")) });
 var rewritten = (database, { id, content }) => {
   const row = rowOf(database, id);
@@ -10697,7 +10959,7 @@ var createEditing = (config, options = {}) => {
 };
 
 // service/log-tail.ts
-import { createHash as createHash8, randomBytes as randomBytes4 } from "node:crypto";
+import { createHash as createHash9, randomBytes as randomBytes4 } from "node:crypto";
 import fs10 from "node:fs/promises";
 var MAX_BOOTSTRAP_BYTES = 256 * 1024;
 var MAX_READ_BYTES2 = 64 * 1024;
@@ -10766,7 +11028,7 @@ var parseMagicContextLogLine = (line) => {
     cacheWrite: numberIn("cache(?:\\.write| write)")
   };
 };
-var eventId = (event) => createHash8("sha256").update(JSON.stringify(event)).digest("hex");
+var eventId = (event) => createHash9("sha256").update(JSON.stringify(event)).digest("hex");
 
 class MagicContextLogTailProvider {
   candidates;
@@ -11128,6 +11390,10 @@ var createExtensionService = ({
   }
   const logTail = logProvider === undefined ? config.state === "invalid" ? null : new MagicContextLogTailProvider(config.paths.magicContextLog, config.paths.magicContextLogFallbacks) : logProvider;
   const edits = createEditing(config, editing);
+  const replies = createCommandReplies({
+    storageDir: config.paths.magicContextStorageDir,
+    directoryOf: (sessionId) => config.state === "invalid" ? null : sessionDirectory(config.paths.openCodeDatabase, sessionId)
+  });
   let activeRequests = 0;
   return http.createServer((request, response) => {
     if (!isAuthorized(request.headers.authorization, token)) {
@@ -11214,6 +11480,20 @@ var createExtensionService = ({
         configurationValid: config.state !== "invalid",
         requests: logTail?.requests(sessionId) ?? null
       })).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
+        reply(response, 500, { error: "diagnostics-unavailable" });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+    if (url.pathname === "/replies") {
+      const sessionId = url.searchParams.get("sessionId");
+      if (!onlyQueryKeys(url, ["sessionId"]) || sessionId === null || !validateSessionId(sessionId)) {
+        reply(response, 400, { error: "invalid-request" });
+        return;
+      }
+      activeRequests += 1;
+      replies.read(sessionId).then((body) => reply(response, 200, body)).catch(() => {
         reply(response, 500, { error: "diagnostics-unavailable" });
       }).finally(() => {
         activeRequests -= 1;
