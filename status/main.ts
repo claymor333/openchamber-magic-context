@@ -13,6 +13,8 @@ let sessionId: string | null = null;
 let state = emptyCommandState(null);
 let inFlight = false;
 let ready = false;
+let openFailed = false;
+let closing = false;
 
 const node = (tag: 'div' | 'span' | 'button', className: string, text = ''): HTMLElement => {
   const element = document.createElement(tag);
@@ -32,12 +34,31 @@ const render = (): void => {
   if (sessionId) {
     const open = node('button', 'mc-open', commandText(locale).openDetails);
     open.setAttribute('type', 'button');
-    open.addEventListener('click', () => { void host.openSurface('plugin:magic-context-sidebar').catch(() => {}); });
+    open.addEventListener('click', () => { void openPanel(); });
     children.push(open);
+    if (openFailed) {
+      const failure = node('div', 'mc-error', commandText(locale).openFailed);
+      failure.setAttribute('role', 'alert');
+      children.push(failure);
+    }
   }
   root.replaceChildren(...children);
   void host.setHeight(Math.ceil(root.getBoundingClientRect().height))?.catch(() => {});
   void host.setStatusSummary?.(commandSummary(state, locale))?.catch(() => {});
+};
+
+const openPanel = async (): Promise<void> => {
+  const requested = sessionId;
+  let failed = false;
+  try {
+    await host.openSurface('plugin:magic-context-sidebar');
+  } catch {
+    failed = true;
+  }
+  // A phone unmounts this frame when it switches to the panel: that rejection is not a failure.
+  if (closing || requested !== sessionId || failed === openFailed) return;
+  openFailed = failed;
+  render();
 };
 
 const refresh = async (): Promise<void> => {
@@ -57,6 +78,7 @@ const refresh = async (): Promise<void> => {
 const showSession = (next: string | null): void => {
   if (next !== sessionId) {
     sessionId = next;
+    openFailed = false;
     state = emptyCommandState(next);
     render();
   }
@@ -67,6 +89,7 @@ host.onReady((context) => {
   applyHostReady(context, document.documentElement);
   locale = localeFor(context.locale);
   ready = true;
+  if ((context.session?.id ?? null) !== sessionId) openFailed = false;
   sessionId = context.session?.id ?? null;
   state = state.sessionId === sessionId ? state : emptyCommandState(sessionId);
   render();
@@ -78,6 +101,7 @@ host.onSession((session) => { showSession(session?.id ?? null); });
 const timer = window.setInterval(() => { void refresh(); }, 5_000);
 document.addEventListener('visibilitychange', () => { void refresh(); });
 window.addEventListener('pagehide', () => {
+  closing = true;
   window.clearInterval(timer);
   host.dispose();
 }, { once: true });
