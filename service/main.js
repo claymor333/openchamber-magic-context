@@ -2293,7 +2293,8 @@ var mapLiveSidebar = (sidebar, detail) => {
       ttlMs: rawCacheTtlMs,
       remainingMs: detail ? finiteValue(detail, "cacheRemainingMs", -1) : null,
       expired: detail ? booleanValue(detail, "cacheExpired") : null,
-      thresholdPercent: finiteValue(sidebar, "executeThreshold", 0, 100)
+      thresholdPercent: finiteValue(sidebar, "executeThreshold", 0, 100),
+      compactionEnabled: booleanValue(sidebar, "compaction_enabled")
     }
   };
 };
@@ -3914,7 +3915,8 @@ var liveSidebarSchema = object({
     ttlMs: nullable(number2()),
     remainingMs: nullable(number2()),
     expired: nullable(boolean2()),
-    thresholdPercent: nullable(number2())
+    thresholdPercent: nullable(number2()),
+    compactionEnabled: optional(nullable(boolean2()))
   })
 });
 var durableCountsSchema = object({

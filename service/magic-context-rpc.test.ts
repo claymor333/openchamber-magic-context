@@ -238,6 +238,24 @@ describe('Magic Context RPC discovery and compatibility adapter', () => {
     assert.equal(bearer(rejectedLater), 'unavailable');
   });
 
+  test('says whether compaction is on, and does not guess when the answer does not say', async () => {
+    const storageDir = await temporaryRoot();
+    await writeRecord(storageDir);
+    for (const [given, expected] of [[{ compaction_enabled: false }, false], [{ compaction_enabled: true }, true], [{}, null]] as const) {
+      const result = await readLiveSidebar({
+        storageDir,
+        directory,
+        sessionId: 'session_2',
+        fetcher: fetcherFor((url) => {
+          if (url.endsWith('/health')) return response({ ok: true, pid, instance_id: instanceId });
+          if (url.endsWith('/rpc/sidebar-snapshot')) return response({ ...validSnapshot('session_2'), ...given });
+          return response({}, 404);
+        }),
+      });
+      assert.equal(result.sidebar?.cache.compactionEnabled, expected);
+    }
+  });
+
   test('reports missing methods and changed response fields as partial or unsupported', async () => {
     const storageDir = await temporaryRoot();
     await writeRecord(storageDir);

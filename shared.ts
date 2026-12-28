@@ -96,6 +96,7 @@ export const liveSidebarSchema = z.object({
     remainingMs: z.nullable(z.number()),
     expired: z.nullable(z.boolean()),
     thresholdPercent: z.nullable(z.number()),
+    compactionEnabled: z.optional(z.nullable(z.boolean())),
   }),
 });
 export type LiveSidebar = z.infer<typeof liveSidebarSchema>;

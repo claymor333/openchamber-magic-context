@@ -324,6 +324,7 @@ const mapLiveSidebar = (sidebar: Record<string, unknown>, detail: Record<string,
       remainingMs: detail ? finiteValue(detail, 'cacheRemainingMs', -1) : null,
       expired: detail ? booleanValue(detail, 'cacheExpired') : null,
       thresholdPercent: finiteValue(sidebar, 'executeThreshold', 0, 100),
+      compactionEnabled: booleanValue(sidebar, 'compaction_enabled'),
     },
   };
 };
