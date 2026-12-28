@@ -4,6 +4,7 @@ import type { CommandOutcomes, EventGapDto, EventPageDto, ProviderStatus } from 
 import { buildSnapshot } from './diagnostics.js';
 import { readCommandOutcomes } from './command-outcomes.js';
 import { createCommandReplies, sessionDirectory } from './command-replies.js';
+import { readSessionCost } from './session-cost.js';
 import { createEditing, type EditingOptions } from './dashboard-editing.js';
 import { dashboardRoute, type CacheReads } from './dashboard-routes.js';
 import type { ServiceConfig } from './config.js';
@@ -83,15 +84,14 @@ export const createExtensionService = ({
     ? config.state === 'invalid' ? null : new MagicContextLogTailProvider(config.paths.magicContextLog, config.paths.magicContextLogFallbacks)
     : logProvider;
   const edits = createEditing(config, editing);
+  // The folder comes from the session row: a page names a session only.
+  const directoryOf = (sessionId: string): Promise<string | null> => {
+    // With an invalid configuration, the paths are not known.
+    if (config.state === 'invalid') throw new Error('configuration-invalid');
+    return sessionDirectory(config.paths.openCodeDatabase, sessionId);
+  };
   // One reader for the service, so that two windows share a read.
-  const replies = createCommandReplies({
-    storageDir: config.paths.magicContextStorageDir,
-    directoryOf: (sessionId) => {
-      // With an invalid configuration, the paths are not known.
-      if (config.state === 'invalid') throw new Error('configuration-invalid');
-      return sessionDirectory(config.paths.openCodeDatabase, sessionId);
-    },
-  });
+  const replies = createCommandReplies({ storageDir: config.paths.magicContextStorageDir, directoryOf });
   let activeRequests = 0;
 
   return http.createServer((request, response) => {
@@ -181,6 +181,23 @@ export const createExtensionService = ({
         sessionId, databasePath: config.paths.magicContextDatabase, configurationValid: config.state !== 'invalid',
         requests: logTail?.requests(sessionId) ?? null,
       })).then((outcomes) => reply(response, 200, outcomes)).catch(() => {
+        reply(response, 500, { error: 'diagnostics-unavailable' });
+      }).finally(() => {
+        activeRequests -= 1;
+      });
+      return;
+    }
+
+    // The cost of the session rows.
+    if (url.pathname === '/cost') {
+      const sessionId = url.searchParams.get('sessionId');
+      if (!onlyQueryKeys(url, ['sessionId']) || sessionId === null || !validateSessionId(sessionId)) {
+        reply(response, 400, { error: 'invalid-request' });
+        return;
+      }
+      activeRequests += 1;
+      const value = config.state === 'invalid' ? Promise.reject(new Error('configuration-invalid')) : readSessionCost(config.paths.openCodeDatabase, sessionId);
+      void value.then((body) => reply(response, 200, body)).catch(() => {
         reply(response, 500, { error: 'diagnostics-unavailable' });
       }).finally(() => {
         activeRequests -= 1;

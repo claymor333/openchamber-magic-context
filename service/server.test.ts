@@ -116,6 +116,34 @@ describe('extension service route boundary', () => {
     assert.deepEqual(await (await get('?sessionId=ses_other')).json(), { schemaVersion: 1, sessionId: 'ses_other', channel: 'none', replies: [] });
   });
 
+  test('serves the cost for one valid session only', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-card-routes-'));
+    const openCodeDatabase = path.join(root, 'opencode.db');
+    const { DatabaseSync } = await import('node:sqlite');
+    const database = new DatabaseSync(openCodeDatabase);
+    database.exec('CREATE TABLE session_v2 (id TEXT, parent_id TEXT, cost REAL, directory TEXT, time_updated INTEGER)');
+    database.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, 1)').run('ses_one', null, 0.5, root);
+    database.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, 1)').run('ses_child', 'ses_one', 0.25, root);
+    database.close();
+
+    const port = await freePort();
+    const paths = { ...defaultDataPaths(root, root), openCodeDatabase };
+    const server = createExtensionService({ port, token: 'service-secret-token', config: { paths, state: 'default' } });
+    servers.push(server);
+    await listen(server, port);
+    const get = (route: string, authorized = true) => fetch(`http://127.0.0.1:${port}${route}`, authorized ? { headers: { Authorization: 'Bearer service-secret-token' } } : {});
+
+    for (const route of ['/cost']) {
+      assert.equal((await get(`${route}?sessionId=ses_one`, false)).status, 401);
+      for (const query of ['', '?sessionId=not%20a%20session', '?sessionId=ses_one&sessionId=ses_two', '?sessionId=ses_one&directory=%2Ftmp', '?sessionId=ses_one&command=push']) {
+        assert.equal((await get(`${route}${query}`)).status, 400, route + query);
+      }
+    }
+    assert.deepEqual(await (await get('/cost?sessionId=ses_one')).json(),
+      { schemaVersion: 1, sessionId: 'ses_one', state: 'ready', total: 0.75, own: 0.5, subagents: 0.25, subagentCount: 1 });
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
   test('says that the replies could not be looked up with an invalid configuration', async () => {
     const port = await freePort();
     const server = createExtensionService({ port, token: 'service-secret-token', config: { paths: defaultDataPaths(os.tmpdir(), os.tmpdir()), state: 'invalid' } });

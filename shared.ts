@@ -291,3 +291,26 @@ export const parseCommandReplies = (body: string): CommandReplies | null => {
   const result = commandRepliesSchema.safeParse(decoded);
   return result.success ? result.data : null;
 };
+
+// The values of the card that the built-in card has too. They are metadata.
+export const sessionCostSchema = z.object({
+  schemaVersion: z.literal(1),
+  sessionId: z.string(),
+  state: z.enum(['ready', 'unavailable']),
+  /** The session and its subagents. Null when one of their costs is unknown. */
+  total: z.nullable(z.number()),
+  own: z.nullable(z.number()),
+  subagents: z.nullable(z.number()),
+  subagentCount: z.number(),
+});
+export type SessionCost = z.infer<typeof sessionCostSchema>;
+
+const parsed = <Value>(schema: { safeParse: (input: unknown) => { success: boolean; data?: Value } }) => (body: string): Value | null => {
+  try {
+    const result = schema.safeParse(JSON.parse(body));
+    return result.success ? result.data! : null;
+  } catch {
+    return null;
+  }
+};
+export const parseSessionCost = parsed(sessionCostSchema);
