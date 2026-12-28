@@ -10320,7 +10320,7 @@ var searchFolders = (value, platform) => value.split(platform === "win32" ? ";" 
 var findGit = async (value = process.env.PATH ?? "", platform = process.platform) => {
   for (const folder of searchFolders(value, platform)) {
     const candidate = path12.join(folder, platform === "win32" ? "git.exe" : "git");
-    const runnable = await stat4(candidate).then((info) => info.isFile(), () => false) && await access(candidate, constants5.X_OK).then(() => true, () => false);
+    const runnable = await stat4(candidate).then((info) => info.isFile(), () => false) && (platform === "win32" || await access(candidate, constants5.X_OK).then(() => true, () => false));
     if (runnable)
       return candidate;
   }

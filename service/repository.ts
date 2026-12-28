@@ -42,7 +42,8 @@ export const findGit = async (value = process.env.PATH ?? '', platform: NodeJS.P
   for (const folder of searchFolders(value, platform)) {
     const candidate = path.join(folder, platform === 'win32' ? 'git.exe' : 'git');
     const runnable = await stat(candidate).then((info) => info.isFile(), () => false)
-      && await access(candidate, constants.X_OK).then(() => true, () => false);
+      // Windows has no permission to run a file; the name says that it is a program.
+      && (platform === 'win32' || await access(candidate, constants.X_OK).then(() => true, () => false));
     if (runnable) return candidate;
   }
   return null;
