@@ -18,6 +18,7 @@ import {
 import { ageSince, mergeSnapshot } from '../snapshot-merge.js';
 import { hasOldValues } from '../context-card.js';
 import { readCheck } from '../read-check.js';
+import { whenShown } from '../when-shown.js';
 import {
   commandLines,
   commandNotice,
@@ -394,9 +395,11 @@ let snapshotInFlight = false;
 let eventInFlight = false;
 let requestFailed = false;
 let eventRequestFailed = false;
+const retryTick = whenShown(() => { void refreshSnapshot(true); });
+
 // Old values are called old only when one more read, a short time later, does not make them current.
-const snapshotCheck = readCheck(15_000, () => { void refreshSnapshot(true); }, () => renderContent());
-const commandCheck = readCheck(15_000, () => { void refreshSnapshot(true); }, () => renderContent());
+const snapshotCheck = readCheck(15_000, () => { retryTick(); }, () => renderContent());
+const commandCheck = readCheck(15_000, () => { retryTick(); }, () => renderContent());
 let lastSnapshotRefreshAt = 0;
 let lastEventRefreshAt = 0;
 let pollTimer = 0;
@@ -966,12 +969,15 @@ const initialize = (): void => {
   installCardStyles();
   root.replaceChildren(shell);
   renderContent();
-  pollTimer = window.setInterval(() => {
+  // A closed panel or drawer stays mounted: it reads nothing until it is drawn again, and then at once.
+  const poll = whenShown((late) => {
     if (document.visibilityState !== 'visible') return;
-    void refreshSnapshot(false);
-    if (activeTab === 'diagnostics') void refreshEvents(false);
-  }, 1_000);
-  replyTimer = window.setInterval(() => { void refreshReplies(); }, 5_000);
+    void refreshSnapshot(late);
+    if (activeTab === 'diagnostics') void refreshEvents(late);
+  });
+  const replyTick = whenShown(() => { void refreshReplies(); });
+  pollTimer = window.setInterval(poll, 1_000);
+  replyTimer = window.setInterval(replyTick, 5_000);
 };
 
 // A failed read is of one session and directory, like the values.

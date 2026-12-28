@@ -9,6 +9,7 @@ import type { CommandReplies, CommandReply, DiagnosticsResponse } from '../share
 import { liveSnapshot, savedSnapshot } from './card-fixtures.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 import { fakeClock } from './fake-clock.js';
+import { fakeFrames } from './fake-frames.js';
 
 const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 const STUBS: Record<string, string> = {
@@ -47,6 +48,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   const clock = fakeClock();
   mock.method(Date, 'now', clock.now);
   const snapshots: string[] = [];
+  const drawing = fakeFrames();
   const reads: Array<{ query: Record<string, string>; answer: (status: number, body: unknown) => void }> = [];
   let ready: (context: object) => void = () => undefined;
   let changeSession: (next: { id: string } | null) => void = () => undefined;
@@ -54,7 +56,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   let item: (next: unknown) => void = () => undefined;
   const resize: Array<() => void> = [];
   Object.assign(globalThis, {
-    window: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => { if (type === 'resize') resize.push(listener); } },
+    window: { requestAnimationFrame: drawing.request, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => { if (type === 'resize') resize.push(listener); } },
     panelHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof changeSession) => { changeSession = listener; },
@@ -74,17 +76,19 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setImmediate(resolve)); };
   ready({ locale: 'en', directory: '/invented/project', session });
   await settle();
+  drawing.draw();
   return {
+    drawing,
     root, reads, snapshots,
-    advance: async (ms: number) => { clock.advance(ms); await settle(); },
+    advance: async (ms: number) => { clock.advance(ms); drawing.draw(); await settle(); },
     /** The next regular read of the snapshot: its interval passes and the 1 second timer ticks. */
-    nextRead: async () => { clock.advance(15_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); await settle(); },
-    second: async () => { clock.advance(1_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); await settle(); },
+    nextRead: async () => { clock.advance(15_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); drawing.draw(); await settle(); },
+    second: async () => { clock.advance(1_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); drawing.draw(); await settle(); },
     theme: async (fontSize: string) => { ready({ locale: 'en', directory: '/invented/project', session, theme: { tokens: { fontSize } } }); await settle(); },
     style: () => (globalThis.document.documentElement as unknown as FakeElement).style,
     text: () => root.text,
     answer: async (index: number, status: number, body: unknown) => { reads[index]!.answer(status, body); await settle(); },
-    poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); await settle(); },
+    poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); drawing.draw(); await settle(); },
     tab: async (id: string) => { (globalThis as unknown as { panelTab: (id: string) => void }).panelTab(id); await settle(); },
     session: async (id: string) => { changeSession({ id }); await settle(); },
     /** A new directory reads the snapshot again and draws the page again. */
@@ -683,5 +687,30 @@ describe('old values in the panel', () => {
     const { panel } = await failing();
     await panel.tab('diagnostics');
     assert.ok(panel.text().includes('Could not read diagnostics'), panel.text());
+  });
+});
+
+describe('a panel that is not drawn', () => {
+  test('reads nothing for a minute, and reads at once when it is drawn again', async () => {
+    const panel = await openPanel((sessionId) => liveSnapshot({ sessionId }));
+    await panel.answer(0, 200, { schemaVersion: 1, sessionId: 'ses_one', channel: 'ready', replies: [] });
+    panel.drawing.hide();
+    const before = [panel.snapshots.length, panel.reads.length];
+    for (let second = 0; second < 60; second += 1) { await panel.second(); if (second % 5 === 4) await panel.poll(); }
+    assert.deepEqual([panel.snapshots.length, panel.reads.length], before);
+    panel.drawing.show();
+    await panel.advance(0);
+    assert.deepEqual([panel.snapshots.length, panel.reads.length], before.map((count) => count + 1));
+  });
+
+  test('reads at once after a short time out of sight too', async () => {
+    const panel = await openPanel((sessionId) => liveSnapshot({ sessionId }));
+    panel.drawing.hide();
+    const before = panel.snapshots.length;
+    await panel.second();
+    await panel.second();
+    panel.drawing.show();
+    await panel.advance(0);
+    assert.equal(panel.snapshots.length, before + 1);
   });
 });

@@ -6,6 +6,7 @@ import { cardText } from '../card-copy.js';
 import { commandText, type Locale } from '../command-view.js';
 import { liveSnapshot } from './card-fixtures.js';
 import { fakeClock } from './fake-clock.js';
+import { fakeFrames } from './fake-frames.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 import { replyText } from '../reply-view.js';
 import type { CommandOutcomes, CommandReplies, CommandReply } from '../shared.js';
@@ -34,6 +35,8 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   const clock = fakeClock();
   mock.method(Date, 'now', clock.now);
   let commandsFail = false;
+  let commandCount = 0;
+  const drawing = fakeFrames();
   const timers: Array<{ delay: number; tick: () => void }> = [];
   // Reads of the card wait until a test answers them; the command results always fail.
   const reads: Read[] = [];
@@ -43,7 +46,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   let heights = 0;
   let session: (next: { id: string } | null) => void = () => undefined;
   Object.assign(globalThis, {
-    window: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => window.set(type, listener) },
+    window: { requestAnimationFrame: drawing.request, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => window.set(type, listener) },
     statusHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof session) => { session = listener; },
@@ -53,7 +56,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
         ? new Promise((resolve) => { reads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : path === '/replies'
           ? new Promise((resolve) => { replyReads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
-          : path === '/commands' && commands && !commandsFail ? Promise.resolve({ status: 200, body: JSON.stringify({ ...commands, sessionId: query.sessionId }) })
+          : path === '/commands' && (commandCount += 1) && commands && !commandsFail ? Promise.resolve({ status: 200, body: JSON.stringify({ ...commands, sessionId: query.sessionId }) })
             : Promise.resolve({ status: 500, body: '{}' }),
       setHeight: async () => { heights += 1; },
       setStatusSummary: async () => undefined,
@@ -66,10 +69,13 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   const settle = async () => { for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setImmediate(resolve)); };
   ready({ locale: 'en', directory: '/invented/project', session: { id: 'ses_one' } });
   await settle();
+  drawing.draw();
   return {
+    drawing,
+    commandReads: () => commandCount,
     opens,
     /** Time passes: the timers of one read run; the intervals do not. */
-    advance: async (ms: number) => { clock.advance(ms); await settle(); },
+    advance: async (ms: number) => { clock.advance(ms); drawing.draw(); await settle(); },
     failCommands: (on: boolean) => { commandsFail = on; },
     /** The host sends the context again when its theme or text size changes. */
     theme: async (fontSize: string | undefined) => {
@@ -85,9 +91,9 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
     replyReads,
     answerReplies: async (index: number, status: number, body: unknown) => { replyReads[index]!.answer(status, body); await settle(); },
     /** The 5 second timer of the command results and replies. */
-    poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); await settle(); },
+    poll: async () => { for (const timer of timers) if (timer.delay === 5_000) timer.tick(); drawing.draw(); await settle(); },
     /** The timer of the card. */
-    tick: async () => { for (const timer of timers) if (timer.delay === 10_000) timer.tick(); await settle(); },
+    tick: async () => { for (const timer of timers) if (timer.delay === 10_000) timer.tick(); drawing.draw(); await settle(); },
     text: () => root.text,
     press: async () => { root.find((element) => element.className === 'mc-open')!.emit('click'); await settle(); },
     session: async (id: string) => { session({ id }); await settle(); },
@@ -425,5 +431,20 @@ describe('old values in Work Status', () => {
     assert.ok(!frame.text().includes(stale), frame.text());
     await frame.advance(2_000);
     assert.ok(frame.text().includes(stale), frame.text());
+  });
+});
+
+describe('a Work Status section that is not drawn', () => {
+  test('reads nothing, and reads each source at once when it is drawn again', async () => {
+    const frame = await openFrame(outcomes);
+    await frame.answer(0, 200, liveSnapshot({ sessionId: 'ses_one' }));
+    await frame.answerReplies(0, 200, { schemaVersion: 1, sessionId: 'ses_one', channel: 'ready', replies: [] });
+    frame.drawing.hide();
+    const before = [frame.reads.length, frame.replyReads.length, frame.commandReads()];
+    for (let second = 0; second < 12; second += 1) { await frame.poll(); await frame.tick(); }
+    assert.deepEqual([frame.reads.length, frame.replyReads.length, frame.commandReads()], before);
+    frame.drawing.show();
+    await frame.advance(0);
+    assert.deepEqual([frame.reads.length, frame.replyReads.length, frame.commandReads()], before.map((count) => count + 1));
   });
 });

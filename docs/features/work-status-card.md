@@ -52,7 +52,7 @@ The extension sees the screen and its own frame, not the app window. It can ther
 
 The card adds no source and no permission. It reads the service's `/snapshot` route, the same as the panel: the `sidebar-snapshot` and `status-detail` RPC methods, the Magic Context database, and the token counts of the OpenCode database. See [Sidebar](sidebar.md). The route answers with counts and metadata only.
 
-Work Status reads when the session or directory changes and then every 10 seconds, while the section is expanded, Work Status is open, and the document is visible. OpenChamber removes the frame of a collapsed section, so a collapsed section reads nothing. The panel adds no read for the card: it draws it from the snapshot that it reads every 15 seconds. The panel replaces only the lines of the card that changed, so that a text selected in another line stays; the Dreamer age is one that changes each minute.
+Work Status reads when the session or directory changes and then every 10 seconds, while the section is expanded, Work Status is open, and the document is visible. OpenChamber removes the frame of a collapsed section, so a collapsed section reads nothing. A section that stays mounted but is not drawn, such as one behind a full page or on another drawer tab, reads nothing either, and reads at once when it is drawn again. The panel adds no read for the card: it draws it from the snapshot that it reads every 15 seconds. The panel replaces only the lines of the card that changed, so that a text selected in another line stays; the Dreamer age is one that changes each minute.
 
 The height of the section follows the content. OpenChamber limits a section to 480 px and scrolls the rest, which can happen on a narrow phone with long translations and a notice.
 

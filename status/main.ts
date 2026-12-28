@@ -9,6 +9,7 @@ import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse
 import { mergeSnapshot } from '../snapshot-merge.js';
 import { hasOldValues } from '../context-card.js';
 import { readCheck } from '../read-check.js';
+import { whenShown } from '../when-shown.js';
 import { followTextSize, readDevice } from '../text-size.js';
 
 const textSize = followTextSize(() => ({ ...readDevice(), sectionWidth: window.innerWidth }));
@@ -18,8 +19,13 @@ const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context status root');
 
 // Old values are called old only when one more read, a short time later, does not make them current.
-const cardCheck = readCheck(10_000, () => { void refreshCard(); }, () => render());
-const commandCheck = readCheck(5_000, () => { void refresh(); }, () => render());
+const cardCheck = readCheck(10_000, () => { cardTick(); }, () => render());
+const commandCheck = readCheck(5_000, () => { commandTick(); }, () => render());
+
+// A section that is not drawn, such as one behind a page, reads nothing until it is drawn again.
+const commandTick = whenShown(() => { void refresh(); });
+const replyTick = whenShown(() => { void refreshReplies(); });
+const cardTick = whenShown(() => { void refreshCard(); });
 
 let locale: Locale = 'en';
 let sessionId: string | null = null;
@@ -253,9 +259,9 @@ host.onDirectory((next) => {
   void refreshCard();
 });
 
-const timer = window.setInterval(() => { void refresh(); void refreshReplies(); }, 5_000);
+const timer = window.setInterval(() => { commandTick(); replyTick(); }, 5_000);
 // The card reads more than the command results, so it reads less often.
-const cardTimer = window.setInterval(() => { void refreshCard(); }, 10_000);
+const cardTimer = window.setInterval(() => { cardTick(); }, 10_000);
 document.addEventListener('visibilitychange', () => { void refresh(); void refreshReplies(); void refreshCard(); });
 // A turned screen can change the layout of Work Status.
 window.addEventListener('resize', () => { textSize(fontSize, document.documentElement); fit(); });
