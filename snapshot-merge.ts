@@ -23,10 +23,10 @@ const preserveNullValues = <T extends object>(current: T, previous: T): T => {
   return merged as T;
 };
 
-const hasPreservedValue = (current: object, previous: object): boolean => {
-  const fresh = current as Record<string, unknown>;
-  const old = previous as Record<string, unknown>;
-  return Object.keys(fresh).some((key) => fresh[key] === null && old[key] !== null && old[key] !== undefined);
+/** A value that the merged result has and the new read does not is an old one. */
+const hasPreservedValue = (merged: object, current: object): boolean => {
+  const result = merged as Record<string, unknown>;
+  return Object.entries(current).some(([key, value]) => value === null && result[key] !== null && result[key] !== undefined);
 };
 
 const capabilityIsPartial = (source: ProviderStatus, id: ProviderStatus['capabilities'][number]['id']): boolean =>
@@ -50,16 +50,12 @@ export const mergeSnapshot = (previous: DiagnosticsResponse | null, next: Diagno
       ? { ...preserveNullValues(current.transform, old.transform), recomp: current.transform.recomp ?? old.transform.recomp }
       : current.transform;
     const cache = capabilityIsPartial(next.sources.liveRpc, 'rpc.cache-status') ? preserveNullValues(current.cache, old.cache) : current.cache;
-    liveUsedPrevious = hasPreservedValue(current.usage, old.usage)
-      || hasPreservedValue(current.composition, old.composition)
-      || hasPreservedValue(current.counts, old.counts)
-      || hasPreservedValue(current.activity, old.activity)
-      || hasPreservedValue({ hasLastError: current.transform.hasLastError, inProgress: current.transform.inProgress }, {
-        hasLastError: old.transform.hasLastError,
-        inProgress: old.transform.inProgress,
-      })
-      || hasPreservedValue(current.cache, old.cache)
-      || (current.transform.recomp === null && old.transform.recomp !== null && capabilityIsPartial(next.sources.liveRpc, 'rpc.transform-status'));
+    liveUsedPrevious = hasPreservedValue(usage, current.usage)
+      || hasPreservedValue(composition, current.composition)
+      || hasPreservedValue(counts, current.counts)
+      || hasPreservedValue(activity, current.activity)
+      || hasPreservedValue(transform, current.transform)
+      || hasPreservedValue(cache, current.cache);
     merged.liveSidebar = { usage, composition, counts, activity, transform, cache } as LiveSidebar;
   }
   if (!next.savedSidebar && !merged.liveSidebar && ['error', 'missing', 'unsupported'].includes(next.sources.magicContextDatabase.state)) {
@@ -82,9 +78,8 @@ export const mergeSnapshot = (previous: DiagnosticsResponse | null, next: Diagno
       ? currentMc.context ? previousMc.context ? preserveNullValues(currentMc.context, previousMc.context) : currentMc.context : previousMc.context
       : currentMc.context;
   const mcUsedPrevious = (mcFailed && (previousMc.counts !== null || previousMc.context !== null))
-    || (currentMc.counts !== null && previousMc.counts !== null && hasPreservedValue(currentMc.counts, previousMc.counts))
-    || (currentMc.context !== null && previousMc.context !== null && hasPreservedValue(currentMc.context, previousMc.context))
-    || (currentMc.context === null && previousMc.context !== null && !mcFailed);
+    || (counts !== null && (currentMc.counts === null || hasPreservedValue(counts, currentMc.counts)))
+    || (context !== null && (currentMc.context === null || hasPreservedValue(context, currentMc.context)));
   if (counts !== currentMc.counts || context !== currentMc.context) {
     merged.database = { ...merged.database, magicContext: { counts, context } };
   }
@@ -94,9 +89,8 @@ export const mergeSnapshot = (previous: DiagnosticsResponse | null, next: Diagno
   const openCodeFailed = ['error', 'missing', 'unsupported'].includes(openCodeState);
   const currentOpenCode = next.database.openCode;
   const previousOpenCode = previous.database.openCode;
-  const preserveOpenCode = openCodeFailed || (openCodeState === 'partial'
-    && currentOpenCode.cacheEvents.length === 0
-    && (previousOpenCode.cacheEvents.length > 0 || previousOpenCode.lastInputTokens !== null));
+  const hadOpenCode = previousOpenCode.cacheEvents.length > 0 || previousOpenCode.lastInputTokens !== null;
+  const preserveOpenCode = hadOpenCode && (openCodeFailed || (openCodeState === 'partial' && currentOpenCode.cacheEvents.length === 0));
   if (preserveOpenCode) {
     merged.database = { ...merged.database, openCode: previousOpenCode };
     merged.sources.openCodeDatabase = staleStatus(next.sources.openCodeDatabase, previous.sources.openCodeDatabase);

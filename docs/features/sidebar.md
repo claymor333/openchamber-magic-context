@@ -37,7 +37,7 @@ For a chat of another machine, OpenChamber shows that machine's extensions, not 
 
 Snapshots refresh on first load, on manual refresh, after session/project changes, and every 15 seconds while the panel is visible. Polling pauses while the document is hidden. Event deltas use a separate cursor endpoint and are polled every 3 seconds only while the Diagnostics tab is open.
 
-Each provider reports ready, partial, missing, unsupported, error, or not-yet-observed state plus freshness and supported capabilities. Missing, failed, or changed response shapes never masquerade as authoritative empty data. The Magic Context database is partial only when it lacks a table or column that the counts need. A count without a session or a known project is unavailable and does not make the database partial. The panel retains last-good values when reads fail and labels reused values stale until a later refresh succeeds.
+Each provider reports ready, partial, missing, unsupported, error, or not-yet-observed state plus freshness and supported capabilities. Missing, failed, or changed response shapes never masquerade as authoritative empty data. The Magic Context database is partial only when it lacks a table or column that the counts need. A count without a session or a known project is unavailable and does not make the database partial. The panel retains last-good values when reads fail and labels reused values stale until a later refresh succeeds. A source is marked stale only when a shown value comes from an earlier read; a part that did not answer, such as `status-detail`, does not mark values that are current.
 
 ## Data and privacy
 
