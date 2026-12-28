@@ -3,7 +3,8 @@ import { applyHostReady } from '@openchamber/sdk/ui';
 import {
   commandLines, commandNotice, commandSummary, commandText, emptyCommandState, loadCommandState, localeFor, type Locale,
 } from '../command-view.js';
-import { cardContents, installCardStyles } from '../card-view.js';
+import { createCardExtras } from '../card-extras.js';
+import { cardContents, installCardStyles, updateCard, type CardSurface } from '../card-view.js';
 import { loadReplies, newestReply } from '../reply-view.js';
 import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse } from '../shared.js';
 import { mergeSnapshot } from '../snapshot-merge.js';
@@ -20,6 +21,8 @@ if (!root) throw new Error('Missing Magic Context status root');
 
 // Old values are called old only when one more read, a short time later, does not make them current.
 const cardCheck = readCheck(10_000, () => { cardTick(); }, () => render());
+// Cost and repository are read with the card, each on its own.
+const extras = createCardExtras(10_000, (path, id) => host.serviceRequest({ method: 'GET', path, query: { sessionId: id } }), () => render());
 const commandCheck = readCheck(5_000, () => { commandTick(); }, () => render());
 
 // A section that is not drawn, such as one behind a page, reads nothing until it is drawn again.
@@ -104,6 +107,7 @@ const fit = (): void => {
 };
 
 const render = (): void => {
+  extras.show(sessionId, directory);
   // One failed read says nothing yet.
   const notice = commandNotice({ ...state, failed: commandCheck.due && (state.failed || commandCheck.overdue) }, locale);
   // The card shows the queued drops.
@@ -115,7 +119,7 @@ const render = (): void => {
   });
   const children = rows.map((line) => line.row);
   if (notice) children.unshift(node('div', 'mc-note', notice));
-  cardBox.replaceChildren(...cardContents(sessionId, snapshot, readFailed || cardCheck.overdue, locale, cardCheck.due));
+  updateCard(cardBox, cardContents(sessionId, snapshot, readFailed || cardCheck.overdue, locale, cardCheck.due, extras.values(), openFromCard));
   const reply = sessionId ? replies?.replies[0] : undefined;
   const view = reply ? newestReply(reply, locale) : null;
   latest = view && reply ? { ...view, id: reply.id, longer: !view.more.hidden } : null;
@@ -133,14 +137,12 @@ const render = (): void => {
   void host.setStatusSummary?.(commandSummary(state, locale))?.catch(() => {});
 };
 
-const openPanel = async (): Promise<void> => {
+/** Runs one of the openings of a row or of "Open details", and says when the host refuses it. */
+const attempt = async (opening: () => Promise<unknown>): Promise<void> => {
   const requested = sessionId;
   let failed = false;
   try {
-    // The panel shows a reply that is cut here fully open. The time tells two presses apart.
-    if (latest && !latest.more.hidden) {
-      await host.openSurface('plugin:magic-context-sidebar', { item: { kind: 'link', identifier: `reply-${latest.id}-${Date.now()}` } });
-    } else await host.openSurface('plugin:magic-context-sidebar');
+    await opening();
   } catch {
     failed = true;
   }
@@ -149,6 +151,13 @@ const openPanel = async (): Promise<void> => {
   openFailed = failed;
   render();
 };
+
+const openFromCard = (surface: CardSurface): void => { void attempt(() => host.openSurface(surface)); };
+
+// The panel shows a reply that is cut here fully open. The time tells two presses apart.
+const openPanel = (): Promise<void> => attempt(() => latest && !latest.more.hidden
+  ? host.openSurface('plugin:magic-context-sidebar', { item: { kind: 'link', identifier: `reply-${latest.id}-${Date.now()}` } })
+  : host.openSurface('plugin:magic-context-sidebar'));
 
 const refresh = async (): Promise<void> => {
   if (!ready || inFlight || document.visibilityState !== 'visible') return;
@@ -168,7 +177,10 @@ const refresh = async (): Promise<void> => {
 };
 
 const refreshCard = async (): Promise<void> => {
-  if (!ready || cardInFlight || !sessionId || document.visibilityState !== 'visible') return;
+  if (!ready || !sessionId || document.visibilityState !== 'visible') return;
+  extras.show(sessionId, directory);
+  extras.read();
+  if (cardInFlight) return;
   cardInFlight = true;
   cardCheck.started();
   const requested = { sessionId, directory };

@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { afterEach, describe, mock, test } from 'node:test';
 import { cardText } from '../card-copy.js';
 import { commandText, type Locale } from '../command-view.js';
-import { liveSnapshot } from './card-fixtures.js';
+import { cost, liveSnapshot, repository } from './card-fixtures.js';
 import { fakeClock } from './fake-clock.js';
 import { fakeFrames } from './fake-frames.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
@@ -23,7 +23,18 @@ registerHooks({
 });
 
 let frames = 0;
-afterEach(() => { mock.restoreAll(); });
+/** The reads of cost and repository: they fail unless a test answers them. */
+type Extra = (path: string, sessionId: string) => Promise<{ status: number; body: string }>;
+const failing: Extra = () => Promise.resolve({ status: 500, body: '{}' });
+let extra: Extra = failing;
+/** Answers both with invented values, and records who was asked. */
+const answerExtra = (asked: string[] = []): void => {
+  extra = (path, sessionId) => {
+    asked.push(`${path} ${sessionId}`);
+    return Promise.resolve({ status: 200, body: JSON.stringify(path === '/cost' ? cost({ sessionId }) : repository({ sessionId })) });
+  };
+};
+afterEach(() => { mock.restoreAll(); extra = failing; });
 
 type Read = { path: string; query: Record<string, string>; answer: (status: number, body: unknown) => void };
 
@@ -52,7 +63,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
       onSession: (listener: typeof session) => { session = listener; },
       openSurface: (surface: string, options?: { item?: { kind: string; identifier: string } }) => new Promise<void>((resolve, reject) => { opens.push({ surface, options, resolve, reject }); }),
       onDirectory: () => () => undefined,
-      serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/snapshot'
+      serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/cost' || path === '/repository' ? extra(path, query.sessionId!) : path === '/snapshot'
         ? new Promise((resolve) => { reads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : path === '/replies'
           ? new Promise((resolve) => { replyReads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
@@ -509,5 +520,34 @@ describe('a Work Status section that is not drawn', () => {
     frame.drawing.show();
     await frame.advance(0);
     assert.deepEqual([frame.reads.length, frame.replyReads.length, frame.commandReads()], before.map((count) => count + 1));
+  });
+});
+
+describe('cost and repository in Work Status', () => {
+  const button = (frame: Awaited<ReturnType<typeof openFrame>>, surface: string) => frame.root.find((element) => element.getAttribute('data-surface') === surface)!;
+
+  test('are read for the open session and shown in the card, also while the snapshot is on its way', async () => {
+    const asked: string[] = [];
+    answerExtra(asked);
+    const frame = await openFrame();
+    assert.deepEqual(asked, ['/cost ses_one', '/repository ses_one']);
+    assert.ok(frame.text().includes('invented') && frame.text().includes('main ↑46') && frame.text().includes('3 files changed'), frame.text());
+    await frame.answer(0, 200, liveSnapshot());
+    assert.ok(frame.text().includes('$246.5376') && frame.text().includes('Subagents $147.177'), frame.text());
+    await frame.tick();
+    assert.equal(asked.length, 4);
+    await frame.session('ses_two');
+    assert.deepEqual(asked.slice(4), ['/cost ses_two', '/repository ses_two']);
+  });
+
+  test('open the Git panel and the changes, and say so when the host refuses', async () => {
+    answerExtra();
+    const frame = await openFrame();
+    button(frame, 'git').emit('click');
+    button(frame, 'diff').emit('click');
+    assert.deepEqual(frame.opens.map((open) => open.surface), ['git', 'diff']);
+    frame.opens[1]!.reject(new Error('UNSUPPORTED'));
+    await frame.settle();
+    assert.ok(frame.text().includes(failed), frame.text());
   });
 });

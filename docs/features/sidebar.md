@@ -6,7 +6,7 @@ On a phone, the panel is a tab of the workspace drawer. It follows the open sess
 
 ## What it shows
 
-- At the top, the [context card](work-status-card.md), the same one as in Work Status. Below it are the command replies while there is one, and the detailed rows: the values with more digits than the card, and the values that the card does not show. Compartments, the Historian state, queued operations, session notes, stored memories, and the threshold are on the card only; without a session there is no card, and these rows show. With compaction off the card shows no threshold, so its row stays.
+- At the top, the [context card](work-status-card.md), the same one as in Work Status. Below it are the command replies while there is one, and the detailed rows: the values with more digits than the card, and the values that the card does not show. Compartments, the Historian state, queued operations, session notes, stored memories, and the threshold are on the card only; without a session there is no card, and these rows show. The card's project, branch, changed files, and cost have their own reads, described on [its page](work-status-card.md#data-and-refresh); the panel makes them every 15 seconds while the Sidebar tab shows. With compaction off the card shows no threshold, so its row stays.
 - Current context usage, token-component breakdown, compartment/memory/note/queued-operation counts, and current Historian/Dreamer/transform state from the compatible Magic Context `sidebar-snapshot` and `status-detail` RPC methods.
 - Stored memories are the active memories of the session's project, from `session_projects`. Without a session or a known project identity the count is unavailable, never the total of all projects.
 - The **Context** row shows the percentage, the tokens, and the limit that the percentage was measured against. Magic Context saves the three together with each answer. The limit that it sends live is looked up again on each read: until it knows the model, as after a restart and before the first answer, it is Magic Context's default of 200,000, and can differ from the one of the percentage. The panel shows the live limit, or else the saved one, only when the percentage is what the tokens are of it; otherwise the row has no limit. The context card shows no limit.
@@ -29,7 +29,7 @@ For a chat of another machine, OpenChamber shows that machine's extensions, not 
 
 - The panel is that machine's installation of the extension, so it has the card only when the installation there is 1.6.0 or later. Its service runs on that machine and reads that machine's databases. The panel title names the machine.
 - There is no Work Status section: OpenChamber makes those only from this computer's extensions. The newest reply, the section height rules, and **Open details** are therefore not available. The panel shows all replies.
-- The panel works behind a bridge that gives it the context, the session, the folder, and its own service. It asks for nothing else.
+- The panel works behind a bridge that gives it the context, the session, the folder, and its own service. It asks for nothing else by itself. The bridge refuses to open a panel, so choosing the card's branch or changed files says that the panel could not open here.
 - The full-screen page of the extension is not offered for the chat.
 - OpenChamber unloads the panel while it is off screen. It starts again when it comes back, with the folds and the older replies closed, on the Sidebar tab, at the top.
 

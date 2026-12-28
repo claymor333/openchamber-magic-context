@@ -1,4 +1,5 @@
 // The Magic Context card of the Work Status section and the panel: its elements and its styles. Every value comes from the card model.
+import type { CardExtras } from './card-extras.js';
 import { cardText, countText } from './card-copy.js';
 import type { Locale } from './command-view.js';
 import { contextCard, type CardModel, type CardPartId } from './context-card.js';
@@ -16,6 +17,9 @@ const ICONS = {
   context: ['M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18', '4.2 2.9'],
   history: ['M3.5 12a8.5 8.5 0 1 0 2.6-6.1M5.5 2.5v4h4M12 7.5V12l3 2', ''],
   dreamer: ['M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z', ''],
+  project: ['M3 6.5a1.5 1.5 0 0 1 1.5-1.5h4.6l2 2.2h8.4a1.5 1.5 0 0 1 1.5 1.5v9.3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z', ''],
+  branch: ['M6 4v16M18 8.5c0 5-6 4.5-12 8.5M18 4.5a2 2 0 1 1 0 4a2 2 0 0 1 0-4', ''],
+  changes: ['M13 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V9zM13 3v6h6M9.5 14.5h5M12 12v5', ''],
 } as const;
 
 const icon = (name: keyof typeof ICONS): Element => {
@@ -94,13 +98,59 @@ const line = (className: string, left: string, right: string): HTMLElement =>
 const row = (name: 'history' | 'dreamer', label: string, value: string): HTMLElement =>
   node('mc-item', '', icon(name) as unknown as Node, node('mc-name', label), node('mc-figure', value));
 
-export const cardElements = (card: CardModel, locale: Locale): HTMLElement[] => {
+/** The panel of OpenChamber that a row opens, as the row of the built-in card does. */
+export type CardSurface = 'git' | 'diff';
+
+// As the built-in card writes it.
+const costText = (cost: number): string => `$${cost.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`;
+
+const fact = (name: 'project' | 'branch' | 'changes', label: string, values: Array<[string, string]>, surface: CardSurface | null, open: ((surface: CardSurface) => void) | undefined, locale: Locale): HTMLElement => {
+  const figure = node('mc-figure', '', ...values.map(([className, value]) => node(className, value)));
+  const parts = [icon(name) as unknown as Node, node('mc-label', label), figure];
+  if (!surface || !open) return node('mc-item', '', ...parts);
+  const button = document.createElement('button');
+  button.className = 'mc-item mc-link';
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-surface', surface);
+  const action = cardText(locale)[surface === 'git' ? 'openGit' : 'openChanges'];
+  button.setAttribute('aria-label', `${[label, ...values.map(([, value]) => value)].join(' ')}. ${action}`);
+  button.addEventListener('click', () => { open(surface); });
+  button.append(...parts);
+  return button;
+};
+
+/** The rows of the repository. A value that does not exist has no row. */
+const repositoryElements = (extras: CardExtras | undefined, locale: Locale, open: ((surface: CardSurface) => void) | undefined): HTMLElement[] => {
+  const repository = extras?.repository;
+  if (!repository?.repository) return [];
+  const { operation, project, branch, ahead, behind, changes } = repository;
   const text = cardText(locale);
-  const figures = [card.percent === null ? null : percentText(card.percent, locale), card.tokens === null ? null : tokenText(card.tokens, locale)]
+  const counts: Array<[string, string]> = [];
+  if (ahead) counts.push(['mc-count', `↑${ahead}`]);
+  if (behind) counts.push(['mc-count', `↓${behind}`]);
+  const lines: Array<[string, string]> = [];
+  if (changes?.additions || changes?.deletions) lines.push(['mc-added', `+${changes.additions ?? 0}`], ['mc-removed', `−${changes.deletions ?? 0}`]);
+  return [
+    ...(operation ? [node('mc-warning', text.operations[operation])] : []),
+    ...(project ? [fact('project', project, [], null, open, locale)] : []),
+    ...(branch ? [fact('branch', branch, counts, 'git', open, locale)] : []),
+    ...(changes?.files ? [fact('changes', countText(locale, 'changedFiles', changes.files), lines, 'diff', open, locale)] : []),
+  ];
+};
+
+export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtras, open?: (surface: CardSurface) => void): HTMLElement[] => {
+  const text = cardText(locale);
+  const cost = extras?.cost?.total ? extras.cost : null;
+  const usage = [card.percent === null ? null : percentText(card.percent, locale), card.tokens === null ? null : tokenText(card.tokens, locale)]
     .filter(Boolean).join(' · ') || (card.noResponse ? text.noResponse : '—');
+  const figures = cost ? `${usage} · ${costText(cost.total!)}` : usage;
+  const split = cost && cost.subagentCount > 0 && cost.subagents
+    ? text.costSplit.replace('{session}', costText(cost.own ?? 0)).replace('{subagents}', costText(cost.subagents))
+    : '';
+  const old = card.stale || extras?.old === true;
   const notes = [
     card.source === 'saved' ? [text.saved, card.savedAt ? timeText(card.savedAt, locale) : ''].filter(Boolean).join(' · ') : '',
-    card.stale ? text.old : '',
+    old ? text.old : '',
   ].filter(Boolean);
 
   const context = node('mc-item', '', icon('context') as unknown as Node, node('mc-name', text.context), bar(card, figures, locale), node('mc-figure', figures));
@@ -115,10 +165,12 @@ export const cardElements = (card: CardModel, locale: Locale): HTMLElement[] => 
   const counted = (kind: 'sections' | 'memories' | 'notes', count: number | null): string => count === null ? '—' : countText(locale, kind, count);
 
   return [
-    ...notes.map((note) => node(card.stale && note === text.old ? 'mc-old' : 'mc-note', note)),
+    ...notes.map((note) => node(old && note === text.old ? 'mc-old' : 'mc-note', note)),
+    ...repositoryElements(extras, locale, open),
     context,
     legend,
     line('mc-sub', `${text.cache} ${card.cacheRate === null ? '—' : percentText(card.cacheRate * 100, locale)}`, compacting),
+    ...(split ? [line('mc-sub', '', split)] : []),
     row('history', text.history, [
       counted('sections', card.sections),
       card.queued === null ? '—' : text.queued.replace('{count}', String(card.queued)),
@@ -129,22 +181,36 @@ export const cardElements = (card: CardModel, locale: Locale): HTMLElement[] => 
   ];
 };
 
-/** What a page puts in its card box: nothing without a session, and one line without a card. */
-export const cardContents = (sessionId: string | null, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale, confirmed = true): HTMLElement[] => {
+/** What a page puts in its card box: nothing without a session. Without data of Magic Context, one line says so. */
+export const cardContents = (
+  sessionId: string | null, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale, confirmed = true,
+  extras?: CardExtras, open?: (surface: CardSurface) => void,
+): HTMLElement[] => {
   if (!sessionId) return [];
   const card = contextCard(snapshot, readFailed, confirmed);
-  if (card) return cardElements(card, locale);
-  return [node('mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
+  if (card) return cardElements(card, locale, extras, open);
+  const text = cardText(locale);
+  return [
+    ...(extras?.old ? [node('mc-old', text.old)] : []),
+    ...repositoryElements(extras, locale, open),
+    node('mc-note', snapshot || readFailed ? text.unavailable : text.loading),
+  ];
 };
 
 /** Puts `next` into the card box line by line. A line that did not change stays, with a text selected in it. */
 export const updateCard = (box: HTMLElement, next: HTMLElement[]): void => {
+  const focused = document.activeElement;
+  const surface = focused && box.contains(focused) ? focused.getAttribute('data-surface') : null;
   next.forEach((element, index) => {
     const old = box.children[index];
     if (!old) box.append(element);
     else if (!old.isEqualNode(element)) old.replaceWith(element);
   });
   while (box.children.length > next.length) box.lastElementChild!.remove();
+  // A row that changed is a new element; the focus stays on the row that opens the same panel.
+  if (!surface || !document.hasFocus()) return;
+  const again = Array.from(box.children).find((child) => child.getAttribute('data-surface') === surface) as HTMLElement | undefined;
+  if (again && again !== document.activeElement) again.focus({ preventScroll: true });
 };
 
 const muted = 'var(--surface-muted-foreground, var(--oc-muted))';
@@ -189,6 +255,15 @@ const STYLES = `
   .mc-context .mc-line { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
   .mc-context .mc-sub { font-size: var(--mc-small, 11px); color: ${muted}; }
   .mc-context .mc-right { margin-left: auto; min-width: 0; text-align: right; }
+  .mc-context .mc-label { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .mc-context .mc-figure > div { display: inline-block; margin-left: 6px; }
+  .mc-context .mc-count { color: ${muted}; }
+  .mc-context .mc-added { color: var(--status-success, var(--oc-success)); }
+  .mc-context .mc-removed { color: var(--status-error, var(--oc-error)); }
+  .mc-context .mc-link { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .mc-context .mc-link:hover { background: var(--interactive-hover, transparent); }
+  @media (pointer: coarse) { .mc-context .mc-link { min-height: 40px; } }
+  .mc-context .mc-warning { color: var(--status-warning-text, var(--oc-warning-text, var(--oc-warning))); }
   .mc-context .mc-note { color: ${muted}; line-height: 1.4; }
   .mc-context .mc-old { color: var(--status-warning-text, var(--oc-warning-text, var(--oc-warning))); }
 `;

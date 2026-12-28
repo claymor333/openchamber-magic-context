@@ -28,7 +28,8 @@ import {
   localeFor,
   type Locale,
 } from '../command-view.js';
-import { cardContents, installCardStyles, updateCard } from '../card-view.js';
+import { createCardExtras } from '../card-extras.js';
+import { cardContents, installCardStyles, updateCard, type CardSurface } from '../card-view.js';
 import { loadReplies, replyList, replyText } from '../reply-view.js';
 import { followTextSize } from '../text-size.js';
 
@@ -400,6 +401,9 @@ const retryTick = whenShown(() => { void refreshSnapshot(true); });
 // Old values are called old only when one more read, a short time later, does not make them current.
 const snapshotCheck = readCheck(15_000, () => { retryTick(); }, () => renderContent());
 const commandCheck = readCheck(15_000, () => { retryTick(); }, () => renderContent());
+// Cost and repository are read with the card, each on its own. Only the Sidebar tab shows them.
+const extras = createCardExtras(15_000, (path, sessionId) => host.serviceRequest({ method: 'GET', path, query: { sessionId } }), () => renderContent());
+let surfaceFailed = false;
 let lastSnapshotRefreshAt = 0;
 let lastEventRefreshAt = 0;
 let pollTimer = 0;
@@ -711,10 +715,25 @@ const repliesSection = (): HTMLElement[] => {
 // The card of Work Status. Its section stays in the page, and so do its lines that did not change.
 const cardSection = node('section', 'mc-card mc-context');
 
+const openFromCard = (surface: CardSurface): void => {
+  const requested = activeSessionId;
+  void host.openSurface(surface).then(() => false, () => true).then((failed) => {
+    if (requested !== activeSessionId || failed === surfaceFailed) return;
+    surfaceFailed = failed;
+    renderContent();
+  });
+};
+
+const readExtras = (): void => {
+  extras.show(activeSessionId, activeDirectory);
+  if (activeTab === 'sidebar' && document.visibilityState === 'visible') extras.read();
+};
+
 const cardBlock = (): HTMLElement[] => {
   if (!activeSessionId) return [];
-  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed || snapshotCheck.overdue, locale, snapshotCheck.due));
-  return [cardSection];
+  extras.show(activeSessionId, activeDirectory);
+  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed || snapshotCheck.overdue, locale, snapshotCheck.due, extras.values(), openFromCard));
+  return surfaceFailed ? [cardSection, node('div', 'mc-panel-note mc-status-error', commandText(locale).openFailed)] : [cardSection];
 };
 
 const displayDiagnostics = (container: HTMLElement, data: DiagnosticsResponse | null): void => {
@@ -838,6 +857,7 @@ const refreshReplies = async (): Promise<void> => {
 const refreshSnapshot = async (force: boolean): Promise<void> => {
   if (snapshotInFlight || document.visibilityState !== 'visible') return;
   if (!force && Date.now() - lastSnapshotRefreshAt < 15_000) return;
+  readExtras();
   snapshotInFlight = true;
   snapshotCheck.started();
   commandCheck.started();
@@ -960,7 +980,10 @@ const initialize = (): void => {
       activeTab = value === 'diagnostics' ? 'diagnostics' : 'sidebar';
       renderContent();
       if (activeTab === 'diagnostics') void refreshEvents(true);
-      else void refreshReplies();
+      else {
+        readExtras();
+        void refreshReplies();
+      }
     },
   });
   contentRoot = node('div', 'mc-content');
@@ -982,6 +1005,7 @@ const initialize = (): void => {
 
 // A failed read is of one session and directory, like the values.
 const forgetSnapshot = (): void => {
+  surfaceFailed = false;
   snapshot = null;
   requestFailed = false;
   snapshotCheck.reset();
@@ -1007,7 +1031,10 @@ host.onReady((context) => {
   initialize();
   updateHeader();
   renderContent();
-  if (sessionChanged || directoryChanged || !snapshot) void refreshSnapshot(true);
+  if (sessionChanged || directoryChanged || !snapshot) {
+    readExtras();
+    void refreshSnapshot(true);
+  }
   void refreshReplies();
 });
 
@@ -1032,6 +1059,7 @@ host.onDirectory((directory) => {
   forgetSnapshot();
   lastSnapshotRefreshAt = 0;
   renderContent();
+  readExtras();
   void refreshSnapshot(true);
 });
 
@@ -1046,6 +1074,7 @@ host.onSession((session) => {
     replies = null;
     pendingReply = null;
     renderContent();
+    readExtras();
     void refreshSnapshot(true);
     void refreshReplies();
     return;

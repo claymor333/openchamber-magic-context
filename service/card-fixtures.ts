@@ -1,4 +1,5 @@
 // Invented snapshots for the tests of the Work Status card.
+import type { Repository, SessionCost } from '../shared.js';
 import type { DiagnosticsResponse, LiveSidebar, ProviderStatus } from '../shared.js';
 
 const source = (id: ProviderStatus['source'], state: ProviderStatus['state']): ProviderStatus => ({
@@ -68,3 +69,11 @@ export const savedSnapshot = (changes: Changes = {}): DiagnosticsResponse => {
     },
   };
 };
+
+export const cost = (changes: Partial<SessionCost> = {}): SessionCost => ({
+  schemaVersion: 1, sessionId: 'ses_one', state: 'ready', total: 246.5376, own: 99.3606, subagents: 147.177, subagentCount: 2, ...changes,
+});
+export const repository = (changes: Partial<Repository> = {}): Repository => ({
+  schemaVersion: 1, sessionId: 'ses_one', repository: true, failed: false, project: 'invented', branch: 'main', ahead: 46, behind: 0, operation: null,
+  changes: { files: 3, additions: 12, deletions: 4 }, ...changes,
+});

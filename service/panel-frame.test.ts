@@ -4,9 +4,10 @@ import { registerHooks } from 'node:module';
 import { afterEach, describe, mock, test } from 'node:test';
 import { cardText } from '../card-copy.js';
 import { cardContents } from '../card-view.js';
+import { commandText } from '../command-view.js';
 import { replyText } from '../reply-view.js';
 import type { CommandReplies, CommandReply, DiagnosticsResponse } from '../shared.js';
-import { liveSnapshot, savedSnapshot } from './card-fixtures.js';
+import { cost, liveSnapshot, repository, savedSnapshot } from './card-fixtures.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 import { fakeClock } from './fake-clock.js';
 import { fakeFrames } from './fake-frames.js';
@@ -31,7 +32,18 @@ const replies = (list: CommandReply[], channel: CommandReplies['channel'] = 'rea
   ({ schemaVersion: 1, sessionId, channel, replies: list });
 
 let frames = 0;
-afterEach(() => { mock.restoreAll(); });
+/** The reads of cost and repository: they fail unless a test answers them. */
+type Extra = (path: string, sessionId: string) => Promise<{ status: number; body: string }>;
+const failing: Extra = () => Promise.resolve({ status: 500, body: '{}' });
+let extra: Extra = failing;
+/** Answers both with invented values, and records who was asked. */
+const answerExtra = (asked: string[] = []): void => {
+  extra = (path, sessionId) => {
+    asked.push(`${path} ${sessionId}`);
+    return Promise.resolve({ status: 200, body: JSON.stringify(path === '/cost' ? cost({ sessionId }) : repository({ sessionId })) });
+  };
+};
+afterEach(() => { mock.restoreAll(); extra = failing; });
 
 /** A number is the status of a read that fails, and a promise is a read that the test ends later. */
 type Snapshot = DiagnosticsResponse | number | Promise<DiagnosticsResponse | number>;
@@ -48,6 +60,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   const clock = fakeClock();
   mock.method(Date, 'now', clock.now);
   const snapshots: string[] = [];
+  const opened: string[] = [];
   const drawing = fakeFrames();
   const reads: Array<{ query: Record<string, string>; answer: (status: number, body: unknown) => void }> = [];
   let ready: (context: object) => void = () => undefined;
@@ -62,7 +75,8 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
       onSession: (listener: typeof changeSession) => { changeSession = listener; },
       onDirectory: (listener: typeof directory) => { directory = listener; return () => undefined; },
       onItem: (listener: typeof item) => { item = listener; return () => undefined; },
-      serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/replies'
+      openSurface: (surface: string) => { opened.push(surface); return surface === 'diff' ? Promise.reject(new Error('UNSUPPORTED')) : Promise.resolve(); },
+      serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/cost' || path === '/repository' ? extra(path, query.sessionId!) : path === '/replies'
         ? new Promise((resolve) => { reads.push({ query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : path === '/snapshot'
           ? Promise.resolve(snapshots.push(query.sessionId!)).then(() => snapshot(query.sessionId!)).then((next) => typeof next === 'number' ? { status: next, body: '{}' } : { status: 200, body: JSON.stringify(next) })
@@ -79,7 +93,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   drawing.draw();
   return {
     drawing,
-    root, reads, snapshots,
+    root, reads, snapshots, opened,
     advance: async (ms: number) => { clock.advance(ms); drawing.draw(); await settle(); },
     /** The next regular read of the snapshot: its interval passes and the 1 second timer ticks. */
     nextRead: async () => { clock.advance(15_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); drawing.draw(); await settle(); },
@@ -767,5 +781,39 @@ describe('a panel that is not drawn', () => {
     panel.drawing.show();
     await panel.advance(0);
     assert.equal(panel.snapshots.length, before + 1);
+  });
+});
+
+describe('cost and repository in the panel', () => {
+  test('are in the card, and are read only for the Sidebar tab', async () => {
+    const asked: string[] = [];
+    answerExtra(asked);
+    const panel = await openPanel();
+    const card = () => panel.root.find((element) => element.className.split(' ').includes('mc-context'))!.text;
+    assert.ok(card().includes('invented') && card().includes('main ↑46') && card().includes('$246.5376'), card());
+    assert.deepEqual(asked, ['/cost ses_one', '/repository ses_one']);
+    await panel.tab('diagnostics');
+    await panel.nextRead();
+    assert.equal(asked.length, 2);
+    await panel.tab('sidebar');
+    assert.equal(asked.length, 4);
+    await panel.session('ses_two');
+    assert.deepEqual(asked.slice(4), ['/cost ses_two', '/repository ses_two']);
+  });
+
+  test('open the Git panel, and say so when the host refuses the changes', async () => {
+    answerExtra();
+    const panel = await openPanel();
+    const press = async (surface: string) => {
+      panel.root.find((element) => element.getAttribute('data-surface') === surface)!.emit('click');
+      await panel.settle();
+    };
+    await press('git');
+    assert.ok(!panel.text().includes(commandText('en').openFailed), panel.text());
+    await press('diff');
+    assert.deepEqual(panel.opened, ['git', 'diff']);
+    assert.ok(panel.text().includes(commandText('en').openFailed), panel.text());
+    await panel.session('ses_two');
+    assert.ok(!panel.text().includes(commandText('en').openFailed), panel.text());
   });
 });
