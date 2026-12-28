@@ -130,9 +130,9 @@ export const cardElements = (card: CardModel, locale: Locale): HTMLElement[] => 
 };
 
 /** What a page puts in its card box: nothing without a session, and one line without a card. */
-export const cardContents = (sessionId: string | null, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale): HTMLElement[] => {
+export const cardContents = (sessionId: string | null, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale, confirmed = true): HTMLElement[] => {
   if (!sessionId) return [];
-  const card = contextCard(snapshot, readFailed);
+  const card = contextCard(snapshot, readFailed, confirmed);
   if (card) return cardElements(card, locale);
   return [node('mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
 };

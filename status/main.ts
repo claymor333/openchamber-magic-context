@@ -7,6 +7,8 @@ import { cardContents, installCardStyles } from '../card-view.js';
 import { loadReplies, newestReply } from '../reply-view.js';
 import { parseDiagnosticsResponse, type CommandReplies, type DiagnosticsResponse } from '../shared.js';
 import { mergeSnapshot } from '../snapshot-merge.js';
+import { hasOldValues } from '../context-card.js';
+import { readCheck } from '../read-check.js';
 import { followTextSize, readDevice } from '../text-size.js';
 
 const textSize = followTextSize(() => ({ ...readDevice(), sectionWidth: window.innerWidth }));
@@ -14,6 +16,10 @@ let fontSize: string | undefined;
 const host = connectHost();
 const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing Magic Context status root');
+
+// Old values are called old only when one more read, a short time later, does not make them current.
+const cardCheck = readCheck(10_000, () => { void refreshCard(); }, () => render());
+const commandCheck = readCheck(5_000, () => { void refresh(); }, () => render());
 
 let locale: Locale = 'en';
 let sessionId: string | null = null;
@@ -92,7 +98,8 @@ const fit = (): void => {
 };
 
 const render = (): void => {
-  const notice = commandNotice(state, locale);
+  // One failed read says nothing yet.
+  const notice = commandNotice({ ...state, failed: commandCheck.due && (state.failed || commandCheck.overdue) }, locale);
   // The card shows the queued drops.
   const lines = commandLines(state, locale).filter((line) => line.label !== commandText(locale).drops);
   rows = lines.map((line) => {
@@ -102,7 +109,7 @@ const render = (): void => {
   });
   const children = rows.map((line) => line.row);
   if (notice) children.unshift(node('div', 'mc-note', notice));
-  cardBox.replaceChildren(...cardContents(sessionId, snapshot, readFailed, locale));
+  cardBox.replaceChildren(...cardContents(sessionId, snapshot, readFailed || cardCheck.overdue, locale, cardCheck.due));
   const reply = sessionId ? replies?.replies[0] : undefined;
   const view = reply ? newestReply(reply, locale) : null;
   latest = view && reply ? { ...view, id: reply.id, longer: !view.more.hidden } : null;
@@ -140,6 +147,7 @@ const openPanel = async (): Promise<void> => {
 const refresh = async (): Promise<void> => {
   if (!ready || inFlight || document.visibilityState !== 'visible') return;
   inFlight = true;
+  commandCheck.started();
   const requested = sessionId;
   const next = await loadCommandState(state, requested, (id) => host.serviceRequest({ method: 'GET', path: '/commands', query: { sessionId: id } }));
   inFlight = false;
@@ -148,12 +156,15 @@ const refresh = async (): Promise<void> => {
     return;
   }
   state = next;
+  if (next.failed) commandCheck.failed();
+  else commandCheck.good();
   render();
 };
 
 const refreshCard = async (): Promise<void> => {
   if (!ready || cardInFlight || !sessionId || document.visibilityState !== 'visible') return;
   cardInFlight = true;
+  cardCheck.started();
   const requested = { sessionId, directory };
   let next: DiagnosticsResponse | null = null;
   try {
@@ -170,6 +181,8 @@ const refreshCard = async (): Promise<void> => {
   }
   readFailed = next?.sessionId !== requested.sessionId;
   if (next && !readFailed) snapshot = mergeSnapshot(snapshot, next);
+  if (readFailed || (snapshot && hasOldValues(snapshot, false))) cardCheck.failed();
+  else cardCheck.good();
   render();
 };
 
@@ -190,6 +203,7 @@ const refreshReplies = async (): Promise<void> => {
 const forgetCard = (): void => {
   snapshot = null;
   readFailed = false;
+  cardCheck.reset();
 };
 
 const showSession = (next: string | null): void => {
@@ -197,6 +211,7 @@ const showSession = (next: string | null): void => {
     sessionId = next;
     openFailed = false;
     state = emptyCommandState(next);
+    commandCheck.reset();
     replies = null;
     forgetCard();
     render();
@@ -218,7 +233,10 @@ host.onReady((context) => {
   }
   sessionId = context.session?.id ?? null;
   directory = context.directory;
-  state = state.sessionId === sessionId ? state : emptyCommandState(sessionId);
+  if (state.sessionId !== sessionId) {
+    state = emptyCommandState(sessionId);
+    commandCheck.reset();
+  }
   replies = replies?.sessionId === sessionId ? replies : null;
   render();
   void refresh();

@@ -1,13 +1,14 @@
 // Runs panel/main.ts itself on the fake DOM, with a host that a test answers. All data is invented.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { describe, test } from 'node:test';
+import { afterEach, describe, mock, test } from 'node:test';
 import { cardText } from '../card-copy.js';
 import { cardContents } from '../card-view.js';
 import { replyText } from '../reply-view.js';
 import type { CommandReplies, CommandReply, DiagnosticsResponse } from '../shared.js';
 import { liveSnapshot, savedSnapshot } from './card-fixtures.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
+import { fakeClock } from './fake-clock.js';
 
 const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 const STUBS: Record<string, string> = {
@@ -29,6 +30,7 @@ const replies = (list: CommandReply[], channel: CommandReplies['channel'] = 'rea
   ({ schemaVersion: 1, sessionId, channel, replies: list });
 
 let frames = 0;
+afterEach(() => { mock.restoreAll(); });
 
 /** A number is the status of a read that fails, and a promise is a read that the test ends later. */
 type Snapshot = DiagnosticsResponse | number | Promise<DiagnosticsResponse | number>;
@@ -42,6 +44,9 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   const listeners = new Map<string, () => void>();
   Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible', addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener); } });
   const timers: Array<{ delay: number; tick: () => void }> = [];
+  const clock = fakeClock();
+  mock.method(Date, 'now', clock.now);
+  const snapshots: string[] = [];
   const reads: Array<{ query: Record<string, string>; answer: (status: number, body: unknown) => void }> = [];
   let ready: (context: object) => void = () => undefined;
   let changeSession: (next: { id: string } | null) => void = () => undefined;
@@ -49,7 +54,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   let item: (next: unknown) => void = () => undefined;
   const resize: Array<() => void> = [];
   Object.assign(globalThis, {
-    window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => { if (type === 'resize') resize.push(listener); } },
+    window: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => { if (type === 'resize') resize.push(listener); } },
     panelHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof changeSession) => { changeSession = listener; },
@@ -58,7 +63,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/replies'
         ? new Promise((resolve) => { reads.push({ query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : path === '/snapshot'
-          ? Promise.resolve(snapshot(query.sessionId!)).then((next) => typeof next === 'number' ? { status: next, body: '{}' } : { status: 200, body: JSON.stringify(next) })
+          ? Promise.resolve(snapshots.push(query.sessionId!)).then(() => snapshot(query.sessionId!)).then((next) => typeof next === 'number' ? { status: next, body: '{}' } : { status: 200, body: JSON.stringify(next) })
           : Promise.resolve({ status: 500, body: '{}' }),
       dispose: () => undefined,
     },
@@ -70,7 +75,11 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
   ready({ locale: 'en', directory: '/invented/project', session });
   await settle();
   return {
-    root, reads,
+    root, reads, snapshots,
+    advance: async (ms: number) => { clock.advance(ms); await settle(); },
+    /** The next regular read of the snapshot: its interval passes and the 1 second timer ticks. */
+    nextRead: async () => { clock.advance(15_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); await settle(); },
+    second: async () => { clock.advance(1_000); for (const timer of timers) if (timer.delay === 1_000) timer.tick(); await settle(); },
     theme: async (fontSize: string) => { ready({ locale: 'en', directory: '/invented/project', session, theme: { tokens: { fontSize } } }); await settle(); },
     style: () => (globalThis.document.documentElement as unknown as FakeElement).style,
     text: () => root.text,
@@ -495,6 +504,7 @@ describe('the card at the top of the panel', () => {
     const panel = await openPanel(() => fail ? 500 : liveSnapshot());
     fail = true;
     await panel.visible();
+    await panel.advance(2_000);
     assert.ok(card(panel)!.text.startsWith(cardText('en').old), card(panel)!.text);
     assert.equal(card(panel)!.text, expected(liveSnapshot(), true));
   });
@@ -634,5 +644,44 @@ describe('the text size in the panel', () => {
     const panel = await openPanel();
     await panel.theme('21px');
     assert.equal(panel.style()['--mc-row'], '19.5px');
+  });
+});
+
+describe('old values in the panel', () => {
+  const old = cardText('en').old;
+  const notices = [old, 'Could not read diagnostics', 'Showing the last successful diagnostics snapshot.'];
+  const failing = async () => {
+    const state = { fail: false };
+    const panel = await openPanel((sessionId) => state.fail ? 500 : liveSnapshot({ sessionId }));
+    const shown = () => notices.filter((notice) => panel.text().includes(notice));
+    state.fail = true;
+    await panel.nextRead();
+    return { panel, state, shown };
+  };
+
+  test('says nothing after one failed read, and reads once more', async () => {
+    const { panel, state, shown } = await failing();
+    assert.deepEqual(shown(), []);
+    state.fail = false;
+    const before = panel.snapshots.length;
+    await panel.advance(2_000);
+    assert.equal(panel.snapshots.length, before + 1);
+    assert.deepEqual(shown(), []);
+  });
+
+  test('says it when the second read fails too, and reads no more often than before', async () => {
+    const { panel, shown } = await failing();
+    await panel.advance(2_000);
+    assert.ok(shown().includes(old), panel.text());
+    assert.ok(shown().includes('Could not read diagnostics'), panel.text());
+    const before = panel.snapshots.length;
+    for (let second = 0; second < 14; second += 1) await panel.second();
+    assert.equal(panel.snapshots.length, before);
+  });
+
+  test('shows the failure on the Diagnostics tab at once', async () => {
+    const { panel } = await failing();
+    await panel.tab('diagnostics');
+    assert.ok(panel.text().includes('Could not read diagnostics'), panel.text());
   });
 });

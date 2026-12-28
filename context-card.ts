@@ -40,11 +40,13 @@ const layOut = (parts: Array<[CardPartId, number | null]>, total: number | null,
   return all.map(([id, tokens]) => ({ id, tokens, share: scale === null || tokens === null ? null : tokens * scale }));
 };
 
-const isStale = (snapshot: Snapshot, requestFailed: boolean): boolean => requestFailed
+/** A value of the snapshot is from an earlier read, or the last read failed. */
+export const hasOldValues = (snapshot: Snapshot, requestFailed: boolean): boolean => requestFailed
   || [snapshot.sources.liveRpc, snapshot.sources.magicContextDatabase, snapshot.sources.openCodeDatabase]
     .some((source) => source.freshness === 'stale');
 
-export const contextCard = (snapshot: Snapshot | null, requestFailed: boolean): CardModel | null => {
+/** `confirmed` is false while one more read can still make a failed one good: see `read-check.ts`. */
+export const contextCard = (snapshot: Snapshot | null, requestFailed: boolean, confirmed = true): CardModel | null => {
   if (!snapshot) return null;
   const live = snapshot.liveSidebar;
   const saved = live ? null : snapshot.savedSidebar ?? null;
@@ -86,7 +88,7 @@ export const contextCard = (snapshot: Snapshot | null, requestFailed: boolean): 
   return {
     source: live ? 'live' : 'saved',
     savedAt: saved?.savedAt ?? null,
-    stale: isStale(snapshot, requestFailed),
+    stale: confirmed && hasOldValues(snapshot, requestFailed),
     noResponse,
     percent,
     tokens,

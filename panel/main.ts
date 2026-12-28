@@ -16,6 +16,8 @@ import {
   type StreamEvent,
 } from '../shared.js';
 import { ageSince, mergeSnapshot } from '../snapshot-merge.js';
+import { hasOldValues } from '../context-card.js';
+import { readCheck } from '../read-check.js';
 import {
   commandLines,
   commandNotice,
@@ -392,6 +394,9 @@ let snapshotInFlight = false;
 let eventInFlight = false;
 let requestFailed = false;
 let eventRequestFailed = false;
+// Old values are called old only when one more read, a short time later, does not make them current.
+const snapshotCheck = readCheck(15_000, () => { void refreshSnapshot(true); }, () => renderContent());
+const commandCheck = readCheck(15_000, () => { void refreshSnapshot(true); }, () => renderContent());
 let lastSnapshotRefreshAt = 0;
 let lastEventRefreshAt = 0;
 let pollTimer = 0;
@@ -462,8 +467,11 @@ const appendProviderStatus = (parent: HTMLElement, provider: ProviderStatus | un
     : summary));
 };
 
+/** Whether the failure of the last read is shown. The Diagnostics tab shows it at once. */
+const failureShown = (): boolean => snapshotCheck.overdue || (requestFailed && (activeTab === 'diagnostics' || snapshotCheck.due));
+
 const statusFor = (data: DiagnosticsResponse | null): PanelStatus => {
-  if (requestFailed) return { label: t('unavailable'), tone: 'error' };
+  if (failureShown()) return { label: t('unavailable'), tone: 'error' };
   if (!data) return { label: t('unavailable'), tone: 'neutral' };
   const states: SourceState[] = [
     data.sources.liveRpc.state,
@@ -610,8 +618,7 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
   const databaseState = data?.sources.magicContextDatabase.state ?? data?.sources.openCodeDatabase.state;
   const message = databaseState && databaseState !== 'ready' ? sourceMessage(databaseState) : null;
   if (message) usage.append(node('div', 'mc-panel-note', message));
-  if (data && [data.sources.liveRpc, data.sources.magicContextDatabase, data.sources.openCodeDatabase]
-    .some((source) => source.freshness === 'stale')) {
+  if (data && snapshotCheck.due && hasOldValues(data, snapshotCheck.overdue)) {
     usage.append(node('div', 'mc-muted', t('lastKnown')));
   }
 };
@@ -657,7 +664,8 @@ const displayCommands = (container: HTMLElement): void => {
   const text = commandText(locale);
   const section = appendSection(container, text.title);
   const state = commands.sessionId === activeSessionId ? commands : emptyCommandState(activeSessionId);
-  const notice = commandNotice(state, locale);
+  // One failed read says nothing yet.
+  const notice = commandNotice({ ...state, failed: commandCheck.due && (state.failed || commandCheck.overdue) }, locale);
   if (notice) section.append(node('div', 'mc-muted', notice));
   for (const line of commandLines(state, locale)) {
     const row = node('div', 'mc-row');
@@ -702,7 +710,7 @@ const cardSection = node('section', 'mc-card mc-context');
 
 const cardBlock = (): HTMLElement[] => {
   if (!activeSessionId) return [];
-  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed, locale));
+  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed || snapshotCheck.overdue, locale, snapshotCheck.due));
   return [cardSection];
 };
 
@@ -783,7 +791,7 @@ const renderContent = (): void => {
   // A reply button that had the focus gets it back when its block is built again.
   const focused = document.activeElement?.getAttribute?.('data-reply-toggle');
   const wanted = panelElements();
-  if (requestFailed) wanted.unshift(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
+  if (failureShown()) wanted.unshift(node('div', 'mc-panel-note mc-status-error', t('readFailure')));
   if (footer) {
     footer.textContent = `${t('dataSourceNote')} ${t('remoteNote')}`;
     wanted.push(footer);
@@ -828,6 +836,8 @@ const refreshSnapshot = async (force: boolean): Promise<void> => {
   if (snapshotInFlight || document.visibilityState !== 'visible') return;
   if (!force && Date.now() - lastSnapshotRefreshAt < 15_000) return;
   snapshotInFlight = true;
+  snapshotCheck.started();
+  commandCheck.started();
   updateHeader();
   if (contentRoot) contentRoot.setAttribute('aria-busy', 'true');
   const requestedSession: SessionRefreshStamp = { sessionId: activeSessionId, generation: sessionGeneration };
@@ -846,12 +856,23 @@ const refreshSnapshot = async (force: boolean): Promise<void> => {
       snapshot = mergeSnapshot(snapshot, decoded);
       lastSnapshotRefreshAt = Date.now();
       requestFailed = false;
+      if (snapshot && hasOldValues(snapshot, false)) snapshotCheck.failed();
+      else snapshotCheck.good();
     }
   } catch {
     requestFailed = isCurrentSessionRefresh(requestedSession, { sessionId: activeSessionId, generation: sessionGeneration });
+    if (requestFailed) {
+      // Also a failed read waits for the next interval, apart from the one retry.
+      lastSnapshotRefreshAt = Date.now();
+      snapshotCheck.failed();
+    }
   } finally {
     const nextCommands = await commandRead;
-    if (nextCommands.sessionId === activeSessionId) commands = nextCommands;
+    if (nextCommands.sessionId === activeSessionId) {
+      commands = nextCommands;
+      if (nextCommands.failed) commandCheck.failed();
+      else commandCheck.good();
+    }
     snapshotInFlight = false;
     renderContent();
     if (!isCurrentSessionRefresh(requestedSession, { sessionId: activeSessionId, generation: sessionGeneration })) {
@@ -957,6 +978,8 @@ const initialize = (): void => {
 const forgetSnapshot = (): void => {
   snapshot = null;
   requestFailed = false;
+  snapshotCheck.reset();
+  commandCheck.reset();
 };
 
 host.onReady((context) => {

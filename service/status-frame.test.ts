@@ -1,10 +1,11 @@
 // Runs status/main.ts itself on the fake DOM, with a host that a test answers.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { describe, test } from 'node:test';
+import { afterEach, describe, mock, test } from 'node:test';
 import { cardText } from '../card-copy.js';
 import { commandText, type Locale } from '../command-view.js';
 import { liveSnapshot } from './card-fixtures.js';
+import { fakeClock } from './fake-clock.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 import { replyText } from '../reply-view.js';
 import type { CommandOutcomes, CommandReplies, CommandReply } from '../shared.js';
@@ -21,6 +22,7 @@ registerHooks({
 });
 
 let frames = 0;
+afterEach(() => { mock.restoreAll(); });
 
 type Read = { path: string; query: Record<string, string>; answer: (status: number, body: unknown) => void };
 
@@ -29,6 +31,9 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   const root = Object.assign(new FakeElement('main'), { getBoundingClientRect: () => ({ height: 100 }) });
   Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible' });
   const window = new Map<string, () => void>();
+  const clock = fakeClock();
+  mock.method(Date, 'now', clock.now);
+  let commandsFail = false;
   const timers: Array<{ delay: number; tick: () => void }> = [];
   // Reads of the card wait until a test answers them; the command results always fail.
   const reads: Read[] = [];
@@ -38,7 +43,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   let heights = 0;
   let session: (next: { id: string } | null) => void = () => undefined;
   Object.assign(globalThis, {
-    window: { setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => window.set(type, listener) },
+    window: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: (tick: () => void, delay: number) => timers.push({ delay, tick }), clearInterval: () => undefined, addEventListener: (type: string, listener: () => void) => window.set(type, listener) },
     statusHost: {
       onReady: (listener: typeof ready) => { ready = listener; },
       onSession: (listener: typeof session) => { session = listener; },
@@ -48,7 +53,7 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
         ? new Promise((resolve) => { reads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
         : path === '/replies'
           ? new Promise((resolve) => { replyReads.push({ path, query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
-          : path === '/commands' && commands ? Promise.resolve({ status: 200, body: JSON.stringify({ ...commands, sessionId: query.sessionId }) })
+          : path === '/commands' && commands && !commandsFail ? Promise.resolve({ status: 200, body: JSON.stringify({ ...commands, sessionId: query.sessionId }) })
             : Promise.resolve({ status: 500, body: '{}' }),
       setHeight: async () => { heights += 1; },
       setStatusSummary: async () => undefined,
@@ -63,6 +68,9 @@ const openFrame = async (commands: CommandOutcomes | null = null) => {
   await settle();
   return {
     opens,
+    /** Time passes: the timers of one read run; the intervals do not. */
+    advance: async (ms: number) => { clock.advance(ms); await settle(); },
+    failCommands: (on: boolean) => { commandsFail = on; },
     /** The host sends the context again when its theme or text size changes. */
     theme: async (fontSize: string | undefined) => {
       ready({ locale: 'en', directory: '/invented/project', session: { id: 'ses_one' }, theme: { tokens: { fontSize } } });
@@ -176,6 +184,8 @@ describe('Magic Context card in Work Status', () => {
     assert.ok(!frame.text().includes(card.old));
     await frame.tick();
     await frame.answer(1, 500, { error: 'diagnostics-unavailable' });
+    await frame.advance(2_000);
+    await frame.answer(2, 500, { error: 'diagnostics-unavailable' });
     assert.ok(frame.text().includes('17.2%') && frame.text().includes(card.old), frame.text());
   });
 
@@ -365,5 +375,55 @@ describe('the text size in Work Status', () => {
     const frame = await openFrame();
     await frame.theme(undefined);
     assert.equal(frame.style()['--mc-row'], undefined);
+  });
+});
+
+describe('old values in Work Status', () => {
+  const old = cardText('en').old;
+  const good = () => liveSnapshot({ sessionId: 'ses_one' });
+  const shown = async () => {
+    const frame = await openFrame();
+    await frame.answer(0, 200, good());
+    await frame.advance(10_000);
+    await frame.tick();
+    await frame.answer(1, 500, {});
+    return frame;
+  };
+
+  test('says nothing after one failed read, and reads once more', async () => {
+    const frame = await shown();
+    assert.ok(!frame.text().includes(old), frame.text());
+    await frame.advance(2_000);
+    assert.equal(frame.reads.length, 3);
+    await frame.answer(2, 200, good());
+    await frame.advance(60_000);
+    assert.equal(frame.reads.length, 3);
+    assert.ok(!frame.text().includes(old), frame.text());
+  });
+
+  test('says it when the second read fails too', async () => {
+    const frame = await shown();
+    await frame.advance(2_000);
+    await frame.answer(2, 500, {});
+    assert.ok(frame.text().includes(old), frame.text());
+  });
+
+  test('says it when the second read does not answer', async () => {
+    const frame = await shown();
+    // The retry runs and hangs. 10 s of interval, 2 s of delay and 3 s for the answer are the limit.
+    await frame.advance(4_999);
+    assert.ok(!frame.text().includes(old), frame.text());
+    await frame.advance(1);
+    assert.ok(frame.text().includes(old), frame.text());
+  });
+
+  test('does not say that the command results are old after one failed read', async () => {
+    const frame = await openFrame(outcomes);
+    const stale = commandText('en').stale;
+    frame.failCommands(true);
+    await frame.poll();
+    assert.ok(!frame.text().includes(stale), frame.text());
+    await frame.advance(2_000);
+    assert.ok(frame.text().includes(stale), frame.text());
   });
 });
