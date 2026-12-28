@@ -86,7 +86,11 @@ export const createExtensionService = ({
   // One reader for the service, so that two windows share a read.
   const replies = createCommandReplies({
     storageDir: config.paths.magicContextStorageDir,
-    directoryOf: (sessionId) => config.state === 'invalid' ? null : sessionDirectory(config.paths.openCodeDatabase, sessionId),
+    directoryOf: (sessionId) => {
+      // With an invalid configuration, the paths are not known.
+      if (config.state === 'invalid') throw new Error('configuration-invalid');
+      return sessionDirectory(config.paths.openCodeDatabase, sessionId);
+    },
   });
   let activeRequests = 0;
 

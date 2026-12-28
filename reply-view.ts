@@ -7,7 +7,7 @@ import { parseCommandReplies, type CommandReplies, type CommandReply } from './s
 
 type ReplyCopy = {
   title: string; seen: string; cardShows: string; confirm: string; more: string; cut: string;
-  empty: string; noChannel: string; readFailed: string; unavailable: string;
+  empty: string; noChannel: string; readFailed: string; unchecked: string; unavailable: string;
 };
 
 const copy: Record<Locale, ReplyCopy> = {
@@ -16,84 +16,84 @@ const copy: Record<Locale, ReplyCopy> = {
     confirm: 'The rebuild did not start. Send /ctx-recomp again.', more: 'Continues in Open details', cut: 'The text is cut here.',
     empty: 'No command reply seen in this session yet.',
     noChannel: 'The reply text is not available: Magic Context has no channel here. It opens one only when OpenCode runs under Bun.',
-    readFailed: 'The reply text could not be read from Magic Context.', unavailable: 'The current values are not available.',
+    readFailed: 'The reply text could not be read from Magic Context.', unchecked: 'Command replies could not be checked here.', unavailable: 'The current values are not available.',
   },
   es: {
     title: 'Respuestas de comandos', seen: 'visto {time}', cardShows: 'La tarjeta muestra los valores actuales.',
     confirm: 'La reconstrucción no se inició. Envía /ctx-recomp otra vez.', more: 'Continúa en Abrir detalles', cut: 'El texto se corta aquí.',
     empty: 'Todavía no se ha visto ninguna respuesta de comando en esta sesión.',
     noChannel: 'El texto de la respuesta no está disponible: Magic Context no tiene canal aquí. Solo lo abre cuando OpenCode se ejecuta con Bun.',
-    readFailed: 'No se pudo leer el texto de la respuesta de Magic Context.', unavailable: 'Los valores actuales no están disponibles.',
+    readFailed: 'No se pudo leer el texto de la respuesta de Magic Context.', unchecked: 'No se pudo comprobar aquí si hay respuestas de comandos.', unavailable: 'Los valores actuales no están disponibles.',
   },
   fr: {
     title: 'Réponses des commandes', seen: 'vu {time}', cardShows: 'La carte montre les valeurs actuelles.',
     confirm: 'La reconstruction n’a pas démarré. Renvoyez /ctx-recomp.', more: 'La suite est dans Ouvrir les détails', cut: 'Le texte est coupé ici.',
     empty: 'Aucune réponse de commande vue dans cette session.',
     noChannel: 'Le texte de la réponse n’est pas disponible : Magic Context n’a pas de canal ici. Il n’en ouvre un que si OpenCode s’exécute avec Bun.',
-    readFailed: 'Impossible de lire le texte de la réponse de Magic Context.', unavailable: 'Les valeurs actuelles sont indisponibles.',
+    readFailed: 'Impossible de lire le texte de la réponse de Magic Context.', unchecked: 'Impossible de vérifier ici les réponses des commandes.', unavailable: 'Les valeurs actuelles sont indisponibles.',
   },
   de: {
     title: 'Befehlsantworten', seen: 'gesehen {time}', cardShows: 'Die Karte zeigt die aktuellen Werte.',
     confirm: 'Der Neuaufbau wurde nicht gestartet. Sende /ctx-recomp erneut.', more: 'Weiter unter Details öffnen', cut: 'Der Text ist hier abgeschnitten.',
     empty: 'In dieser Sitzung wurde noch keine Befehlsantwort gesehen.',
     noChannel: 'Der Antworttext ist nicht verfügbar: Magic Context hat hier keinen Kanal. Es öffnet ihn nur, wenn OpenCode unter Bun läuft.',
-    readFailed: 'Der Antworttext konnte nicht von Magic Context gelesen werden.', unavailable: 'Die aktuellen Werte sind nicht verfügbar.',
+    readFailed: 'Der Antworttext konnte nicht von Magic Context gelesen werden.', unchecked: 'Befehlsantworten konnten hier nicht geprüft werden.', unavailable: 'Die aktuellen Werte sind nicht verfügbar.',
   },
   ja: {
     title: 'コマンドの応答', seen: '{time} に確認', cardShows: '現在の値はカードに表示されています。',
     confirm: '再構築は開始されていません。/ctx-recomp をもう一度送信してください。', more: '続きは「詳細を開く」で表示', cut: '本文はここで切れています。',
     empty: 'このセッションのコマンド応答はまだ確認されていません。',
     noChannel: '応答の本文は利用できません。ここには Magic Context のチャネルがありません。OpenCode が Bun で動作している場合にのみ開かれます。',
-    readFailed: 'Magic Context から応答の本文を読み取れませんでした。', unavailable: '現在の値は利用できません。',
+    readFailed: 'Magic Context から応答の本文を読み取れませんでした。', unchecked: 'ここではコマンドの応答を確認できませんでした。', unavailable: '現在の値は利用できません。',
   },
   ko: {
     title: '명령 응답', seen: '{time} 확인', cardShows: '현재 값은 카드에 표시됩니다.',
     confirm: '재구성이 시작되지 않았습니다. /ctx-recomp를 다시 보내세요.', more: '나머지는 세부 정보 열기에서 확인', cut: '텍스트가 여기에서 잘렸습니다.',
     empty: '이 세션에서 확인된 명령 응답이 아직 없습니다.',
     noChannel: '응답 텍스트를 사용할 수 없습니다. 여기에는 Magic Context 채널이 없습니다. OpenCode가 Bun에서 실행될 때만 열립니다.',
-    readFailed: 'Magic Context에서 응답 텍스트를 읽지 못했습니다.', unavailable: '현재 값을 사용할 수 없습니다.',
+    readFailed: 'Magic Context에서 응답 텍스트를 읽지 못했습니다.', unchecked: '여기에서 명령 응답을 확인하지 못했습니다.', unavailable: '현재 값을 사용할 수 없습니다.',
   },
   pl: {
     title: 'Odpowiedzi poleceń', seen: 'zauważono {time}', cardShows: 'Karta pokazuje bieżące wartości.',
     confirm: 'Przebudowa nie ruszyła. Wyślij /ctx-recomp ponownie.', more: 'Dalszy ciąg w Otwórz szczegóły', cut: 'Tekst jest tu ucięty.',
     empty: 'W tej sesji nie widziano jeszcze odpowiedzi polecenia.',
     noChannel: 'Tekst odpowiedzi jest niedostępny: Magic Context nie ma tu kanału. Otwiera go tylko, gdy OpenCode działa pod Bun.',
-    readFailed: 'Nie udało się odczytać tekstu odpowiedzi z Magic Context.', unavailable: 'Bieżące wartości są niedostępne.',
+    readFailed: 'Nie udało się odczytać tekstu odpowiedzi z Magic Context.', unchecked: 'Nie udało się tu sprawdzić odpowiedzi poleceń.', unavailable: 'Bieżące wartości są niedostępne.',
   },
   'pt-BR': {
     title: 'Respostas dos comandos', seen: 'visto {time}', cardShows: 'O cartão mostra os valores atuais.',
     confirm: 'A reconstrução não começou. Envie /ctx-recomp novamente.', more: 'Continua em Abrir detalhes', cut: 'O texto é cortado aqui.',
     empty: 'Nenhuma resposta de comando vista nesta sessão ainda.',
     noChannel: 'O texto da resposta não está disponível: o Magic Context não tem canal aqui. Ele só o abre quando o OpenCode roda no Bun.',
-    readFailed: 'Não foi possível ler o texto da resposta do Magic Context.', unavailable: 'Os valores atuais não estão disponíveis.',
+    readFailed: 'Não foi possível ler o texto da resposta do Magic Context.', unchecked: 'Não foi possível verificar aqui as respostas dos comandos.', unavailable: 'Os valores atuais não estão disponíveis.',
   },
   tr: {
     title: 'Komut yanıtları', seen: '{time} görüldü', cardShows: 'Güncel değerler kartta gösteriliyor.',
     confirm: 'Yeniden oluşturma başlamadı. /ctx-recomp komutunu tekrar gönderin.', more: 'Devamı Ayrıntıları aç bölümünde', cut: 'Metin burada kesildi.',
     empty: 'Bu oturumda henüz bir komut yanıtı görülmedi.',
     noChannel: 'Yanıt metni kullanılamıyor: Magic Context’in burada kanalı yok. Kanalı yalnızca OpenCode Bun ile çalışırken açar.',
-    readFailed: 'Yanıt metni Magic Context’ten okunamadı.', unavailable: 'Güncel değerler kullanılamıyor.',
+    readFailed: 'Yanıt metni Magic Context’ten okunamadı.', unchecked: 'Komut yanıtları burada denetlenemedi.', unavailable: 'Güncel değerler kullanılamıyor.',
   },
   uk: {
     title: 'Відповіді команд', seen: 'помічено {time}', cardShows: 'Поточні значення показано на картці.',
     confirm: 'Перебудову не запущено. Надішліть /ctx-recomp ще раз.', more: 'Далі — у «Відкрити подробиці»', cut: 'Текст тут обрізано.',
     empty: 'У цьому сеансі ще не було відповідей на команди.',
     noChannel: 'Текст відповіді недоступний: Magic Context не має тут каналу. Він відкриває його, лише коли OpenCode працює під Bun.',
-    readFailed: 'Не вдалося прочитати текст відповіді з Magic Context.', unavailable: 'Поточні значення недоступні.',
+    readFailed: 'Не вдалося прочитати текст відповіді з Magic Context.', unchecked: 'Не вдалося перевірити тут відповіді на команди.', unavailable: 'Поточні значення недоступні.',
   },
   'zh-CN': {
     title: '命令回复', seen: '发现于 {time}', cardShows: '当前数值显示在卡片中。',
     confirm: '重建未开始。请再次发送 /ctx-recomp。', more: '其余内容见“打开详情”', cut: '文字在此处被截断。',
     empty: '此会话中尚未发现命令回复。',
     noChannel: '无法获取回复文字：此处没有 Magic Context 通道。仅当 OpenCode 在 Bun 下运行时才会开启。',
-    readFailed: '无法从 Magic Context 读取回复文字。', unavailable: '当前数值不可用。',
+    readFailed: '无法从 Magic Context 读取回复文字。', unchecked: '无法在此处检查命令回复。', unavailable: '当前数值不可用。',
   },
   'zh-TW': {
     title: '指令回覆', seen: '發現於 {time}', cardShows: '目前數值顯示在卡片中。',
     confirm: '重建尚未開始。請再次傳送 /ctx-recomp。', more: '其餘內容見「開啟詳細資料」', cut: '文字在此處被截斷。',
     empty: '此工作階段尚未發現指令回覆。',
     noChannel: '無法取得回覆文字：此處沒有 Magic Context 通道。僅當 OpenCode 在 Bun 下執行時才會開啟。',
-    readFailed: '無法從 Magic Context 讀取回覆文字。', unavailable: '目前無法取得數值。',
+    readFailed: '無法從 Magic Context 讀取回覆文字。', unchecked: '無法在此檢查指令回覆。', unavailable: '目前無法取得數值。',
   },
 };
 
@@ -104,12 +104,12 @@ type ReplyRequest = (sessionId: string) => Promise<{ status: number; body: strin
 /** Reads the replies of one session. A failed read removes no reply that was shown. */
 export const loadReplies = async (previous: CommandReplies | null, sessionId: string | null, request: ReplyRequest): Promise<CommandReplies | null> => {
   if (!sessionId) return null;
-  const lastGood = previous?.sessionId === sessionId ? previous : null;
+  const lastGood: CommandReplies = previous?.sessionId === sessionId ? previous : { schemaVersion: 1, sessionId, channel: 'error', replies: [] };
   try {
     const result = await request(sessionId);
     const next = result.status >= 200 && result.status < 300 ? parseCommandReplies(result.body) : null;
     if (!next || next.sessionId !== sessionId) return lastGood;
-    return next.channel !== 'ready' && !next.replies.length && lastGood ? { ...next, replies: lastGood.replies } : next;
+    return next.channel !== 'ready' && !next.replies.length ? { ...next, replies: lastGood.replies } : next;
   } catch {
     return lastGood;
   }
@@ -177,7 +177,8 @@ export const newestReply = (reply: CommandReply, locale: Locale): { element: HTM
 /** Every reply with its full text, for the panel. */
 export const replyList = (replies: CommandReplies, card: CardModel | null, locale: Locale): HTMLElement[] => {
   const text = replyText(locale);
-  const notice = replies.channel === 'none' ? text.noChannel : replies.channel === 'error' ? text.readFailed : replies.replies.length ? '' : text.empty;
+  const notice = replies.channel === 'none' ? text.noChannel : replies.channel === 'error' ? text.readFailed
+    : replies.channel === 'unchecked' ? text.unchecked : replies.replies.length ? '' : text.empty;
   return [
     ...(notice ? [node('mc-muted', notice)] : []),
     ...replies.replies.map((reply) => {

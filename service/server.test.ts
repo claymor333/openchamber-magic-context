@@ -116,6 +116,15 @@ describe('extension service route boundary', () => {
     assert.deepEqual(await (await get('?sessionId=ses_other')).json(), { schemaVersion: 1, sessionId: 'ses_other', channel: 'none', replies: [] });
   });
 
+  test('says that the replies could not be looked up with an invalid configuration', async () => {
+    const port = await freePort();
+    const server = createExtensionService({ port, token: 'service-secret-token', config: { paths: defaultDataPaths(os.tmpdir(), os.tmpdir()), state: 'invalid' } });
+    servers.push(server);
+    await listen(server, port);
+    const response = await fetch(`http://127.0.0.1:${port}/replies?sessionId=ses_one`, { headers: { Authorization: 'Bearer service-secret-token' } });
+    assert.deepEqual(await response.json(), { schemaVersion: 1, sessionId: 'ses_one', channel: 'unchecked', replies: [] });
+  });
+
   test('serves command outcomes only for one valid session with the service token', async () => {
     const port = await freePort();
     const token = 'service-secret-token';

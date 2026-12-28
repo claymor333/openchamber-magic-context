@@ -27,9 +27,12 @@ describe('reply view', () => {
     assert.deepEqual(await loadReplies(shown, 'ses_one', answer({}, 500)), shown);
     assert.deepEqual(await loadReplies(shown, 'ses_one', async () => { throw new Error('offline'); }), shown);
     assert.deepEqual(await loadReplies(shown, 'ses_one', answer(replies({ channel: 'none', replies: [] }))), replies({ channel: 'none' }));
-    assert.equal(await loadReplies(shown, 'ses_two', answer({}, 500)), null);
+    // A first read that fails has something to say: the view must not wait forever.
+    const failed = { schemaVersion: 1, sessionId: 'ses_two', channel: 'error', replies: [] };
+    assert.deepEqual(await loadReplies(shown, 'ses_two', answer({}, 500)), failed);
+    assert.deepEqual(await loadReplies(null, 'ses_two', async () => { throw new Error('offline'); }), failed);
     // An answer that names another session is not taken.
-    assert.equal(await loadReplies(null, 'ses_two', answer(replies())), null);
+    assert.deepEqual(await loadReplies(null, 'ses_two', answer(replies())), failed);
     assert.equal(await loadReplies(shown, null, answer(replies())), null);
   });
 

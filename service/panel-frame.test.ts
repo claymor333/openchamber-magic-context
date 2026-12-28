@@ -87,6 +87,19 @@ describe('command replies in the panel', () => {
     assert.ok(panel.text().includes(replyText('en').noChannel), panel.text());
   });
 
+  test('says that the first read failed, instead of waiting forever', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 500, {});
+    assert.ok(panel.text().includes(replyText('en').readFailed), panel.text());
+  });
+
+  test('says that Magic Context could not be checked', async () => {
+    const panel = await openPanel();
+    await panel.answer(0, 200, replies([], 'unchecked' as CommandReplies['channel']));
+    assert.ok(panel.text().includes(replyText('en').unchecked), panel.text());
+    assert.ok(!panel.text().includes(replyText('en').noChannel), panel.text());
+  });
+
   test('keeps a shown reply after a failed read', async () => {
     const panel = await openPanel();
     await panel.answer(0, 200, replies([reply('kept reply')]));

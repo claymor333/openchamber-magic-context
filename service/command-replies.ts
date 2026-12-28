@@ -168,21 +168,27 @@ const shown = (stored: readonly Stored[]): CommandReply[] => {
   return kept.slice(0, MAX_SHOWN).map(({ order, dialog: _dialog, queue: _queue, ...reply }) => ({ id: String(order), ...reply }));
 };
 
-/** The folder of a session, as OpenCode recorded it. */
+/**
+ * The folder of a session, as OpenCode recorded it, and null for a session that OpenCode does not know.
+ * Fails when that cannot be said, such as for a busy database.
+ */
 export const sessionDirectory = async (databasePath: string, sessionId: string): Promise<string | null> => {
   const sqlite = await loadSqlite();
-  if (!sqlite) return null;
+  if (!sqlite) throw new Error('sqlite-unavailable');
   let database: ReturnType<typeof openDatabase> | null = null;
   try {
     database = openDatabase(sqlite, databasePath);
+    let readable = false;
     for (const store of STORES) {
       const columns = tableColumns(database, store.sessions);
       if (!columns.has('id') || !columns.has('directory')) continue;
+      readable = true;
       const row = database.prepare(`SELECT directory FROM ${store.sessions} WHERE id = ?`).get(sessionId);
-      if (row) return typeof row.directory === 'string' && validateProjectDirectory(row.directory) ? row.directory : null;
+      if (!row) continue;
+      if (typeof row.directory !== 'string' || !validateProjectDirectory(row.directory)) throw new Error('session-folder-invalid');
+      return row.directory;
     }
-    return null;
-  } catch {
+    if (!readable) throw new Error('session-table-missing');
     return null;
   } finally {
     database?.close();
@@ -237,9 +243,21 @@ export const createCommandReplies = ({ storageDir, directoryOf, now = Date.now, 
   const result = (sessionId: string, state: Session): CommandReplies =>
     ({ schemaVersion: 1, sessionId, channel: state.channel, replies: shown(state.stored) });
 
+  const lookUp = async (sessionId: string): Promise<Endpoint[] | null> => {
+    try {
+      const directory = await directoryOf(sessionId);
+      return directory ? await discoverRpcProcesses({ storageDir, directory, limit: MAX_PROCESSES }) : [];
+    } catch {
+      return null;
+    }
+  };
+
   const refresh = async (sessionId: string, state: Session): Promise<CommandReplies> => {
-    const directory = await directoryOf(sessionId);
-    const processes = directory ? await discoverRpcProcesses({ storageDir, directory, limit: MAX_PROCESSES }) : [];
+    const processes = await lookUp(sessionId);
+    if (!processes) {
+      state.channel = 'unchecked';
+      return result(sessionId, state);
+    }
     const queues = await Promise.all(processes.map(async (endpoint) => ({ pid: endpoint.pid, entries: await readQueue(endpoint, sessionId, timeoutMs) })));
     for (const { pid, entries } of queues) {
       if (entries) keep(state, sessionId, pid, entries);

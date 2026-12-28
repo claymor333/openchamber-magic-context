@@ -2127,6 +2127,10 @@ var healthIdentityMatches = (record, body) => {
     return true;
   return typeof healthInstance === "string" && record.instance_id === healthInstance;
 };
+var refusedConnection = (error) => {
+  const { code, cause } = error ?? {};
+  return cause?.code === "ECONNREFUSED" || code === "ConnectionRefused";
+};
 var healthCheck = async (record, fetcher) => {
   try {
     const response = await fetcher(`http://127.0.0.1:${record.port}/health`, {
@@ -2138,8 +2142,8 @@ var healthCheck = async (record, fetcher) => {
       return "unavailable";
     const body = await fetchBoundedJson(response, 4 * 1024);
     return healthIdentityMatches(record, body) ? "ready" : "mismatch";
-  } catch {
-    return "unavailable";
+  } catch (error) {
+    return refusedConnection(error) ? "refused" : "unavailable";
   }
 };
 var projectPortRecords = async (storageDir, directory) => {
@@ -2178,19 +2182,33 @@ var projectPortRecords = async (storageDir, directory) => {
         continue;
       }
       records.push(parsed);
-    } catch {}
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        sawUnsupportedRecord = true;
+    }
   }
   records.sort((left, right) => right.started_at - left.started_at);
   return { records, folders: readableDirs, unsupported: sawUnsupportedRecord };
 };
 var discoverRpcProcesses = async ({ storageDir, directory, limit, fetcher = fetch }) => {
+  const listed = await projectPortRecords(storageDir, directory);
+  if (!listed)
+    throw new Error("rpc-discovery-unreadable");
   const found = [];
-  for (const record of (await projectPortRecords(storageDir, directory))?.records ?? []) {
+  let unclear = listed.unsupported;
+  for (const record of listed.records) {
     if (found.length >= limit)
       break;
-    if (!found.some((other) => other.pid === record.pid) && await healthCheck(record, fetcher) === "ready")
+    if (found.some((other) => other.pid === record.pid))
+      continue;
+    const health = await healthCheck(record, fetcher);
+    if (health === "ready")
       found.push(record);
+    else if (health !== "refused")
+      unclear = true;
   }
+  if (!found.length && unclear)
+    throw new Error("rpc-discovery-unclear");
   return found;
 };
 var discoverRpcEndpoint = async ({
@@ -4045,7 +4063,7 @@ var commandReplySchema = object({
 var commandRepliesSchema = object({
   schemaVersion: literal(1),
   sessionId: string2(),
-  channel: _enum(["ready", "none", "error"]),
+  channel: _enum(["ready", "none", "error", "unchecked"]),
   replies: array(commandReplySchema)
 });
 
@@ -10010,20 +10028,25 @@ var shown2 = (stored) => {
 var sessionDirectory = async (databasePath, sessionId) => {
   const sqlite = await loadSqlite();
   if (!sqlite)
-    return null;
+    throw new Error("sqlite-unavailable");
   let database = null;
   try {
     database = openDatabase(sqlite, databasePath);
+    let readable = false;
     for (const store of STORES) {
       const columns = tableColumns(database, store.sessions);
       if (!columns.has("id") || !columns.has("directory"))
         continue;
+      readable = true;
       const row = database.prepare(`SELECT directory FROM ${store.sessions} WHERE id = ?`).get(sessionId);
-      if (row)
-        return typeof row.directory === "string" && validateProjectDirectory(row.directory) ? row.directory : null;
+      if (!row)
+        continue;
+      if (typeof row.directory !== "string" || !validateProjectDirectory(row.directory))
+        throw new Error("session-folder-invalid");
+      return row.directory;
     }
-    return null;
-  } catch {
+    if (!readable)
+      throw new Error("session-table-missing");
     return null;
   } finally {
     database?.close();
@@ -10077,9 +10100,20 @@ ${parsed.message}`).digest("hex").slice(0, 16)}`;
     }
   };
   const result = (sessionId, state) => ({ schemaVersion: 1, sessionId, channel: state.channel, replies: shown2(state.stored) });
+  const lookUp = async (sessionId) => {
+    try {
+      const directory = await directoryOf(sessionId);
+      return directory ? await discoverRpcProcesses({ storageDir, directory, limit: MAX_PROCESSES }) : [];
+    } catch {
+      return null;
+    }
+  };
   const refresh = async (sessionId, state) => {
-    const directory = await directoryOf(sessionId);
-    const processes = directory ? await discoverRpcProcesses({ storageDir, directory, limit: MAX_PROCESSES }) : [];
+    const processes = await lookUp(sessionId);
+    if (!processes) {
+      state.channel = "unchecked";
+      return result(sessionId, state);
+    }
     const queues = await Promise.all(processes.map(async (endpoint) => ({ pid: endpoint.pid, entries: await readQueue(endpoint, sessionId, timeoutMs) })));
     for (const { pid, entries } of queues) {
       if (entries)
@@ -11414,7 +11448,11 @@ var createExtensionService = ({
   const edits = createEditing(config, editing);
   const replies = createCommandReplies({
     storageDir: config.paths.magicContextStorageDir,
-    directoryOf: (sessionId) => config.state === "invalid" ? null : sessionDirectory(config.paths.openCodeDatabase, sessionId)
+    directoryOf: (sessionId) => {
+      if (config.state === "invalid")
+        throw new Error("configuration-invalid");
+      return sessionDirectory(config.paths.openCodeDatabase, sessionId);
+    }
   });
   let activeRequests = 0;
   return http.createServer((request, response) => {

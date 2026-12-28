@@ -1,7 +1,11 @@
 // The service read of the /ctx-* replies, against a stand-in Magic Context. All data is invented.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, test } from 'node:test';
-import { createCommandReplies, MAX_REPLY_CHARS, READ_INTERVAL_MS } from './command-replies.js';
+import { createCommandReplies, MAX_REPLY_CHARS, READ_INTERVAL_MS, sessionDirectory } from './command-replies.js';
+import { projectHash } from './magic-context-rpc.js';
 import { action, dialog, fakeMagicContext, temporaryStorage, toast, type FakeMagicContext } from './reply-fixtures.js';
 
 const DIRECTORY = '/invented/project';
@@ -31,7 +35,7 @@ const setup = async ({ servers = 1, timeoutMs = 400 }: { servers?: number; timeo
     time += READ_INTERVAL_MS;
     return replies.read(sessionId);
   };
-  return { instances, add, replies, read, advance: (ms: number) => { time += ms; } };
+  return { instances, add, replies, read, storageDir: storage.storageDir, advance: (ms: number) => { time += ms; } };
 };
 
 const texts = (result: { replies: Array<{ text: string }> }) => result.replies.map((reply) => reply.text);
@@ -240,6 +244,63 @@ describe('command reply read', () => {
     await ended.instances[0]!.end();
     assert.equal((await ended.read()).channel, 'none');
     assert.equal((await ended.read('ses_unknown')).channel, 'none');
+  });
+
+  test('reports a lookup that fails, not a missing channel, and keeps the replies', async () => {
+    const storage = await temporaryStorage();
+    cleanups.push(storage.remove);
+    const server = await fakeMagicContext(storage.storageDir, DIRECTORY);
+    cleanups.push(() => server.end());
+    server.state.queue = [dialog(1, 'Flush', 'kept')];
+    let time = 0;
+    let lookup: () => string = () => DIRECTORY;
+    const replies = createCommandReplies({ storageDir: storage.storageDir, directoryOf: () => lookup(), now: () => time });
+    const read = () => { time += READ_INTERVAL_MS; return replies.read('ses_one'); };
+    assert.equal((await read()).channel, 'ready');
+    // The session record cannot be read, as with a busy OpenCode database.
+    lookup = () => { throw new Error('database is locked'); };
+    const lost = await read();
+    assert.equal(lost.channel, 'unchecked');
+    assert.deepEqual(texts(lost), ['kept']);
+  });
+
+  test('reports a lookup that fails for a discovery folder that cannot be read, a port file that names no server, and a server without an answer', async () => {
+    const unreadable = await setup();
+    const folder = path.dirname(unreadable.instances[0]!.file);
+    await fs.chmod(folder, 0);
+    cleanups.push(() => fs.chmod(folder, 0o700));
+    assert.equal((await unreadable.read()).channel, 'unchecked');
+
+    const garbled = await setup({ servers: 0 });
+    const rpc = path.join(garbled.storageDir, 'rpc', projectHash(DIRECTORY));
+    await fs.mkdir(rpc, { recursive: true });
+    await fs.writeFile(path.join(rpc, 'port-1-0000.json'), 'not a port file');
+    assert.equal((await garbled.read()).channel, 'unchecked');
+
+    const stuck = await setup();
+    stuck.instances[0]!.state.mute = true;
+    assert.equal((await stuck.read()).channel, 'unchecked');
+  });
+
+  test('takes a session folder from OpenCode, and fails for a database that cannot be read', async () => {
+    const storage = await temporaryStorage();
+    cleanups.push(storage.remove);
+    await fs.mkdir(storage.root, { recursive: true });
+    const file = path.join(storage.root, 'opencode.db');
+    const writer = new DatabaseSync(file);
+    cleanups.push(async () => writer.close());
+    writer.exec("CREATE TABLE session_v2 (id TEXT, directory TEXT); INSERT INTO session_v2 VALUES ('ses_one', '/invented/project'), ('ses_bad', 'not/absolute')");
+    assert.equal(await sessionDirectory(file, 'ses_one'), DIRECTORY);
+    assert.equal(await sessionDirectory(file, 'ses_unknown'), null);
+    await assert.rejects(sessionDirectory(file, 'ses_bad'));
+    await assert.rejects(sessionDirectory(path.join(storage.root, 'missing.db'), 'ses_one'));
+    const other = new DatabaseSync(path.join(storage.root, 'other.db'));
+    other.exec('CREATE TABLE unrelated (id TEXT)');
+    other.close();
+    await assert.rejects(sessionDirectory(path.join(storage.root, 'other.db'), 'ses_one'));
+    writer.exec('BEGIN EXCLUSIVE');
+    await assert.rejects(sessionDirectory(file, 'ses_one'));
+    writer.exec('ROLLBACK');
   });
 
   test('reads every running process once, and shows no reply twice', async () => {

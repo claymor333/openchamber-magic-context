@@ -149,7 +149,13 @@ const healthIdentityMatches = (record: PortRecord, body: unknown): boolean => {
   return typeof healthInstance === 'string' && record.instance_id === healthInstance;
 };
 
-const healthCheck = async (record: PortRecord, fetcher: Fetcher): Promise<'ready' | 'mismatch' | 'unavailable'> => {
+/** Nothing listens on the port: the server process of the port file has ended. */
+const refusedConnection = (error: unknown): boolean => {
+  const { code, cause } = (error ?? {}) as { code?: unknown; cause?: { code?: unknown } };
+  return cause?.code === 'ECONNREFUSED' || code === 'ConnectionRefused';
+};
+
+const healthCheck = async (record: PortRecord, fetcher: Fetcher): Promise<'ready' | 'mismatch' | 'refused' | 'unavailable'> => {
   try {
     const response = await fetcher(`http://127.0.0.1:${record.port}/health`, {
       method: 'GET',
@@ -159,8 +165,8 @@ const healthCheck = async (record: PortRecord, fetcher: Fetcher): Promise<'ready
     if (!response.ok) return 'unavailable';
     const body = await fetchBoundedJson(response, 4 * 1024);
     return healthIdentityMatches(record, body) ? 'ready' : 'mismatch';
-  } catch {
-    return 'unavailable';
+  } catch (error) {
+    return refusedConnection(error) ? 'refused' : 'unavailable';
   }
 };
 
@@ -202,23 +208,35 @@ const projectPortRecords = async (storageDir: string, directory: string): Promis
         continue;
       }
       records.push(parsed);
-    } catch {
+    } catch (error) {
       // A port file can disappear during process shutdown. It is not a live endpoint.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') sawUnsupportedRecord = true;
     }
   }
   records.sort((left, right) => right.started_at - left.started_at);
   return { records, folders: readableDirs, unsupported: sawUnsupportedRecord };
 };
 
-/** Every running server process of a project, one instance for each, newest first and at most `limit`. */
+/**
+ * Every running server process of a project, one instance for each, newest first and at most `limit`. An
+ * empty list says that none runs. Fails when that cannot be said: a folder or a port file cannot be read,
+ * or a server of a port file gives no clear answer.
+ */
 export const discoverRpcProcesses = async ({ storageDir, directory, limit, fetcher = fetch }: {
   storageDir: string; directory: string; limit: number; fetcher?: Fetcher;
 }): Promise<PortRecord[]> => {
+  const listed = await projectPortRecords(storageDir, directory);
+  if (!listed) throw new Error('rpc-discovery-unreadable');
   const found: PortRecord[] = [];
-  for (const record of (await projectPortRecords(storageDir, directory))?.records ?? []) {
+  let unclear = listed.unsupported;
+  for (const record of listed.records) {
     if (found.length >= limit) break;
-    if (!found.some((other) => other.pid === record.pid) && await healthCheck(record, fetcher) === 'ready') found.push(record);
+    if (found.some((other) => other.pid === record.pid)) continue;
+    const health = await healthCheck(record, fetcher);
+    if (health === 'ready') found.push(record);
+    else if (health !== 'refused') unclear = true;
   }
+  if (!found.length && unclear) throw new Error('rpc-discovery-unclear');
   return found;
 };
 

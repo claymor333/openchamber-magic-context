@@ -77,7 +77,7 @@ This is the one exception to the rule that data refreshes only while the panel n
 
 ## Service routes
 
-`GET /replies?sessionId=ses_…` returns the channel state (`ready`, `none`, or `error`) and the replies. It requires the service token and accepts no other parameter: a page cannot give a folder, an address, a method, or a message.
+`GET /replies?sessionId=ses_…` returns the channel state and the replies. The state is `ready`; `none` when no channel is there, which is the case for a session that OpenCode does not know, for no port file, and for port files whose server refuses the connection; `error` when a channel is there and the read of it failed; or `unchecked` when that cannot be found out, such as for a busy OpenCode database, an invalid extension configuration, a discovery folder or port file that cannot be read, or a server without a clear answer. Each of the last three has its own text in the panel. A page whose first request fails says that the text could not be read. It requires the service token and accepts no other parameter: a page cannot give a folder, an address, a method, or a message.
 
 `GET /commands?sessionId=ses_…` returns a validated object. It requires the service token and accepts no other parameter. `null` means the data is unavailable, because the table, the columns, or the project identity is missing. `latest: null` means that no run has happened.
 

@@ -48,16 +48,18 @@ export type FakeMagicContext = Awaited<ReturnType<typeof fakeMagicContext>>;
 
 /**
  * One server process. `queue` is its reply queue: every instance of a real process has the same one.
- * `stall` answers no hello, and `refuse` rejects the token.
+ * `mute` answers no health check, `stall` answers no hello, and `refuse` rejects the token.
  */
 export const fakeMagicContext = async (storageDir: string, directory: string, options: { pid?: number; instanceId?: string } = {}) => {
   const token = randomBytes(32).toString('hex');
   const pid = options.pid ?? 4_242;
   const instanceId = options.instanceId ?? randomBytes(8).toString('hex');
-  const state = { queue: [] as Entry[], stall: false, refuse: false, ackInstance: instanceId, connections: 0, messages: [] as Array<Record<string, unknown>> };
+  const state = { queue: [] as Entry[], mute: false, stall: false, refuse: false, ackInstance: instanceId, connections: 0, messages: [] as Array<Record<string, unknown>> };
   const sockets = new Set<Duplex>();
   const server = http.createServer((request, response) => {
     if (request.url !== '/health') { response.writeHead(404).end(); return; }
+    // As a server process that is stuck: the request stays without an answer.
+    if (state.mute) return;
     response.end(JSON.stringify({ ok: true, pid, instance_id: instanceId }));
   });
   server.on('upgrade', (request, socket) => {

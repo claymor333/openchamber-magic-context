@@ -254,8 +254,11 @@ export const preserveLastGoodEvents = (previous: EventPageDto | undefined, next:
 // The replies of the /ctx-* commands of one session, as Magic Context queued them for a terminal.
 export const REPLY_COMMANDS = ['status', 'flush', 'embed', 'wrapup', 'recomp', 'dream'] as const;
 export type ReplyCommand = (typeof REPLY_COMMANDS)[number];
-/** `none`: no running Magic Context has a channel here. `error`: it has one, and the read failed. */
-export type ReplyChannel = 'ready' | 'none' | 'error';
+/**
+ * `none`: no running Magic Context has a channel here. `error`: it has one, and the read failed.
+ * `unchecked`: it could not be found out whether it has one.
+ */
+export type ReplyChannel = 'ready' | 'none' | 'error' | 'unchecked';
 
 export const commandReplySchema = z.object({
   id: z.string(),
@@ -272,7 +275,7 @@ export type CommandReply = z.infer<typeof commandReplySchema>;
 export const commandRepliesSchema = z.object({
   schemaVersion: z.literal(1),
   sessionId: z.string(),
-  channel: z.enum(['ready', 'none', 'error']),
+  channel: z.enum(['ready', 'none', 'error', 'unchecked']),
   /** Newest first. */
   replies: z.array(commandReplySchema),
 });
