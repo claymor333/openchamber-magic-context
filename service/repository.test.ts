@@ -209,6 +209,27 @@ describe('Git reads that fail', () => {
     assert.deepEqual([result.project, result.branch, result.changes, result.ahead], ['invented', 'main', null, null]);
   });
 
+  // The status gives the counts of a branch with an upstream, so a later command cannot take them back.
+  test('keep commits ahead and behind of a branch with an upstream when the changed lines are too slow', async () => {
+    const { folder } = await clone();
+    await commit(folder, 'mine.txt', 1);
+    await file(folder, 'first.txt', 5);
+    const command = await script('case " $* " in *" diff-files "*) sleep 30;; esac\nexec git "$@"');
+    const result = await readRepository(folder, { command, commandTimeoutMs: 1_000 });
+    assert.deepEqual([result.failed, result.timedOut], [true, true]);
+    assert.deepEqual([result.ahead, result.behind, result.changes], [1, 0, { files: 1, additions: null, deletions: null }]);
+  });
+
+  test('keep the count of commits without an upstream when only the changed lines are too slow', async () => {
+    const { folder } = await clone();
+    git(folder, 'checkout', '-q', '-b', 'feature');
+    await commit(folder, 'mine.txt', 1);
+    await file(folder, 'first.txt', 5);
+    const command = await script('case " $* " in *" diff-files "*) sleep 30;; esac\nexec git "$@"');
+    const result = await readRepository(folder, { command, commandTimeoutMs: 1_000 });
+    assert.deepEqual([result.failed, result.ahead, result.behind], [true, 1, 0]);
+  });
+
   // The count of commits ahead comes after the status; a failed read keeps the earlier count in the card.
   for (const [step, name] of [['rev-list', 'the count'], ['rev-parse --verify', 'the search for the base']] as const) {
     test(`fail when ${name} of the commits ahead runs out of time`, async () => {

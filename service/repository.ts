@@ -372,12 +372,16 @@ export const readRepository = async (folder: string, { command, commandTimeoutMs
       result.ahead = count('ahead');
       result.behind = count('behind');
     } else if (result.branch) {
+      // Only the commands of this count decide whether it ran out of time.
+      const earlier = timedOut;
+      timedOut = false;
       result.ahead = await unpublished(git, result.branch, gone);
+      // A count of commits that ran out of time is not a count: the earlier one stays in the card.
+      if (timedOut) result.ahead = null;
       result.behind = result.ahead === null ? null : 0;
+      timedOut ||= earlier;
     }
   }
-  // A count of commits that ran out of time is not a count: the earlier one stays in the card.
-  if (timedOut) result.ahead = result.behind = null;
   result.failed = timedOut || !counted || counted.failed || head.failed && !detached;
   result.timedOut = timedOut;
   return result;

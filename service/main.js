@@ -10651,12 +10651,15 @@ var readRepository = async (folder, { command, commandTimeoutMs = COMMAND_TIMEOU
       result.ahead = count("ahead");
       result.behind = count("behind");
     } else if (result.branch) {
+      const earlier = timedOut;
+      timedOut = false;
       result.ahead = await unpublished(git, result.branch, gone);
+      if (timedOut)
+        result.ahead = null;
       result.behind = result.ahead === null ? null : 0;
+      timedOut ||= earlier;
     }
   }
-  if (timedOut)
-    result.ahead = result.behind = null;
   result.failed = timedOut || !counted || counted.failed || head.failed && !detached;
   result.timedOut = timedOut;
   return result;
