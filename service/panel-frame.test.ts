@@ -550,3 +550,33 @@ describe('the card at the top of the panel', () => {
     }
   });
 });
+
+describe('the rows under the card', () => {
+  const labels = (panel: Awaited<ReturnType<typeof openPanel>>, className: string) =>
+    panel.root.findAll((element) => element.className === className).map((element) => element.textContent);
+  const rows = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.root.findAll((element) => element.className === 'mc-row-label').map((element) => element.textContent);
+  const doubled = ['Compartments', 'Historian', 'Stored memories', 'Queued operations', 'Session notes', 'Threshold'];
+  // A card shows a token count in fewer digits than its row, and shows no limit, no idle Dreamer, and no memory blocks.
+  const kept = ['Context', 'Last input tokens', 'Cache read', 'Cache write', 'System', 'Conversation', 'Memories', 'Tool calls', 'Tool definitions', 'Dreamer', 'Updated', 'Cache TTL'];
+
+  test('leaves out the rows that the card shows with the same value, and keeps the others', async () => {
+    const panel = await openPanel();
+    for (const label of doubled) assert.ok(!rows(panel).includes(label), label);
+    for (const label of kept) assert.ok(rows(panel).includes(label), label);
+    assert.ok(!labels(panel, 'mc-section-title').includes('Historian'));
+    assert.ok(!labels(panel, 'mc-section-title').includes('Status'));
+    const card = panel.root.find((element) => element.className.split(' ').includes('mc-context'))!.text;
+    for (const value of ['38 sections', '0 queued', '12 memories', '4 notes', 'Historian idle', 'Compacts at 65%']) assert.ok(card.includes(value), value);
+  });
+
+  test('keeps the threshold row when compaction is off, because the card then shows no threshold', async () => {
+    const panel = await openPanel((sessionId) => liveSnapshot({ sessionId, cache: { compactionEnabled: false } }));
+    assert.ok(panel.text().includes(cardText('en').compactionOff), panel.text());
+    assert.ok(rows(panel).includes('Threshold'), panel.text());
+  });
+
+  test('keeps those rows without a session, where there is no card', async () => {
+    const panel = await openPanel(undefined, null);
+    for (const label of doubled) assert.ok(rows(panel).includes(label), label);
+  });
+});

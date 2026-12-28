@@ -551,21 +551,27 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
     usage.append(node('div', 'mc-panel-note', t('liveBreakdownUnavailable')));
   }
 
-  const historian = appendSection(container, t('historian'));
-  appendRow(historian, t('compartments'), numberText(live?.counts.compartments ?? metadata?.counts?.compartments));
-  const historianRunning = live ? live.activity.historianRunning : saved?.compartmentInProgress ?? null;
-  appendRow(historian, t('historian'), historianRunning === null
-    ? t('unavailable')
-    : `${historianRunning ? t('running') : t('idle')}${savedMark}`);
+  // The card shows these rows with the same values, so they are drawn only where there is no card.
+  const carded = activeSessionId !== null;
+  if (!carded) {
+    const historian = appendSection(container, t('historian'));
+    appendRow(historian, t('compartments'), numberText(live?.counts.compartments ?? metadata?.counts?.compartments));
+    const historianRunning = live ? live.activity.historianRunning : saved?.compartmentInProgress ?? null;
+    appendRow(historian, t('historian'), historianRunning === null
+      ? t('unavailable')
+      : `${historianRunning ? t('running') : t('idle')}${savedMark}`);
+  }
 
   const memory = appendSection(container, t('memorySection'));
   appendProviderStatus(memory, data?.sources.magicContextDatabase);
-  appendRow(memory, t('storedMemories'), numberText(live?.counts.memories ?? metadata?.counts?.memories));
+  if (!carded) appendRow(memory, t('storedMemories'), numberText(live?.counts.memories ?? metadata?.counts?.memories));
   appendRow(memory, t('memories'), numberText(live?.counts.memoryBlocks));
 
-  const status = appendSection(container, t('statusSection'));
-  appendRow(status, t('queuedOperations'), numberText(live?.counts.pendingOperations ?? metadata?.counts?.pendingOps));
-  appendRow(status, t('sessionNotes'), numberText(live?.counts.sessionNotes ?? metadata?.counts?.sessionNotes));
+  if (!carded) {
+    const status = appendSection(container, t('statusSection'));
+    appendRow(status, t('queuedOperations'), numberText(live?.counts.pendingOperations ?? metadata?.counts?.pendingOps));
+    appendRow(status, t('sessionNotes'), numberText(live?.counts.sessionNotes ?? metadata?.counts?.sessionNotes));
+  }
 
   const dreamer = appendSection(container, t('dreamer'));
   appendRow(dreamer, t('dreamer'), live?.activity.dreamerRunning === null || !live
@@ -578,9 +584,12 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
 
   const stats = appendSection(container, t('stats'));
   appendRow(stats, t('lastInputTokens'), numberText(inputTokens));
-  appendRow(stats, t('threshold'), live?.cache.thresholdPercent === null || !live
-    ? t('unavailable')
-    : `${numberText(live.cache.thresholdPercent)}%`);
+  // With compaction off the card shows no threshold.
+  if (!carded || live?.cache.compactionEnabled === false) {
+    appendRow(stats, t('threshold'), live?.cache.thresholdPercent === null || !live
+      ? t('unavailable')
+      : `${numberText(live.cache.thresholdPercent)}%`);
+  }
   const liveTtl = live?.cache.ttlMs;
   appendRow(stats, t('cacheTtl'), liveTtl !== null && liveTtl !== undefined
     ? ttlText(liveTtl)
