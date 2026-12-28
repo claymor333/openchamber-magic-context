@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFil
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, test } from 'node:test';
-import { createRepositoryReads, readRepository, REPOSITORY_INTERVAL_MS } from './repository.js';
+import { createRepositoryReads, findGit, readRepository, REPOSITORY_INTERVAL_MS } from './repository.js';
 
 const folders: string[] = [];
 afterEach(async () => { for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true }); });
@@ -312,6 +312,69 @@ describe('a repository that tries to start a program', () => {
     await writeFile(path.join(folder, '.git', 'config'), `${await readFile(path.join(folder, '.git', 'config'), 'utf8')}[filter "a=b"]\n\tclean = false\n`);
     const result = await readRepository(folder);
     assert.deepEqual([result.branch, result.changes, result.failed], ['main', null, true]);
+  });
+});
+
+describe('the Git program', () => {
+  const marking = async (file: string, marks: string, name: string): Promise<void> => {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, `#!/bin/sh\ntouch ${marks}/${name}\n`);
+    await chmod(file, 0o755);
+  };
+
+  test('is never one that the repository holds, also with relative and empty entries in PATH', async () => {
+    const real = { PATH: process.env.PATH, HOME: process.env.HOME };
+    try {
+      const marks = await temporary();
+      const folder = await repository();
+      await marking(path.join(folder, 'git'), marks, 'in-root');
+      await marking(path.join(folder, 'bin', 'git'), marks, 'in-bin');
+      // A filter of the user that is found by name.
+      await marking(path.join(folder, 'my-filter'), marks, 'filter');
+      const home = await temporary();
+      await writeFile(path.join(home, '.gitconfig'), '[filter "mine"]\n\tclean = my-filter\n');
+      await writeFile(path.join(folder, '.gitattributes'), '*.txt filter=mine\n');
+      await utimes(path.join(folder, 'first.txt'), 1, 1);
+      process.env.HOME = home;
+      process.env.PATH = ['', '.', 'bin', real.PATH].join(path.delimiter);
+      const result = await readRepository(folder);
+      assert.deepEqual(await readdir(marks), []);
+      assert.deepEqual([result.branch, result.failed], ['main', false]);
+    } finally {
+      Object.assign(process.env, real);
+    }
+  });
+
+  test('is found when it is installed after the service started', async () => {
+    const real = process.env.PATH;
+    try {
+      const folder = await repository();
+      const installed = await temporary();
+      const git = await findGit(real!);
+      process.env.PATH = installed;
+      assert.deepEqual(await readRepository(folder), { repository: false, failed: true, timedOut: false, ...nothing });
+      await symlink(git!, path.join(installed, 'git'));
+      assert.equal((await readRepository(folder)).branch, 'main');
+    } finally {
+      process.env.PATH = real;
+    }
+  });
+
+  test('is a real program file on Windows, not a script file', async () => {
+    const scripts = await temporary();
+    const programs = await temporary();
+    for (const name of ['git.cmd', 'git.bat', 'git']) await writeFile(path.join(scripts, name), '');
+    await writeFile(path.join(programs, 'git.exe'), '');
+    assert.equal(await findGit(scripts, 'win32'), null);
+    assert.equal(await findGit(`.;;"${programs}";${scripts}`, 'win32'), path.join(programs, 'git.exe'));
+  });
+
+  test('has to be a file that can run', async () => {
+    const folder = await temporary();
+    await mkdir(path.join(folder, 'a', 'git'), { recursive: true });
+    await mkdir(path.join(folder, 'b'));
+    await writeFile(path.join(folder, 'b', 'git'), '');
+    assert.equal(await findGit([path.join(folder, 'a'), path.join(folder, 'b')].join(path.delimiter)), null);
   });
 });
 

@@ -2,7 +2,7 @@
 // argument arrays and no shell, and with everything off that a repository could use to start a program of its own.
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { open, realpath, stat } from 'node:fs/promises';
+import { access, open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Repository, RepositoryChanges, RepositoryOperation } from '../shared.js';
 
@@ -28,9 +28,31 @@ export type RepositoryRead = Omit<Repository, 'schemaVersion' | 'sessionId'> & {
 
 const INHERITED = ['PATH', 'HOME', 'USER', 'LOGNAME', 'XDG_CONFIG_HOME', 'TMPDIR', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'PATHEXT', 'WINDIR'];
 
+/**
+ * The entries of PATH that name one folder for every program. An empty or a relative entry would be looked up
+ * from the folder of the repository, so a program in the repository could stand in for one of the user.
+ */
+const searchFolders = (value: string, platform: NodeJS.Platform): string[] => value
+  .split(platform === 'win32' ? ';' : ':')
+  .map((entry) => platform === 'win32' ? entry.replace(/^"(.*)"$/, '$1') : entry)
+  .filter((entry) => path.isAbsolute(entry));
+
+/** Git by its full path, looked up for each read. On Windows only a program file, not a script file. */
+export const findGit = async (value = process.env.PATH ?? '', platform: NodeJS.Platform = process.platform): Promise<string | null> => {
+  for (const folder of searchFolders(value, platform)) {
+    const candidate = path.join(folder, platform === 'win32' ? 'git.exe' : 'git');
+    const runnable = await stat(candidate).then((info) => info.isFile(), () => false)
+      && await access(candidate, constants.X_OK).then(() => true, () => false);
+    if (runnable) return candidate;
+  }
+  return null;
+};
+
 // No prompt, no pager, no write of the index, and no fetch of an object that a partial clone lacks.
 const environment = (): NodeJS.ProcessEnv => ({
   ...Object.fromEntries(INHERITED.flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+  // Git finds the programs of the filters of the user in it.
+  PATH: searchFolders(process.env.PATH ?? '', process.platform).join(path.delimiter),
   LANG: 'C', LC_ALL: 'C',
   GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_PAGER: 'cat', PAGER: 'cat',
   GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '',
@@ -268,16 +290,18 @@ const inside = (folder: string, root: string): boolean => {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 
-export const readRepository = async (folder: string, { command = 'git', commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES }: GitOptions = {}): Promise<RepositoryRead> => {
+export const readRepository = async (folder: string, { command, commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES }: GitOptions = {}): Promise<RepositoryRead> => {
   const none: RepositoryRead = { ...NOTHING, failed: false, timedOut: false };
   const broken: RepositoryRead = { ...NOTHING, failed: true, timedOut: false };
   if (!await stat(folder).then((info) => info.isDirectory(), () => false)) return none;
+  const program = command ?? await findGit();
+  if (!program) return broken;
   const deadline = Date.now() + Math.min(READ_TIMEOUT_MS, commandTimeoutMs * 4);
   let timedOut = false;
   let switches: string[] = [];
   let cwd = folder;
   const git: Git = async (args) => {
-    const output = await run(command, cwd, [
+    const output = await run(program, cwd, [
       '--no-optional-locks', '--no-pager', ...SETTINGS.flatMap((setting) => ['-c', setting]), ...switches, ...args,
     ], Math.min(commandTimeoutMs, deadline - Date.now()), outputBytes);
     timedOut ||= output.timedOut;

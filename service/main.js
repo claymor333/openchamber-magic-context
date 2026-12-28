@@ -10302,7 +10302,7 @@ ${parsed.message}`).digest("hex").slice(0, 16)}`;
 // service/repository.ts
 import { spawn } from "node:child_process";
 import { constants as constants5 } from "node:fs";
-import { open as open2, realpath, stat as stat4 } from "node:fs/promises";
+import { access, open as open2, realpath, stat as stat4 } from "node:fs/promises";
 import path12 from "node:path";
 var COMMAND_TIMEOUT_MS = 5000;
 var READ_TIMEOUT_MS = 8000;
@@ -10316,8 +10316,19 @@ var NEW_FILES = 200;
 var NEW_FILE_BYTES = 1024 * 1024;
 var FILTERS = 50;
 var INHERITED = ["PATH", "HOME", "USER", "LOGNAME", "XDG_CONFIG_HOME", "TMPDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR"];
+var searchFolders = (value, platform) => value.split(platform === "win32" ? ";" : ":").map((entry) => platform === "win32" ? entry.replace(/^"(.*)"$/, "$1") : entry).filter((entry) => path12.isAbsolute(entry));
+var findGit = async (value = process.env.PATH ?? "", platform = process.platform) => {
+  for (const folder of searchFolders(value, platform)) {
+    const candidate = path12.join(folder, platform === "win32" ? "git.exe" : "git");
+    const runnable = await stat4(candidate).then((info) => info.isFile(), () => false) && await access(candidate, constants5.X_OK).then(() => true, () => false);
+    if (runnable)
+      return candidate;
+  }
+  return null;
+};
 var environment = () => ({
   ...Object.fromEntries(INHERITED.flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+  PATH: searchFolders(process.env.PATH ?? "", process.platform).join(path12.delimiter),
   LANG: "C",
   LC_ALL: "C",
   GIT_OPTIONAL_LOCKS: "0",
@@ -10566,17 +10577,20 @@ var inside = (folder, root) => {
   const relative = path12.relative(root, folder);
   return relative !== ".." && !relative.startsWith(`..${path12.sep}`) && !path12.isAbsolute(relative);
 };
-var readRepository = async (folder, { command = "git", commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES } = {}) => {
+var readRepository = async (folder, { command, commandTimeoutMs = COMMAND_TIMEOUT_MS, outputBytes = OUTPUT_BYTES } = {}) => {
   const none = { ...NOTHING, failed: false, timedOut: false };
   const broken = { ...NOTHING, failed: true, timedOut: false };
   if (!await stat4(folder).then((info) => info.isDirectory(), () => false))
     return none;
+  const program = command ?? await findGit();
+  if (!program)
+    return broken;
   const deadline = Date.now() + Math.min(READ_TIMEOUT_MS, commandTimeoutMs * 4);
   let timedOut = false;
   let switches = [];
   let cwd = folder;
   const git = async (args) => {
-    const output = await run(command, cwd, [
+    const output = await run(program, cwd, [
       "--no-optional-locks",
       "--no-pager",
       ...SETTINGS.flatMap((setting) => ["-c", setting]),
