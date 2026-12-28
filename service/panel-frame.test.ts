@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { describe, test } from 'node:test';
 import { replyText } from '../reply-view.js';
-import type { CommandReplies, CommandReply } from '../shared.js';
-import { liveSnapshot } from './card-fixtures.js';
+import type { CommandReplies, CommandReply, DiagnosticsResponse } from '../shared.js';
+import { liveSnapshot, savedSnapshot } from './card-fixtures.js';
 import { FakeElement, installFakeDocument } from './fake-dom.js';
 
 const module = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
@@ -28,7 +28,7 @@ const replies = (list: CommandReply[], channel: CommandReplies['channel'] = 'rea
 
 let frames = 0;
 
-const openPanel = async () => {
+const openPanel = async (snapshot: (sessionId: string) => DiagnosticsResponse = (sessionId) => liveSnapshot({ sessionId })) => {
   installFakeDocument();
   const root = new FakeElement('main');
   Object.assign(globalThis.document, { documentElement: new FakeElement('html'), querySelector: () => root, visibilityState: 'visible', addEventListener: () => undefined });
@@ -48,7 +48,7 @@ const openPanel = async () => {
       onItem: (listener: typeof item) => { item = listener; return () => undefined; },
       serviceRequest: ({ path, query }: { path: string; query: Record<string, string> }) => path === '/replies'
         ? new Promise((resolve) => { reads.push({ query, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) }); })
-        : Promise.resolve(path === '/snapshot' ? { status: 200, body: JSON.stringify(liveSnapshot({ sessionId: query.sessionId })) } : { status: 500, body: '{}' }),
+        : Promise.resolve(path === '/snapshot' ? { status: 200, body: JSON.stringify(snapshot(query.sessionId!)) } : { status: 500, body: '{}' }),
       dispose: () => undefined,
     },
   });
@@ -393,5 +393,35 @@ describe('older replies in the panel', () => {
     Object.assign(wrapped!.preview, { scrollHeight: 40, clientHeight: 20 });
     part(panel, 'mc-older-toggle')!.emit('click');
     assert.equal(wrapped!.toggle.hidden, false);
+  });
+});
+
+describe('the context row of the panel', () => {
+  // Magic Context measured 34,400 tokens against 192,000 and saved both; live, it can send another limit.
+  const measured = { inputTokens: 34_400, usagePercent: 100 * 34_400 / 192_000 };
+  const saved = { ...measured, contextLimit: 192_000 };
+  const row = async (snapshot: DiagnosticsResponse) => {
+    const panel = await openPanel((sessionId) => ({ ...snapshot, sessionId }));
+    const found = panel.root.find((element) => element.className === 'mc-row' && element.children[0]!.textContent === 'Context')!;
+    return found.children[1]!.textContent;
+  };
+
+  test('shows the limit that the percentage was measured against, not another one that is sent live', async () => {
+    assert.equal(await row(liveSnapshot({ usage: { ...measured, contextLimit: 200_000 }, context: saved })), '17.9% · 34.4K / 192K');
+    assert.equal(await row(liveSnapshot({ usage: { ...measured, contextLimit: 192_000 }, context: saved })), '17.9% · 34.4K / 192K');
+    // The database can be behind, and the limit that is sent live agrees.
+    assert.equal(await row(liveSnapshot({ context: saved })), '17.2% · 34.4K / 200K');
+  });
+
+  test('shows no limit when none agrees with the percentage and the tokens', async () => {
+    assert.equal(await row(liveSnapshot({ usage: { ...measured, contextLimit: 200_000 }, context: null })), '17.9% · 34.4K');
+    assert.equal(await row(liveSnapshot({ usage: { ...measured, contextLimit: 200_000 }, context: { ...saved, contextLimit: 100_000 } })), '17.9% · 34.4K');
+    assert.equal(await row(savedSnapshot({ context: { ...measured, contextLimit: 200_000 } })), '17.9% · 34.4K');
+    // Before the first answer nothing was measured.
+    assert.equal(await row(liveSnapshot({ usage: { inputTokens: 0, usagePercent: 0, contextLimit: 200_000 }, context: null })), '0.0% · 0');
+  });
+
+  test('shows the saved limit with the saved percentage', async () => {
+    assert.equal(await row(savedSnapshot({ context: saved })), '17.9% · 34.4K / 192K');
   });
 });

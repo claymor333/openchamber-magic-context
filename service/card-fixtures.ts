@@ -43,7 +43,7 @@ export const liveSnapshot = (changes: Changes = {}): DiagnosticsResponse => ({
   database: {
     magicContext: {
       counts: { compartments: 38, memories: 12, pendingOps: 0, sessionNotes: 4 },
-      context: { inputTokens: 34_400, contextLimit: 200_000, usagePercent: 17.2 },
+      context: changes.context !== undefined ? changes.context : { inputTokens: 34_400, contextLimit: 200_000, usagePercent: 17.2 },
     },
     openCode: { lastInputTokens: 700, cacheEvents: changes.events ?? [reply] },
   },

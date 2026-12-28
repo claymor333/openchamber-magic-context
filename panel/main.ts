@@ -495,6 +495,14 @@ const sourceMessage = (state: SourceState): string | null => {
   return null;
 };
 
+/**
+ * Magic Context measures the percentage against the limit of that answer, and saves the three together. The
+ * limit that it sends live is looked up again on each read, and is its default of 200,000 until it knows the
+ * model. So a limit is shown only when the percentage is what the tokens are of it.
+ */
+const agreeingLimit = (tokens: number | null, percent: number | null, limits: Array<number | null | undefined>): number | null =>
+  tokens && percent !== null ? limits.find((limit) => limit && Math.abs(Math.min(100, 100 * tokens / limit) - percent) < 0.05) ?? null : null;
+
 const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null): void => {
   const database = data?.database;
   const live = data?.liveSidebar;
@@ -503,7 +511,7 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
   const durableContext = metadata?.context;
   const usagePercent = live?.usage.usagePercent ?? durableContext?.usagePercent ?? null;
   const inputTokens = live?.usage.inputTokens ?? durableContext?.inputTokens ?? openCode?.lastInputTokens ?? null;
-  const contextLimit = live?.usage.contextLimit ?? durableContext?.contextLimit ?? null;
+  const contextLimit = agreeingLimit(inputTokens, usagePercent, [live?.usage.contextLimit, durableContext?.contextLimit]);
   const usage = appendSection(container, t('context'));
   appendProviderStatus(usage, data?.sources.liveRpc);
   if (activeSessionTitle) usage.append(node('div', 'mc-muted', `${t('currentSession')}: ${activeSessionTitle}`));
@@ -511,7 +519,7 @@ const displayContext = (container: HTMLElement, data: DiagnosticsResponse | null
 
   if (usagePercent !== null) {
     const value = Math.max(0, Math.min(100, usagePercent));
-    appendRow(usage, t('context'), `${value.toFixed(1)}% · ${numberText(inputTokens)} / ${numberText(contextLimit)}`);
+    appendRow(usage, t('context'), `${value.toFixed(1)}% · ${numberText(inputTokens)}${contextLimit === null ? '' : ` / ${numberText(contextLimit)}`}`);
     const progress = node('div', 'mc-progress');
     progress.setAttribute('role', 'progressbar');
     progress.setAttribute('aria-label', t('context'));
