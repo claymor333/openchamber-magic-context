@@ -180,11 +180,11 @@ const STYLES = `
   .mc-context .mc-part-other, .mc-context .mc-part-total { background: var(--mc-other); }
   /* Two columns, or one where a part and its tokens do not fit in half the width. */
   .mc-context .mc-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8em, 40%)), 1fr)); gap: 2px 14px; }
-  .mc-context .mc-key { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .mc-context .mc-key { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: baseline; gap: 0 6px; min-width: 0; }
   .mc-context .mc-wide { grid-column: 1 / -1; }
   .mc-context .mc-dot { flex: 0 0 auto; align-self: center; width: calc(7px * var(--mc-scale, 1)); height: calc(7px * var(--mc-scale, 1)); border-radius: 50%; }
   .mc-context .mc-absent { background: transparent; box-shadow: inset 0 0 0 1px var(--mc-other); }
-  .mc-context .mc-key-name { min-width: 0; overflow-wrap: anywhere; color: ${muted}; }
+  .mc-context .mc-key-name { min-width: 0; max-width: calc(100% - 1.2em); overflow-wrap: anywhere; color: ${muted}; }
   .mc-context .mc-key-value { margin-left: auto; font-variant-numeric: tabular-nums; }
   .mc-context .mc-line { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
   .mc-context .mc-sub { font-size: var(--mc-small, 11px); color: ${muted}; }

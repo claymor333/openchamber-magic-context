@@ -28,6 +28,14 @@ describe('phone layout', () => {
     assert.match(css, /\.mc-context \.mc-legend \{ display: grid; grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, max\(8em, 40%\)\), 1fr\)\);/);
   });
 
+  // In German at the normal size, "Unterhaltung" and its tokens do not fit in half the width.
+  test('puts the tokens of a part under its name instead of breaking the name', async () => {
+    const css = await styles('card-view.ts');
+    assert.match(css, /\.mc-context \.mc-key \{ display: flex; flex-wrap: wrap; align-content: flex-start;/);
+    // The dot stays on the line of the name.
+    assert.match(css, /\.mc-context \.mc-key-name \{ min-width: 0; max-width: calc\(100% - 1\.2em\);/);
+  });
+
   // The text size comes from the host. A touch screen alone says nothing about the layout.
   for (const file of ['status/index.html', 'panel/index.html', 'card-view.ts']) {
     test(`takes every text size of ${file} from the host, not from the pointer`, async () => {
