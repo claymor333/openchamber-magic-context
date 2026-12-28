@@ -19,7 +19,7 @@ On OpenCode 2, a Magic Context `/ctx-*` command answers HTTP 204 and sends its t
 
 The service connects to the channel of each running Magic Context process of the session's project folder, which it takes from OpenCode's session record. It sends two `hello` messages, one with the session and one without, and closes. The second one takes the socket off the session again: Magic Context counts a socket on a session as a terminal, and then `/ctx-recomp` waits for that terminal to confirm. The service sends nothing else and never acknowledges a reply, so a terminal app that connects later still gets it.
 
-The Work Status section reads every 5 seconds while it is open and visible, and the panel every 5 seconds while its Sidebar tab is visible. Both use one service, which asks Magic Context at most once in 4.5 seconds for each session, and never starts a second read beside a slow one. A read ends after 1 second, after 256 messages, or after 4 MiB; a message above 64 KiB is left out.
+The Work Status section reads every 5 seconds while it is open and visible, and the panel every 5 seconds while its Sidebar tab is visible. Both use one service, which asks Magic Context at most once in 4.5 seconds for each session, and never starts a second read beside a slow one. A read ends after 1 second, after 256 messages, or after 4 million characters; a message of more than 65,536 characters is left out.
 
 Only the replies of the six commands are taken. The other notices that Magic Context sends on the same channel are ignored, and so is a reply of another session. A toast without a title is known only by its text, so a new or reworded text of Magic Context is not shown until the extension knows it.
 
