@@ -17,9 +17,9 @@ describe('text sizes from the host text size', () => {
     ['a tablet with the desktop layout', '14px', touch(1280, 800), sizes(13, 11, 13)],
     ['a tablet with the desktop layout, up to 1024px wide', '16px', touch(800, 1280), sizes(13, 11, 13)],
     ['a tablet on its side that keeps its upright screen width', '14px', touch(820, 1180, true), sizes(13, 11, 13)],
-    ['a phone', '16px', touch(390, 844), sizes(14, 14, 16)],
-    ['a phone on its side', '16px', touch(844, 390), sizes(14, 14, 16)],
-    ['a phone with the smallest interface font', '8px', touch(360, 780), sizes(7, 7, 8)],
+    ['a phone', '16px', touch(390, 844), sizes(16, 16, 16)],
+    ['a phone on its side', '16px', touch(844, 390), sizes(16, 16, 16)],
+    ['a phone with the smallest interface font', '8px', touch(360, 780), sizes(8, 8, 8)],
   ];
   for (const [name, fontSize, device, expected] of cases) {
     test(`matches the built-in rows of ${name}`, () => { assert.deepEqual(textSizes(fontSize, device), expected); });

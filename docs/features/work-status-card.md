@@ -39,7 +39,7 @@ Text, icons, dots, and the bar follow the text size of OpenChamber (**Appearance
 The host gives the section only its chat text size, so the extension works the row size out as OpenChamber 2.11.1 and 2.12.0 do (`text-size.ts`):
 
 - The chat text is 1 of the root size on a touch screen up to 1024 px wide, and 0.875 of it elsewhere.
-- The phone layout, on a touch screen at most 768 px wide or with a short side under 600 px, has rows of 0.875 of the root size and notes of the same size. The desktop layout has rows of 0.8125 and notes of 0.6875.
+- The phone layout, on a touch screen at most 768 px wide or with a short side under 600 px, has rows, notes, and icons of the whole root size. The desktop layout has rows and icons of 0.8125 and notes of 0.6875.
 
 The extension reads the screen, not the app window, which it cannot see. It is therefore wrong by one step (about 1 to 2 px) in these cases: a split screen or a narrow window on a touch device with a wider screen; a tablet that was turned between upright and sideways across 1024 px while the app kept running; an app that shows the phone layout on a larger screen, as OpenChamber's mobile app does on a tablet; and a fork with other layout rules. A host that gives no text size gets the desktop sizes of 12 and 11 px.
 

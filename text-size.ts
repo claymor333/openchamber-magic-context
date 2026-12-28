@@ -15,7 +15,10 @@ const largeChatText = (device: Device): boolean => {
   return device.touch && width <= 1_024;
 };
 
-/** The phone layout has larger rows. A touch screen with the desktop layout does not. */
+/**
+ * The phone layout has larger rows; a touch screen with the desktop layout does not. Its rows use the typography
+ * classes, and on a touch screen up to 1024px `mobile.css` unsets their size, so they inherit the root size.
+ */
 const phoneLayout = (device: Device): boolean =>
   device.touch && (device.screenWidth <= 768 || Math.min(device.screenWidth, device.screenHeight) < 600);
 
@@ -27,7 +30,7 @@ export const textSizes = (fontSize: string | undefined, device: Device, large = 
   const phone = phoneLayout(device);
   const size = (rem: number) => Math.round(root * rem * 100) / 100;
   // In rem of the host: a row, a note under a row, and the icon of a row.
-  return { row: size(phone ? 0.875 : 0.8125), small: size(phone ? 0.875 : 0.6875), icon: size(phone ? 1 : 0.8125) };
+  return { row: size(phone ? 1 : 0.8125), small: size(phone ? 1 : 0.6875), icon: size(phone ? 1 : 0.8125) };
 };
 
 const readDevice = (): Device => {
