@@ -91,21 +91,26 @@ const DIALOG_COMMANDS: Record<string, ReplyCommand> = {
 };
 
 // The toasts of the commands have no title. Magic Context sends other notices the same way, so only these
-// texts are taken.
-const TOASTS: Array<[RegExp, ReplyCommand | null, CommandReply['kind']]> = [
+// texts are taken. A fourth value marks a refusal.
+const TOASTS: Array<[RegExp, ReplyCommand | null, CommandReply['kind'], true?]> = [
   [/^Usage: \/ctx-embed\b/, 'embed', 'usage'],
   [/^(Usage: \/ctx-wrapup\b|messages_to_keep must be a positive integer$)/, 'wrapup', 'usage'],
   [/^Flush started$/, 'flush', 'notice'],
   [/^Embedding started;/, 'embed', 'notice'],
   [/^Wrapup started;/, 'wrapup', 'notice'],
   [/^Dream run started;/, 'dream', 'notice'],
+  // Refusals of /ctx-dream that Magic Context sends as warnings.
+  [/^Dreaming is not configured for this project\.$/, 'dream', 'result', true],
+  [/^Unknown task "[\s\S]*"\. Valid tasks: /, 'dream', 'result', true],
 ];
 const ERRORS: Array<[RegExp, ReplyCommand | null]> = [
-  [/^Dream run failed: /, 'dream'],
+  [/^(Dream run failed|Dreaming is unavailable): /, 'dream'],
   [/\(MC-C05\)$/, 'flush'],
   [/^Cannot run \/ctx-wrapup: /, 'wrapup'],
   [/^History compression is paused\b.*\(MC-C09\)$/, 'wrapup'],
-  [/^(no session|db unavailable|unavailable|(Flush|Embed|Wrapup) request failed|Rust module client is unavailable)$|^History recovery /, null],
+  // Only /ctx-wrapup sends these: /ctx-recomp shows its own error for them.
+  [/^(History recovery |The owning instance could not accept history recovery\.)/, 'wrapup'],
+  [/^(no session|db unavailable|unavailable|(Flush|Embed|Wrapup) request failed|Rust module client is unavailable)$/, null],
 ];
 
 const failedHeading = (message: string): boolean => /^## [^\n]*— Failed/.test(message);
@@ -135,7 +140,7 @@ const parseEntry = (entry: Record<string, unknown>): Parsed | null => {
     };
   }
   const known = TOASTS.find(([pattern]) => pattern.test(message));
-  if (known) return { ...toast, command: known[1], kind: known[2], failed: false };
+  if (known) return { ...toast, command: known[1], kind: known[2], failed: known[3] === true };
   const error = variant === 'error' ? ERRORS.find(([pattern]) => pattern.test(message)) : undefined;
   return error ? { ...toast, command: error[1], kind: 'result', failed: true } : null;
 };

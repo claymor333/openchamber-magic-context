@@ -99,6 +99,20 @@ describe('command reply read', () => {
     ]);
   });
 
+  test('marks the refusals of /ctx-dream and /ctx-wrapup as failed', async () => {
+    const { instances: [server], read } = await setup();
+    server!.state.queue = [
+      toast(1, 'Dreaming is not configured for this project.', 'warning'),
+      toast(2, 'Unknown task "nonsense". Valid tasks: map-memories, verify.', 'warning'),
+      toast(3, 'Dreaming is unavailable: context storage is not durable.', 'error'),
+      toast(4, 'The owning instance could not accept history recovery. Reopen this session, then run /ctx-recomp.', 'error'),
+      toast(5, 'History recovery needs the instance for /invented/project. Reopen this session, then run /ctx-recomp.', 'error'),
+    ];
+    assert.deepEqual((await read()).replies.map((reply) => [reply.command, reply.kind, reply.failed]), [
+      ['wrapup', 'result', true], ['wrapup', 'result', true], ['dream', 'result', true], ['dream', 'result', true], ['dream', 'result', true],
+    ]);
+  });
+
   test('puts a result in the place of the started notice of its command', async () => {
     const { instances: [server], read } = await setup();
     server!.state.queue = [toast(1, 'Wrapup started; the summary appears when it finishes'), toast(2, 'Dream run started; the summary appears when it finishes')];
