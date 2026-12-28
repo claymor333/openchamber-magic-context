@@ -56,6 +56,21 @@ export class FakeElement {
     }
   }
 
+  get lastElementChild(): FakeElement | null {
+    return this.children.at(-1) ?? null;
+  }
+
+  replaceWith(next: FakeElement): void {
+    this.parent?.insertBefore(next, this);
+    this.remove();
+  }
+
+  isEqualNode(other: FakeElement): boolean {
+    const own = (element: FakeElement) => JSON.stringify([element.tagName, element.className, element.textContent, [...element.attributes].sort(), element.style]);
+    return own(this) === own(other) && this.children.length === other.children.length
+      && this.children.every((child, index) => child.isEqualNode(other.children[index]!));
+  }
+
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
   }

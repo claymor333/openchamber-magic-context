@@ -537,6 +537,20 @@ describe('the card at the top of the panel', () => {
     assert.equal(box.text, expected(snapshot));
   });
 
+  test('keeps the lines that did not change, so that a text selected in one of them stays', async () => {
+    let tokens = 34_400;
+    const live = () => liveSnapshot({ usage: { inputTokens: tokens, usagePercent: tokens / 2_000 } });
+    const panel = await openPanel(() => live());
+    const before = [...card(panel)!.children];
+    tokens = 50_000;
+    await panel.visible();
+    const after = card(panel)!.children;
+    assert.equal(card(panel)!.text, expected(live()));
+    const kept = after.filter((element) => before.includes(element)).map((element) => element.className);
+    // The context line and the legend show the tokens; the other lines do not.
+    assert.equal(after.length - kept.length, 2, kept.join());
+  });
+
   test('brings the reply that Open details names into view again once the card above it has its values', async () => {
     for (const result of [liveSnapshot(), 500]) {
       let end: (next: DiagnosticsResponse | number) => void = () => undefined;

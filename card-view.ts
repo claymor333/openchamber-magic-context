@@ -137,11 +137,14 @@ export const cardContents = (sessionId: string | null, snapshot: DiagnosticsResp
   return [node('mc-note', snapshot || readFailed ? cardText(locale).unavailable : cardText(locale).loading)];
 };
 
-/** Changes only when what the card shows changes, so that a page can leave its elements in place. */
-export const cardKey = (sessionId: string, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale): string => {
-  const card = contextCard(snapshot, readFailed);
-  const ran = card?.dreamerRanAt ? agoText(card.dreamerRanAt, locale) : '';
-  return JSON.stringify([sessionId, locale, card, ran, !snapshot && !readFailed]);
+/** Puts `next` into the card box line by line. A line that did not change stays, with a text selected in it. */
+export const updateCard = (box: HTMLElement, next: HTMLElement[]): void => {
+  next.forEach((element, index) => {
+    const old = box.children[index];
+    if (!old) box.append(element);
+    else if (!old.isEqualNode(element)) old.replaceWith(element);
+  });
+  while (box.children.length > next.length) box.lastElementChild!.remove();
 };
 
 const muted = 'var(--surface-muted-foreground, var(--oc-muted))';

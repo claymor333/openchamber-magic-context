@@ -25,7 +25,7 @@ import {
   localeFor,
   type Locale,
 } from '../command-view.js';
-import { cardContents, cardKey, installCardStyles } from '../card-view.js';
+import { cardContents, installCardStyles, updateCard } from '../card-view.js';
 import { loadReplies, replyList, replyText } from '../reply-view.js';
 
 type CopyKey =
@@ -695,18 +695,12 @@ const repliesSection = (): HTMLElement[] => {
   return [section];
 };
 
-// The card of Work Status. Its section stays in the page, and what is in it is built again only when what
-// it shows changes, so that a selected text stays.
+// The card of Work Status. Its section stays in the page, and so do its lines that did not change.
 const cardSection = node('section', 'mc-card mc-context');
-let shownCard = '';
 
 const cardBlock = (): HTMLElement[] => {
   if (!activeSessionId) return [];
-  const key = cardKey(activeSessionId, snapshot, requestFailed, locale);
-  if (key !== shownCard) {
-    cardSection.replaceChildren(...cardContents(activeSessionId, snapshot, requestFailed, locale));
-    shownCard = key;
-  }
+  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed, locale));
   return [cardSection];
 };
 
