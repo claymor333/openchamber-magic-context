@@ -22,7 +22,7 @@ The extension supports OpenChamber web and desktop. On a phone, the full-screen 
 - A read-only database fallback, marked as saved, for usage, system-prompt/conversation/tool-call tokens, the running-history flag, the cache TTL, the last Dreamer run, and bounded memory/compartment/note/queued-operation counts. Memory counts cover the active memories of the session's project; note counts cover the session's active notes.
 - Up to 50 recent assistant usage samples from the active OpenCode session, including provider-reported cache-read/cache-write tokens and a normalized matching transform-decision cause.
 - Incremental, bounded Magic Context log events containing only allowlisted category/level/time/token metadata.
-- A card in Work Status with the parts of the current session's context, the compacting point, the cache rate, history, and Dreamer state. See [Work Status card](docs/features/work-status-card.md).
+- A card in Work Status and at the top of the panel's Sidebar tab with the parts of the current session's context, the compacting point, the cache rate, history, and Dreamer state. See [Work Status card](docs/features/work-status-card.md).
 - The reply text of the `/ctx-*` commands of the open session, when OpenCode runs under Bun, and what the commands left in the database, in the same Work Status section and in the panel. See [Command results](docs/features/command-results.md).
 - A full-screen **Magic Context** page with six views: projects (each opens to its sessions, memories, Dreamer runs, and primers), workspaces with their members and shared categories, prompt-cache health per session of OpenCode, Claude Code, and Codex, with the causes of cache busts in OpenCode sessions, the directives learned about the user, the configuration with secrets hidden, and the Magic Context log with credentials hidden. See [Dashboard pages](docs/features/dashboard.md).
 - A notification when a history rebuild or a Dreamer run ends. OpenChamber starts extension notifications muted: turn them on in **Settings → Notifications → Extensions**.
@@ -71,7 +71,7 @@ Removing the extension first, then adding 1.3.0, deletes the copies and backups.
 
 ## Compatibility and privacy
 
-Version 1.5.1 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2. The command replies were checked with Magic Context 0.49.181 on OpenCode 2.6.7 in a test installation.
+Version 1.6.0 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2. The command replies were checked with Magic Context 0.49.181 on OpenCode 2.6.7 in a test installation.
 
 **Live values need Bun.** Magic Context starts its RPC server only when OpenCode runs under Bun. On a Node-hosted OpenCode there is no server to ask, so live composition, Historian and Dreamer state, the threshold and rebuild progress stay unavailable; the panel shows the saved values instead.
 
