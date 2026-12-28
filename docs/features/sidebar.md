@@ -2,6 +2,8 @@
 
 The Sidebar tab summarizes live context and memory metadata for the active OpenCode session. The panel talks only to the extension's authenticated local service; Magic Context RPC, database, path, and compatibility details stay inside service-side providers.
 
+On a phone, the panel is a tab of the workspace drawer. It follows the open session, as on a desktop.
+
 ## What it shows
 
 - Current context usage, token-component breakdown, compartment/memory/note/queued-operation counts, and current Historian/Dreamer/transform state from the compatible Magic Context `sidebar-snapshot` and `status-detail` RPC methods.

@@ -23,6 +23,12 @@ describe('extension manifest and SDK contract', () => {
       [{ id: 'allow-editing', type: 'boolean', default: false }]);
   });
 
+  test('opens the panel on a phone too', async () => {
+    // Without panel.mobile the phone shows no panel tab and openSurface rejects.
+    const { openchamber } = await json('package.json');
+    assert.equal(openchamber.contributes.panel.mobile, true);
+  });
+
   test('declares a manifest that the pinned SDK accepts', async () => {
     const result = parseManifestJson(await fs.readFile(new URL('package.json', root), 'utf8'));
     assert.equal(result.ok, true, JSON.stringify(result));

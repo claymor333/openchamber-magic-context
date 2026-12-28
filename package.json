@@ -39,7 +39,8 @@
         "id": "magic-context-sidebar",
         "name": "Magic Context",
         "icon": "apps",
-        "entry": "panel/index.html"
+        "entry": "panel/index.html",
+        "mobile": true
       },
       "service": {
         "entry": "service/main.js",
