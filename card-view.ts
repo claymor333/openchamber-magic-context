@@ -138,7 +138,8 @@ const repositoryElements = (extras: CardExtras | undefined, locale: Locale, open
   ];
 };
 
-export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtras, open?: (surface: CardSurface) => void): HTMLElement[] => {
+/** `wide`: the side panel, which has the width for the longer name of the history line. */
+export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtras, open?: (surface: CardSurface) => void, wide = false): HTMLElement[] => {
   const text = cardText(locale);
   const cost = extras?.cost?.total ? extras.cost : null;
   const usage = [card.percent === null ? null : percentText(card.percent, locale), card.tokens === null ? null : tokenText(card.tokens, locale)]
@@ -171,7 +172,7 @@ export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtra
     legend,
     line('mc-sub', `${text.cache} ${card.cacheRate === null ? '—' : percentText(card.cacheRate * 100, locale)}`, compacting),
     ...(split ? [line('mc-sub', split, '')] : []),
-    row('history', text.storedHistory, [
+    row('history', wide ? text.storedHistory : text.history, [
       counted('sections', card.sections),
       card.queued === null ? '—' : text.queued.replace('{count}', String(card.queued)),
     ].join(' · ')),
@@ -184,11 +185,11 @@ export const cardElements = (card: CardModel, locale: Locale, extras?: CardExtra
 /** What a page puts in its card box: nothing without a session. Without data of Magic Context, one line says so. */
 export const cardContents = (
   sessionId: string | null, snapshot: DiagnosticsResponse | null, readFailed: boolean, locale: Locale, confirmed = true,
-  extras?: CardExtras, open?: (surface: CardSurface) => void,
+  extras?: CardExtras, open?: (surface: CardSurface) => void, wide = false,
 ): HTMLElement[] => {
   if (!sessionId) return [];
   const card = contextCard(snapshot, readFailed, confirmed);
-  if (card) return cardElements(card, locale, extras, open);
+  if (card) return cardElements(card, locale, extras, open, wide);
   const text = cardText(locale);
   return [
     ...(extras?.old ? [node('mc-old', text.old)] : []),

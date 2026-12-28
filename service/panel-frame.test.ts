@@ -549,7 +549,7 @@ describe('the card at the top of the panel', () => {
   const content = (panel: Panel) => panel.root.find((element) => element.className === 'mc-content')!;
   const card = (panel: Panel) => panel.root.find((element) => element.className.split(' ').includes('mc-context'));
   /** The text of the card that Work Status makes of the same values. */
-  const expected = (snapshot: DiagnosticsResponse | null, failed = false) => cardContents('ses_one', snapshot, failed, 'en').map((element) => (element as unknown as FakeElement).text).join(' ');
+  const expected = (snapshot: DiagnosticsResponse | null, failed = false) => cardContents('ses_one', snapshot, failed, 'en', true, undefined, undefined, true).map((element) => (element as unknown as FakeElement).text).join(' ');
   const long = () => replies([reply(lines('new', 9), { id: '3' }), reply('one line', { id: '2' })]);
   const scrolls = () => (document as unknown as { scrolled: Array<{ element: FakeElement }> }).scrolled.map(({ element }) => element.getAttribute('data-reply'));
 

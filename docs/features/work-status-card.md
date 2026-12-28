@@ -20,7 +20,7 @@ The first rows are those that OpenChamber's own Session card has, so that one ca
 - **Legend**: the tokens of System, History (sections and session facts), Memories, Conversation, and Tools (calls and definitions). **Other** is the rest of the total that no part covers, for example the user directives. It is not shown when nothing is left.
 - **Cache**: the share of the prompt that was read from the cache in the newest response of the session: cache read ÷ (input + cache read + cache write). It is the definition of **Prompt cache** on OpenChamber's Session card.
 - **Compacts at**: the execute threshold that Magic Context reports, or "Compaction off".
-- **Stored history**: the sections of the session and the queued operations. The legend's **History** is the tokens of the history that is in the context.
+- **History**: the sections of the session and the queued operations. The side panel names this line **Stored history**, because its legend also has a **History**: the tokens of the history that is in the context. Work Status keeps the short name, because the longer one takes a second line there in some languages.
 - **Dreamer**: "Running", or the age of the last run of the session's project.
 - Memories of the project, notes of the session, and whether the Historian runs.
 

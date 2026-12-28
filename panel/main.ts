@@ -732,7 +732,7 @@ const readExtras = (): void => {
 const cardBlock = (): HTMLElement[] => {
   if (!activeSessionId) return [];
   extras.show(activeSessionId, activeDirectory);
-  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed || snapshotCheck.overdue, locale, snapshotCheck.due, extras.values(), openFromCard));
+  updateCard(cardSection, cardContents(activeSessionId, snapshot, requestFailed || snapshotCheck.overdue, locale, snapshotCheck.due, extras.values(), openFromCard, true));
   return surfaceFailed ? [cardSection, node('div', 'mc-panel-note mc-status-error', commandText(locale).openFailed)] : [cardSection];
 };
 

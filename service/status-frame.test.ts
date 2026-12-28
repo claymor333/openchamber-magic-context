@@ -176,6 +176,13 @@ describe('Open details in Work Status', () => {
 const card = cardText('en');
 
 describe('Magic Context card in Work Status', () => {
+  test('keeps the short name of the history line, so that it stays on one line in the narrow section', async () => {
+    const frame = await openFrame();
+    await frame.answer(0, 200, liveSnapshot());
+    assert.ok(frame.text().includes('38 sections'), frame.text());
+    assert.ok(!frame.text().includes(card.storedHistory), frame.text());
+  });
+
   test('reads the snapshot of the open session and directory, and shows it', async () => {
     const frame = await openFrame();
     assert.deepEqual(frame.reads[0]!.query, { sessionId: 'ses_one', directory: '/invented/project' });
