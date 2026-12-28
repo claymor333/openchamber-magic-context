@@ -40,10 +40,20 @@ const layOut = (parts: Array<[CardPartId, number | null]>, total: number | null,
   return all.map(([id, tokens]) => ({ id, tokens, share: scale === null || tokens === null ? null : tokens * scale }));
 };
 
-/** A value of the snapshot is from an earlier read, or the last read failed. */
+/** The live values give every count that the card would else take from the Magic Context database. */
+const liveCoversCard = (snapshot: Snapshot): boolean => {
+  const counts = snapshot.liveSidebar?.counts;
+  return !!counts && [counts.compartments, counts.memories, counts.pendingOperations, counts.sessionNotes].every((count) => count !== null);
+};
+
+/**
+ * A value that is shown is from an earlier read, or the last read failed. An old Magic Context database does
+ * not count while the live values cover the card; the Diagnostics tab shows the state of each source.
+ */
 export const hasOldValues = (snapshot: Snapshot, requestFailed: boolean): boolean => requestFailed
-  || [snapshot.sources.liveRpc, snapshot.sources.magicContextDatabase, snapshot.sources.openCodeDatabase]
-    .some((source) => source.freshness === 'stale');
+  || snapshot.sources.liveRpc.freshness === 'stale'
+  || snapshot.sources.openCodeDatabase.freshness === 'stale'
+  || (snapshot.sources.magicContextDatabase.freshness === 'stale' && !liveCoversCard(snapshot));
 
 /** `confirmed` is false while one more read can still make a failed one good: see `read-check.ts`. */
 export const contextCard = (snapshot: Snapshot | null, requestFailed: boolean, confirmed = true): CardModel | null => {

@@ -30,7 +30,7 @@ With live RPC the card shows every part. Without it, for example when OpenCode r
 
 A value that is unknown shows "—". Before the first response the card says "No response yet". When the parts add up to more than the total, the bar shows the total only.
 
-A failed read keeps the last good values of the session. The card does not say so after one failed or partial read: it reads once more after 2 seconds, and says that the values are old when that read fails too. Reads that keep failing get no further retries. It also says so when no read has answered within the normal interval, the 2 seconds and 3 seconds for the answer (15 seconds in Work Status). A read of another session or directory is never shown.
+A failed read keeps the last good values of the session. The card does not say so after one failed or partial read: it reads once more after 2 seconds, and says that the values are old when that read fails too. Reads that keep failing get no further retries. An old Magic Context database alone does not mark the card: while the live values give every value that it shows, the card says nothing, and the Diagnostics tab keeps the real state of the source. It also says so when no read has answered within the normal interval, the 2 seconds and 3 seconds for the answer (15 seconds in Work Status). A read of another session or directory is never shown.
 
 ## Text size
 

@@ -86,6 +86,21 @@ describe('Work Status card after a failed read', () => {
     assert.equal(contextCard(old, false)!.stale, true);
   });
 
+  test('ignores an old Magic Context database while the live values give all that the card shows', () => {
+    const stale = (snapshot: ReturnType<typeof liveSnapshot>) => {
+      snapshot.sources.magicContextDatabase.freshness = 'stale';
+      return snapshot;
+    };
+    assert.equal(contextCard(stale(liveSnapshot()), false)!.stale, false);
+    // A count that the live values do not give comes from the database.
+    for (const count of ['compartments', 'memories', 'pendingOperations', 'sessionNotes'] as const) {
+      const snapshot = stale(liveSnapshot());
+      snapshot.liveSidebar!.counts[count] = null;
+      assert.equal(contextCard(snapshot, false)!.stale, true, count);
+    }
+    assert.equal(contextCard(stale(savedSnapshot()), false)!.stale, true);
+  });
+
   test('has no card without a snapshot, or without anything from Magic Context', () => {
     assert.equal(contextCard(null, true), null);
     assert.equal(contextCard(savedSnapshot({ saved: null, context: null, counts: null }), false), null);

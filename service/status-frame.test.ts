@@ -464,6 +464,28 @@ describe('old values in Work Status', () => {
     assert.ok(frame.text().includes(old), frame.text());
   });
 
+  test('does not call the card old when only the Magic Context database fails and the live values are good', async () => {
+    const frame = await openFrame(outcomes);
+    const noDatabase = () => {
+      const snapshot = good();
+      snapshot.sources.magicContextDatabase = { ...snapshot.sources.magicContextDatabase, state: 'error', freshness: 'unknown' };
+      snapshot.database.magicContext = { counts: null, context: null };
+      return snapshot;
+    };
+    await frame.answer(0, 200, good());
+    for (const read of [1, 2]) {
+      await frame.tick();
+      await frame.answer(read, 200, noDatabase());
+    }
+    assert.ok(!frame.text().includes(old), frame.text());
+    // Those reads were not failures of the card, so the next failed one is the first of its row.
+    await frame.tick();
+    await frame.answer(3, 500, {});
+    assert.ok(!frame.text().includes(old), frame.text());
+    await frame.advance(2_000);
+    assert.equal(frame.reads.length, 5);
+  });
+
   test('does not say that the command results are old after one failed read', async () => {
     const frame = await openFrame(outcomes);
     const stale = commandText('en').stale;
