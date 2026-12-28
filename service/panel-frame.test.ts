@@ -474,6 +474,35 @@ describe('a failed read of the panel', () => {
   });
 });
 
+describe('old values in the panel', () => {
+  const old = cardText('en').old;
+  const card = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.root.find((element) => element.className.split(' ').includes('mc-context'))!;
+  // The test host fails the command results, which would ask for a read of its own.
+  const withCommands: Host = (host) => {
+    const request = host.serviceRequest as (read: { path: string; query: Record<string, string> }) => unknown;
+    return { ...host, serviceRequest: (read: { path: string; query: Record<string, string> }) => read.path === '/commands'
+      ? Promise.resolve({ status: 200, body: JSON.stringify({ schemaVersion: 1, sessionId: read.query.sessionId, database: 'ready', recomp: { latest: null }, history: { latest: null }, dream: { latest: null }, queuedDrops: 0, embedding: { embedded: 0, sections: 0 }, requests: null }) })
+      : request(read) };
+  };
+  const open = async (first: Snapshot) => {
+    const source = { next: first };
+    const panel = await openPanel(() => source.next, undefined, withCommands);
+    return { panel, source };
+  };
+
+  test('says it when a normal read does not answer', async () => {
+    const { panel, source } = await open(liveSnapshot());
+    source.next = new Promise(() => undefined);
+    await panel.nextRead();
+    assert.equal(panel.snapshots.length, 2);
+    // 15 s of interval, 2 s of delay and 3 s for the answer are the limit.
+    await panel.advance(4_999);
+    assert.ok(!card(panel).text.includes(old), card(panel).text);
+    await panel.advance(1);
+    assert.ok(card(panel).text.startsWith(old), card(panel).text);
+  });
+});
+
 describe('the card at the top of the panel', () => {
   type Panel = Awaited<ReturnType<typeof openPanel>>;
   const content = (panel: Panel) => panel.root.find((element) => element.className === 'mc-content')!;

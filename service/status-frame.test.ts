@@ -423,6 +423,19 @@ describe('old values in Work Status', () => {
     assert.ok(frame.text().includes(old), frame.text());
   });
 
+  test('says it when a normal read does not answer', async () => {
+    const frame = await openFrame(outcomes);
+    await frame.answer(0, 200, good());
+    await frame.advance(10_000);
+    await frame.tick();
+    assert.equal(frame.reads.length, 2);
+    // 10 s of interval, 2 s of delay and 3 s for the answer are the limit.
+    await frame.advance(4_999);
+    assert.ok(!frame.text().includes(old), frame.text());
+    await frame.advance(1);
+    assert.ok(frame.text().includes(old), frame.text());
+  });
+
   test('does not say that the command results are old after one failed read', async () => {
     const frame = await openFrame(outcomes);
     const stale = commandText('en').stale;
