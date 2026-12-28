@@ -94,10 +94,13 @@ describe('command replies in the panel', () => {
     assert.ok(panel.root.find((element) => element.className === 'mc-reply-heading' && element.textContent === 'Magic Wrapup'));
   });
 
-  test('gives the current values for /ctx-status', async () => {
+  test('points /ctx-status at the card above it in one line, and does not repeat the card', async () => {
     const panel = await openPanel();
     await panel.answer(0, 200, replies([reply('', { command: 'status', kind: 'status' })]));
-    assert.ok(panel.text().includes('Context: 17.2% · 34K'), panel.text());
+    const block = panel.root.find((element) => element.className === 'mc-reply')!;
+    assert.deepEqual(block.findAll((element) => element.className === 'mc-reply-line').map((line) => line.textContent), [replyText('en').cardShows]);
+    assert.ok(!block.text.includes('17.2%') && !block.text.includes('38 sections'), block.text);
+    assert.ok(panel.root.find((element) => element.className.split(' ').includes('mc-context'))!.text.includes('17.2% · 34K'));
   });
 
   test('says why there is no reply text without a channel', async () => {

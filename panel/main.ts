@@ -26,8 +26,7 @@ import {
   type Locale,
 } from '../command-view.js';
 import { cardContents, cardKey, installCardStyles } from '../card-view.js';
-import { contextCard } from '../context-card.js';
-import { currentValues, loadReplies, replyList, replyText } from '../reply-view.js';
+import { loadReplies, replyList, replyText } from '../reply-view.js';
 
 type CopyKey =
   | 'subtitle' | 'sidebar' | 'diagnostics' | 'refresh' | 'refreshing' | 'connected' | 'partial' | 'unavailable'
@@ -671,18 +670,16 @@ let pendingReply: string | null = null;
 const repliesSection = (): HTMLElement[] => {
   if (!activeSessionId) return [];
   const mine = replies?.sessionId === activeSessionId ? replies : null;
-  // Only the current values of a /ctx-status entry come from the snapshot.
-  const card = mine?.replies.some((reply) => reply.kind === 'status') ? contextCard(snapshot, requestFailed) : null;
   // "Open details" can name a reply that is one of the older ones by now.
   if (pendingReply && mine && mine.replies.findIndex((reply) => reply.id === pendingReply) > 0 && !openOlder.has(activeSessionId)) {
     openOlder.add(activeSessionId);
     replyBlock = null;
   }
-  const key = JSON.stringify([activeSessionId, locale, mine, mine && card ? currentValues(card, locale) : null]);
+  const key = JSON.stringify([activeSessionId, locale, mine]);
   if (replyBlock?.key === key) return [replyBlock.element];
   const section = node('section', 'mc-card');
   section.append(node('h2', 'mc-section-title', replyText(locale).title));
-  const list = mine ? replyList(mine, card, locale, openReplies, openOlder) : null;
+  const list = mine ? replyList(mine, locale, openReplies, openOlder) : null;
   if (list) section.append(...list.elements);
   else section.append(node('div', 'mc-muted', '…'));
   replyBlock = { key, element: section, measure: list?.measure ?? (() => {}) };
