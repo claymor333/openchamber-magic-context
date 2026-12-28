@@ -78,6 +78,6 @@ All views share one read for each folder, at most one every 10 seconds; after a 
 
 Work Status reads when the session or directory changes and then every 10 seconds, while the section is expanded, Work Status is open, and the document is visible. OpenChamber removes the frame of a collapsed section, so a collapsed section reads nothing. A section that stays mounted but is not drawn, such as one behind a full page or on another drawer tab, reads nothing either, and reads at once when it is drawn again. The panel adds no read for the card: it draws it from the snapshot that it reads every 15 seconds. The panel replaces only the lines of the card that changed, so that a text selected in another line stays; the Dreamer age is one that changes each minute.
 
-The height of the section follows the content. OpenChamber limits a section to 480 px and scrolls the rest, which can happen on a narrow phone with long translations and a notice.
+The height of the section follows the content. OpenChamber limits a section to 480 px and scrolls the rest. The card gives up none of its rows for that; the command rows and the reply make room, see [Command results](command-results.md). On a narrow phone, a card with every row, a notice, and a warning can be taller than 480 px by itself, and then **Open details** is reached by scrolling.
 
 The texts follow the app language in the 12 panel languages.

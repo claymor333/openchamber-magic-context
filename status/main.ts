@@ -90,6 +90,7 @@ const fit = (): void => {
   };
   for (const { row } of rows) row.hidden = false;
   commandBox.hidden = false;
+  latestBox.hidden = false;
   if (latest) latest.text.style.webkitLineClamp = '';
   markCut();
   const bottomUp = [...rows].reverse();
@@ -98,6 +99,13 @@ const fit = (): void => {
     ...bottomUp.filter((line) => line.empty).map((line) => leave(line.row)),
     clamp(3), clamp(2),
     ...bottomUp.filter((line) => !line.request && !line.empty).map((line) => leave(line.row)),
+    // The card never gives up a row, so the reply does; "Open details" then shows it in the panel.
+    clamp(1),
+    () => {
+      if (!latest) return;
+      latestBox.hidden = true;
+      latest.more.hidden = false;
+    },
   ];
   for (const step of steps) {
     if (root.getBoundingClientRect().height <= MAX_HEIGHT) break;

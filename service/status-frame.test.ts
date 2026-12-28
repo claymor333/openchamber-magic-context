@@ -249,9 +249,9 @@ describe('the height limit of the Work Status section', () => {
     };
     const rows = () => all('mc-row').filter((row) => !row.hidden).map((row) => (row.children[0] as FakeElement).textContent);
     const clamp = () => Number(all('mc-reply-text')[0]!.style.webkitLineClamp || 4);
-    Object.assign(frame.root, { getBoundingClientRect: () => ({ height: size.base + rows().length * 30 + clamp() * 20 }) });
+    Object.assign(frame.root, { getBoundingClientRect: () => ({ height: size.base + rows().length * 30 + (all('mc-latest')[0]!.hidden ? 0 : clamp() * 20) }) });
     await frame.answerReplies(0, 200, replies([reply('one\ntwo\nthree')]));
-    return { frame, rows, clamp, box: () => all('mc-commands')[0]!, size };
+    return { frame, rows, clamp, box: () => all('mc-commands')[0]!, latest: () => all('mc-latest')[0]!, size };
   };
 
   test('shows everything that fits', async () => {
@@ -276,6 +276,19 @@ describe('the height limit of the Work Status section', () => {
     assert.equal(gone.clamp(), 2);
     // An empty box would keep its dividing line.
     assert.equal(gone.box().hidden, true);
+  });
+
+  test('gives up the reply lines and then the reply when the card alone leaves no room for them', async () => {
+    const one = await tall(460);
+    assert.deepEqual([one.clamp(), Boolean(one.latest().hidden)], [1, false]);
+    const none = await tall(470);
+    assert.equal(none.latest().hidden, true);
+    // "Open details" then shows the reply in the panel, open.
+    await none.frame.press();
+    assert.match(none.frame.opens[0]!.options!.item!.identifier, /^reply-1-\d+$/);
+    none.size.base = 250;
+    await none.frame.resize();
+    assert.deepEqual([none.clamp(), Boolean(none.latest().hidden)], [4, false]);
   });
 
   test('gives the space back when the frame gets wider', async () => {
