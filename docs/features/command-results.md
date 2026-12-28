@@ -31,6 +31,7 @@ The replies stay in the memory of the service only: at most 20 for each of the 2
 - **After a restart of OpenCode** the views keep the replies that were already read, until OpenChamber or the extension service restarts.
 - **"Seen"** is the time of the first read, not the time of the command. When a view opens, the queued older replies are seen together.
 - A failed read keeps the replies that are shown.
+- An entry is recognised by its process, its number in the queue, and its content. The numbers start again when OpenCode loads the plugin's code anew in the same process, such as after an update of Magic Context; a reply that is equal to an earlier one and has its number is then not shown again. Neither the entry nor the channel says that the numbers started again.
 - A terminal app that runs its own server has its own queue. Its replies are read only when that server is a running process of the same project.
 
 ## Stored results

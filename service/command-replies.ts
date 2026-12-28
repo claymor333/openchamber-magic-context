@@ -228,7 +228,9 @@ export const createCommandReplies = ({ storageDir, directoryOf, now = Date.now, 
     for (const entry of own.sort((left, right) => (left.id as number) - (right.id as number))) {
       const parsed = parseEntry(entry);
       if (!parsed) continue;
-      // The numbers start again with each process, and after a reload of the plugin.
+      // The numbers start again with each process, and when the plugin's code is loaded anew in one process.
+      // The instance ID cannot tell the second case: a reload that keeps the code gives a new ID and keeps
+      // the queue with its numbers, so a key with the ID would show each of its replies twice.
       const key = `${pid}:${entry.id as number}:${createHash('sha256').update(`${parsed.command}\n${parsed.kind}\n${parsed.message}`).digest('hex').slice(0, 16)}`;
       if (state.seen.has(key)) continue;
       state.seen.add(key);
