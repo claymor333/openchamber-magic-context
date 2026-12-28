@@ -89,11 +89,12 @@ type Git = (args: readonly string[]) => Promise<Output>;
 
 /**
  * The filters that the repository configures for itself run a program on `status` and `diff`, so each one is
- * switched off. A filter of the settings of the user, such as Git LFS, stays. Null: not every one can be.
+ * switched off. A filter of the settings of the user, such as Git LFS, stays. Git LFS also starts the
+ * `lfs.extension.*` programs of the repository, which no switch removes. Null: not every one can be.
  */
 const filterSwitches = async (git: Git): Promise<string[] | null> => {
-  const output = await git(['config', '--show-scope', '--name-only', '-z', '--get-regexp', '^filter\\.']);
-  // 1: no filter at all.
+  const output = await git(['config', '--show-scope', '--name-only', '-z', '--get-regexp', '^(filter|lfs)\\.']);
+  // 1: no such setting at all.
   if (output.code === 1) return [];
   if (output.failed) return null;
   const fields = output.text.split('\0');
@@ -102,7 +103,9 @@ const filterSwitches = async (git: Git): Promise<string[] | null> => {
     const scope = fields[index]!;
     if (scope !== 'local' && scope !== 'worktree') continue;
     const key = fields[index + 1]!;
-    names.add(key.slice('filter.'.length, key.lastIndexOf('.')));
+    // Git keeps the case of the middle part; Git LFS reads every case.
+    if (key.toLowerCase().startsWith('lfs.extension.')) return null;
+    if (key.startsWith('filter.')) names.add(key.slice('filter.'.length, key.lastIndexOf('.')));
   }
   // `-c` ends the name of a setting at its first "=".
   if (names.size > FILTERS || [...names].some((name) => name.includes('='))) return null;

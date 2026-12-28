@@ -255,6 +255,58 @@ describe('a repository that tries to start a program', () => {
     assert.deepEqual((await readdir(marks)).filter((name) => name !== 'hooks'), []);
   });
 
+  // Git LFS is a filter from the user's own settings, and it starts the extension programs that any config names.
+  // This stand-in does the same, so the test needs no Git LFS.
+  const userHome = async (gitconfig: string): Promise<string> => {
+    const home = await temporary();
+    await writeFile(path.join(home, '.gitconfig'), gitconfig);
+    process.env.HOME = home;
+    return home;
+  };
+  const lfsStandIn = async (): Promise<string> => script([
+    "git config --name-only --get-regexp '^lfs\\.[Ee]xtension\\..*\\.clean$' | while read -r key; do sh -c \"$(git config --get \"$key\")\" </dev/null; done",
+    'cat',
+  ].join('\n'));
+  const filtered = async (): Promise<string> => {
+    const folder = await repository();
+    await writeFile(path.join(folder, '.gitattributes'), '*.bin filter=lfs\n');
+    await commit(folder, 'large.bin', 2);
+    await file(folder, 'large.bin', 3);
+    await utimes(path.join(folder, 'large.bin'), 1, 1);
+    return folder;
+  };
+
+  for (const key of ['lfs.extension.evil.clean', 'lfs.Extension.evil.clean']) {
+    test(`starts no Git LFS extension of the repository (${key})`, async () => {
+      const real = process.env.HOME;
+      try {
+        const marks = await temporary();
+        await userHome(`[filter "lfs"]\n\tclean = ${await lfsStandIn()}\n`);
+        const folder = await filtered();
+        git(folder, 'config', key, `touch ${marks}/extension`);
+        const result = await readRepository(folder);
+        assert.deepEqual(await readdir(marks), []);
+        assert.deepEqual([result.branch, result.changes, result.failed], ['main', null, true]);
+      } finally {
+        process.env.HOME = real;
+      }
+    });
+  }
+
+  test('reads as before when only the settings of the user name a Git LFS extension', async () => {
+    const real = process.env.HOME;
+    try {
+      const marks = await temporary();
+      await userHome(`[filter "lfs"]\n\tclean = ${await lfsStandIn()}\n[lfs "extension.mine"]\n\tclean = touch ${marks}/mine\n`);
+      const folder = await filtered();
+      git(folder, 'config', 'lfs.repositoryformatversion', '0');
+      const result = await readRepository(folder);
+      assert.deepEqual([result.failed, result.changes?.files, await readdir(marks)], [false, 1, ['mine']]);
+    } finally {
+      process.env.HOME = real;
+    }
+  });
+
   test('reads nothing changed when a filter name cannot be switched off', async () => {
     const folder = await repository();
     await writeFile(path.join(folder, '.git', 'config'), `${await readFile(path.join(folder, '.git', 'config'), 'utf8')}[filter "a=b"]\n\tclean = false\n`);

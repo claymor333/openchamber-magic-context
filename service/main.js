@@ -10387,7 +10387,7 @@ var run = (command, folder, args, timeoutMs, limit) => new Promise((resolve) => 
 });
 var NOTHING = { repository: false, project: null, branch: null, ahead: null, behind: null, operation: null, changes: null };
 var filterSwitches = async (git) => {
-  const output = await git(["config", "--show-scope", "--name-only", "-z", "--get-regexp", "^filter\\."]);
+  const output = await git(["config", "--show-scope", "--name-only", "-z", "--get-regexp", "^(filter|lfs)\\."]);
   if (output.code === 1)
     return [];
   if (output.failed)
@@ -10399,7 +10399,10 @@ var filterSwitches = async (git) => {
     if (scope !== "local" && scope !== "worktree")
       continue;
     const key = fields[index + 1];
-    names.add(key.slice("filter.".length, key.lastIndexOf(".")));
+    if (key.toLowerCase().startsWith("lfs.extension."))
+      return null;
+    if (key.startsWith("filter."))
+      names.add(key.slice("filter.".length, key.lastIndexOf(".")));
   }
   if (names.size > FILTERS || [...names].some((name) => name.includes("=")))
     return null;
