@@ -96,6 +96,26 @@ describe('Open details in Work Status', () => {
     assert.ok(!frame.text().includes(failed));
   });
 
+  test('leaves the shown message as it is when the section draws again, so that it is read out once', async () => {
+    const frame = await openFrame();
+    await frame.press();
+    frame.opens[0]!.reject(new Error('HOST_REJECTED'));
+    await frame.settle();
+    const alert = frame.root.find((element) => element.getAttribute('role') === 'alert')!;
+    let changes = 0;
+    let text = alert.textContent;
+    Object.defineProperty(alert, 'textContent', { get: () => text, set: (value: string) => { changes += 1; text = value; } });
+    // An element that is inserted again leaves its place first.
+    const remove = alert.remove.bind(alert);
+    alert.remove = () => { changes += 1; remove(); };
+    await frame.answer(0, 200, liveSnapshot({ sessionId: 'ses_one' }));
+    await frame.resize();
+    await frame.tick();
+    await frame.answer(1, 200, liveSnapshot({ sessionId: 'ses_one' }));
+    assert.ok(frame.text().includes(failed!), frame.text());
+    assert.equal(changes, 0);
+  });
+
   test('drops the message with the session it was for', async () => {
     const frame = await openFrame();
     await frame.press();

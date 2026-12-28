@@ -114,11 +114,13 @@ const render = (): void => {
   latestBox.replaceChildren(...(view ? [view.element] : []));
   commandBox.replaceChildren(...children);
   open.textContent = commandText(locale).openDetails;
-  failure.textContent = commandText(locale).openFailed;
   if (!sessionId) footer.replaceChildren();
   else if (!footer.contains(open)) footer.append(open);
-  if (sessionId && openFailed) footer.append(failure);
-  else failure.remove();
+  // A screen reader reads an alert again when its text is set or the element is inserted again.
+  const failedText = commandText(locale).openFailed;
+  if (failure.textContent !== failedText) failure.textContent = failedText;
+  if (!sessionId || !openFailed) failure.remove();
+  else if (!footer.contains(failure)) footer.append(failure);
   fit();
   void host.setStatusSummary?.(commandSummary(state, locale))?.catch(() => {});
 };
