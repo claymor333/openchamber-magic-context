@@ -21,6 +21,16 @@ On a phone, the panel is a tab of the workspace drawer. It follows the open sess
 
 The panel never reads or displays memory contents. When an RPC method or response field is unavailable, the corresponding value stays unavailable or falls back to durable database data; the extension does not estimate live values. RPC state and each source's availability, capabilities, observation time, and freshness are visible in the panel. When Magic Context answers an RPC read with 401, the bearer-authentication capability is shown as unavailable.
 
+## On another machine
+
+For a chat of another machine, OpenChamber shows that machine's extensions, not this computer's. Read from the source of OpenChamber 2.11.1, not tried with two machines:
+
+- The panel is that machine's installation of the extension, so it has the card only when the installation there is 1.6.0 or later. Its service runs on that machine and reads that machine's databases. The panel title names the machine.
+- There is no Work Status section: OpenChamber makes those only from this computer's extensions. The newest reply, the section height rules, and **Open details** are therefore not available. The panel shows all replies.
+- The panel works behind a bridge that gives it the context, the session, the folder, and its own service. It asks for nothing else.
+- The full-screen page of the extension is not offered for the chat.
+- OpenChamber unloads the panel while it is off screen. It starts again when it comes back, with the folds and the older replies closed, on the Sidebar tab, at the top.
+
 ## Refresh and failure behavior
 
 Snapshots refresh on first load, on manual refresh, after session/project changes, and every 15 seconds while the panel is visible. Polling pauses while the document is hidden. Event deltas use a separate cursor endpoint and are polled every 3 seconds only while the Diagnostics tab is open.

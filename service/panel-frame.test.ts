@@ -33,7 +33,10 @@ let frames = 0;
 /** A number is the status of a read that fails, and a promise is a read that the test ends later. */
 type Snapshot = DiagnosticsResponse | number | Promise<DiagnosticsResponse | number>;
 
-const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId) => liveSnapshot({ sessionId }), session: { id: string } | null = { id: 'ses_one' }) => {
+/** Wraps the test host, to make it a host that answers less. */
+type Host = (host: Record<string, unknown>) => unknown;
+
+const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId) => liveSnapshot({ sessionId }), session: { id: string } | null = { id: 'ses_one' }, wrap: Host = (host) => host) => {
   installFakeDocument();
   const root = new FakeElement('main');
   const listeners = new Map<string, () => void>();
@@ -60,6 +63,7 @@ const openPanel = async (snapshot: (sessionId: string) => Snapshot = (sessionId)
       dispose: () => undefined,
     },
   });
+  Object.assign(globalThis, { panelHost: wrap((globalThis as unknown as { panelHost: Record<string, unknown> }).panelHost) });
   frames += 1;
   await import(`../panel/main.ts?frame=${frames}`);
   const settle = async () => { for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setImmediate(resolve)); };
@@ -578,5 +582,33 @@ describe('the rows under the card', () => {
   test('keeps those rows without a session, where there is no card', async () => {
     const panel = await openPanel(undefined, null);
     for (const label of doubled) assert.ok(rows(panel).includes(label), label);
+  });
+});
+
+// For a chat of another machine, OpenChamber 2.11.1 draws that machine's panel behind a bridge. It answers the
+// context, the session, the folder, items and the panel's own service; it refuses opening a surface, a prompt,
+// a popover, and everything else that acts on the window.
+describe('the panel behind the bridge of another machine', () => {
+  const BRIDGED = ['onReady', 'onSession', 'onDirectory', 'onItem', 'serviceRequest', 'dispose'];
+
+  test('shows the card, the replies and the rows, and asks for nothing that the bridge refuses', async () => {
+    const refused: string[] = [];
+    const bridge: Host = (host) => new Proxy(host, {
+      get: (target, name) => BRIDGED.includes(String(name)) ? target[String(name)] : () => {
+        refused.push(String(name));
+        return Promise.reject(new Error('An extension of another machine cannot do this here yet.'));
+      },
+    });
+    const panel = await openPanel(undefined, undefined, bridge);
+    await panel.answer(0, 200, replies([reply(lines('new', 9), { id: '3' }), reply('', { id: '2', command: 'status', kind: 'status' })]));
+    folds(panel)[0]!.toggle.emit('click');
+    panel.root.find((element) => element.className === 'mc-older-toggle')!.emit('click');
+    await panel.tab('diagnostics');
+    await panel.tab('sidebar');
+    await panel.directory('/invented/other');
+    await panel.visible();
+    await panel.session('ses_two');
+    assert.ok(panel.root.find((element) => element.className.split(' ').includes('mc-context'))!.text.includes('17.2% · 34K'), panel.text());
+    assert.deepEqual(refused, []);
   });
 });
