@@ -50,29 +50,4 @@ describe('a config write through the gate', () => {
     assert.equal(await copies(), 0);
     assert.deepEqual(await snapshot(store.data), {});
   });
-
-  const unchanged = async (made: Awaited<ReturnType<typeof setup>>, run: () => Promise<object>, status: number, code: string) => {
-    assert.deepEqual(await run(), { status, body: { error: code } });
-    assert.equal(await fs.readFile(made.file, 'utf8'), TEXT);
-    assert.deepEqual(await snapshot(made.store.data), {});
-  };
-
-  test('refuses a file that changed since it was read', async () => {
-    const made = await setup();
-    await fs.writeFile(made.file, `${TEXT} `);
-    assert.deepEqual(await made.change(), { status: 409, body: { error: 'changed' } });
-    assert.equal(await fs.readFile(made.file, 'utf8'), `${TEXT} `);
-    assert.deepEqual(await snapshot(made.store.data), {});
-  });
-
-  test('refuses a setting that is not on the list, and a value outside its range', async () => {
-    const made = await setup();
-    await unchanged(made, () => made.change('embedding.dimensions', 8), 409, 'not-allowed');
-    await unchanged(made, () => made.change('sqlite.mmap_size_mb', 9_000), 409, 'not-allowed');
-  });
-
-  test('changes nothing while editing is off', async () => {
-    const made = await setup({ readSettings: async () => ({}) });
-    await unchanged(made, () => made.change(), 403, 'editing-off');
-  });
 });

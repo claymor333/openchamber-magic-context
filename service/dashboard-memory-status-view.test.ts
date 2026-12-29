@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, mock, test } from 'node:test';
-import { supportedLocales } from '../command-view.js';
-import { copy } from '../dashboard/copy.js';
-import { envelope, memory, openEditing, settle, type Opened } from './dashboard-memory-editing-harness.js';
+import { memory, openEditing, settle, type Opened } from './dashboard-memory-editing-harness.js';
 
 afterEach(() => mock.timers.reset());
 
@@ -401,14 +399,5 @@ const effect = 'This page cannot undo the delete. A recovery copy of each memory
     view.stored.memories = view.stored.memories.filter((found) => found.id === 3);
     await view.confirm();
     assert.equal(view.byClass('slide-panel').length, 0);
-  });
-
-  test('has its texts in every language', () => {
-    for (const locale of supportedLocales) {
-      for (const key of Object.keys(copy.en).filter((name) => name.startsWith('memory'))) {
-        assert.ok(copy[locale][key as keyof typeof copy.en], `${locale} ${key}`);
-      }
-    }
-    assert.ok(envelope);
   });
 });

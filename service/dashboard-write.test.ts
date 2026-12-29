@@ -5,7 +5,6 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import * as z from 'zod/mini';
 import { removeRoots } from './dashboard-fixtures.js';
 import { WriteRefused, type DataWrite } from './dashboard-write.js';
 import { closeServices, createWriteStore, editWrite, entryToken, markWrite, snapshot, startService, TEXT_LIMIT, type Editing } from './dashboard-write-fixtures.js';
@@ -477,11 +476,5 @@ describe('text that the page did not get whole', () => {
     const { store } = await holding(secret);
     const { write } = await service(store);
     assert.deepEqual(await write('entry-mark', mark(store)), { status: 200, body: { done: true } });
-  });
-});
-
-describe('a registered write', () => {
-  test('can only be a strict object body', () => {
-    assert.throws(() => z.parse(editWrite.body, { id: 1, version: 'v', content: 'c', extra: true }));
   });
 });

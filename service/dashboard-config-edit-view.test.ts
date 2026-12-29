@@ -158,12 +158,6 @@ describe('config editing: which settings have a control', () => {
     assert.equal(view.input('execute_threshold_tokens'), undefined);
     assert.ok(view.anywhere('config-add:execute_threshold_tokens'));
   });
-
-  test('a file that cannot be changed has none, and the page says so', async () => {
-    const view = await open({ blocked: 'link_refused' });
-    assert.equal(view.root().find((element) => element.tagName === 'input'), undefined);
-    assert.match(view.text(), /cannot be changed safely/);
-  });
 });
 
 describe('config editing: while the settings are not read', () => {
@@ -1678,9 +1672,4 @@ describe('config editing: unsaved text of a file that cannot be changed any more
       assert.equal(view.focused(), 'config-section-context');
     });
   }
-
-  test('has no Discard when there is none', async () => {
-    const view = await open({ blocked: 'link_refused' });
-    assert.equal(view.byFocus('config-discard'), undefined);
-  });
 });

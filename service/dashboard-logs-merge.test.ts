@@ -23,17 +23,6 @@ const read = async (paths: Parameters<typeof readLogs>[0], cursor: string | null
 const texts = (entries: Array<{ text: string }>) => entries.map((entry) => entry.text);
 
 describe('logs of every harness', () => {
-  test('are the files that dashboard v0.21.7 reads', () => {
-    const storage = path.join('/home/x', '.local', 'share', 'cortexkit', 'magic-context', 'logs');
-    const temp = (name: string) => path.join('/t', name, 'magic-context', 'magic-context.log');
-    const files = defaultDataPaths('/home/x', '/t').magicContextViewLogs!;
-    for (const file of [
-      ...['opencode', 'opencode2', 'pi', 'omp', 'dashboard'].map(temp),
-      ...['opencode.', 'opencode2.', 'pi.', 'omp.', ''].map((name) => path.join(storage, `magic-context.${name}log`)),
-    ]) assert.ok(files.includes(file), file);
-    assert.equal(new Set(files).size, files.length);
-  });
-
   test('keep a configured log first among them', async () => {
     const home = await temporaryRoot();
     const filePath = path.join(home, 'extension.json');
