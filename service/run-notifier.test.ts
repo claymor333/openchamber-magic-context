@@ -150,6 +150,24 @@ describe('Magic Context run notifications', () => {
     assert.equal(sent.length, 1);
   });
 
+  test('reads the database read-only: the only connection leaves the database and its log as they were', async () => {
+    const { databasePath, sent, notifier } = await setup();
+    // A copy taken while a writer is open: the new run is in the log only, and nothing has the copy open.
+    // Closing the last connection that can write would move the log into the database and remove it.
+    const origin = `${databasePath}.origin`;
+    await fs.copyFile(databasePath, origin);
+    const writer = new DatabaseSync(origin);
+    writer.exec(`PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; ${dream(START + 1_000)}`);
+    for (const suffix of ['', '-wal']) await fs.copyFile(origin + suffix, databasePath + suffix);
+    writer.close();
+    const files = () => Promise.all(['', '-wal'].map((suffix) => fs.readFile(databasePath + suffix)));
+    const before = await files();
+
+    await notifier.tick(START + 2_000);
+    assert.deepEqual(sent, [{ title: 'Dreamer run finished', body: 'verify' }]);
+    assert.deepEqual(await files(), before);
+  });
+
   test('retries a failed delivery three times and drops a muted one', async () => {
     const { write, sent, notifier, answerWith } = await setup();
     let calls = 0;
