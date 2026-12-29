@@ -91,6 +91,18 @@ describe('Claude Code and Codex in the Cache view', () => {
     assert.equal(view.byClass('ctx-drop-line')[0]!.getAttribute('aria-label'), 'Prompt tokens dropped — jump to step');
   });
 
+  // The dashboard filters only sessions of other tools by whether Magic Context manages them.
+  test('keeps the sessions of OpenCode and OpenCode 2 in the list with Show unmanaged off and on', async () => {
+    const older = { ...openCode, id: 'ses_v1', harness: 'opencode', title: 'An OpenCode 1 title', lastActivity: at(4) };
+    const view = await openView(cacheView, (ask) => ask.path === '/dashboard/cache/sessions' ? { ...envelope, sessions: [older, openCode] } : service()(ask));
+    const managed = ['An OpenCode 1 title', 'folder-cc-one', 'An OpenCode title', 'folder-cx-one'];
+    assert.deepEqual(names(view), managed);
+    await view.click('cache-unmanaged');
+    assert.deepEqual(names(view), [...managed, 'cx-other']);
+    await view.click('cache-unmanaged');
+    assert.deepEqual(names(view), managed);
+  });
+
   test('reads both lists on the timer', async () => {
     const view = await openView(cacheView, service());
     view.asked();

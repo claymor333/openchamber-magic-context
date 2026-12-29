@@ -142,15 +142,6 @@ describe('cache view toolbar', () => {
 });
 
 describe('cache session cards', () => {
-  // The dashboard filters only Claude Code, Codex and Broca sessions by whether Magic Context manages them.
-  test('list OpenCode sessions whether Show unmanaged is on or off', () => {
-    for (const unmanaged of [false, true]) {
-      const toolbar = fake(renderCacheToolbar({ ...toolbarState, unmanaged }, 'en', toolbarHandlers));
-      assert.equal(toolbar.find((node) => node.getAttribute('data-focus') === 'cache-unmanaged')?.getAttribute('aria-pressed'), String(unmanaged));
-    }
-    assert.equal(byClass(fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode' })], { id: 'ses_a', harness: 'opencode2' }, 'en', nothing)), 'cache-card').length, 2);
-  });
-
   test('show the badge before the ID, and events and busts on one line', () => {
     let chosen = '';
     const view = fake(renderCacheCards([card('ses_a'), card('ses_b', { harness: 'opencode', ratio: null, busts: 1, events: 1 })], { id: 'ses_a', harness: 'opencode2' }, 'en', (id) => { chosen = id; }));
