@@ -71,7 +71,7 @@ Removing the extension first, then adding 1.3.0, deletes the copies and backups.
 
 ## Compatibility and privacy
 
-Version 1.7.1 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2. The command replies were checked with Magic Context 0.49.181 on OpenCode 2.6.7 in a test installation.
+Version 1.7.2 is built against `@openchamber/sdk` 2.12.0 and was checked against the source of Magic Context 0.49.167 on OpenCode 2. The command replies were checked with Magic Context 0.49.181 on OpenCode 2.6.7 in a test installation.
 
 **Live values need Bun.** Magic Context starts its RPC server only when OpenCode runs under Bun. On a Node-hosted OpenCode there is no server to ask, so live composition, Historian and Dreamer state, the threshold and rebuild progress stay unavailable; the panel shows the saved values instead.
 
