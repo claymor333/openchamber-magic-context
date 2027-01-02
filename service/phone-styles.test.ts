@@ -2,20 +2,44 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import fs from 'node:fs/promises';
+import { GUEST_SCROLLBAR_CSS } from '@openchamber/sdk';
 
 const styles = async (file: string) => (await fs.readFile(new URL(`../${file}`, import.meta.url), 'utf8')).replace(/\s+/g, ' ');
 const touch = (css: string) => css.slice(css.indexOf('@media (pointer: coarse) {'));
+
+// What Chromium gives the root element of a frame for one property. OpenChamber puts its stylesheet after the page,
+// so a host rule wins a tie. Rules inside @supports and @media count as applying.
+function onRoot(css: string, property: string, states: string[]) {
+  let winner = { value: '', weight: -1 };
+  for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const value = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(body!)?.[1]?.trim();
+    if (!value) continue;
+    for (const selector of selectors!.split(',').map((part) => part.trim())) {
+      const parts = /^(\*|html)?((?::root|:hover|\[data-oc-scrolling\])*)$/.exec(selector);
+      assert.ok(parts, `the test cannot tell whether "${selector}" matches the root element`);
+      const wanted = parts[2]!.match(/:root|:hover|\[data-oc-scrolling\]/g) ?? [];
+      if (!wanted.every((part) => part === ':root' || states.includes(part))) continue;
+      const weight = wanted.length * 10 + (parts[1] === 'html' ? 1 : 0);
+      if (weight >= winner.weight) winner = { value, weight };
+    }
+  }
+  return winner.value;
+}
 
 describe('phone layout', () => {
   test('wraps a session title without spaces instead of pushing the panel sideways', async () => {
     assert.match(await styles('panel/index.html'), /\.mc-card > \.mc-muted \{ overflow-wrap: anywhere; \}/);
   });
 
-  test('keeps the Work Status width when its content overflows for a moment', async () => {
-    // The height fit measures with every row shown. A scrollbar would narrow the text and change the height,
-    // and the frame would change size without end.
-    assert.match(await styles('status/index.html'), /html \{ scrollbar-width: none; \}/);
-  });
+  // The height fit measures with every row shown. A scrollbar would narrow the text and change the height,
+  // and the frame would change size without end. The host style brings one back on hover and during a scroll.
+  for (const states of [[], [':hover'], ['[data-oc-scrolling]'], [':hover', '[data-oc-scrolling]']]) {
+    test(`keeps the Work Status section without a scrollbar ${states.length ? `with ${states.join(' and ')}` : 'at rest'}`, async () => {
+      const page = await fs.readFile(new URL('../status/index.html', import.meta.url), 'utf8');
+      const own = [...page.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
+      assert.equal(onRoot(`${own}\n${GUEST_SCROLLBAR_CSS}`, 'scrollbar-width', states), 'none');
+    });
+  }
 
   test('gives Open details a height that a finger can press', async () => {
     assert.match(touch(await styles('status/index.html')), /^@media \(pointer: coarse\) \{ \.mc-open \{ min-height: 40px; padding: 0 12px; \} \}/);
